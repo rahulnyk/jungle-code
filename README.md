@@ -39,8 +39,14 @@ Agents only edit files. The harness makes the git worktree, branch and commits.
 
 ```bash
 uv sync
-export ANTHROPIC_API_KEY=...        # the SDK does not read .env files
 uv run pytest -q                    # offline, costs nothing
+```
+
+The API key goes in `.env` at the repo root. Git ignores that file, and the SDK doesn't read it, so pass it with `uv run --env-file .env`:
+
+```bash
+echo 'ANTHROPIC_API_KEY=sk-ant-...' > .env && chmod 600 .env
+uv run --env-file .env python pipeline.py <repo> "<task>"
 ```
 
 ## Try it on a demo repo
