@@ -1,13 +1,16 @@
 """Offline tests: fake roles stand in for the model, so the gates and loop run for real at no cost."""
 import asyncio
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 import pipeline
+import roles
 from roles import RoleResult, in_scope, path_guard
 
 TEST_CMD = f"{shlex.quote(sys.executable)} -m pytest -q -p no:cacheprovider"
@@ -32,7 +35,7 @@ def fake(script):
     """script[name] = list of actions, one per call: a dict of files to write, or the role's output."""
     calls = []
 
-    async def run(name, prompt, cwd, writable=None):
+    async def run(name, prompt, cwd, writable=None, model=None):
         calls.append(name)
         action = script[name].pop(0)
         if name == "reviewer":
@@ -46,7 +49,8 @@ def fake(script):
 
 
 def build(repo, tmp_path, run):
-    return asyncio.run(pipeline.build(repo, "add numbers", test_cmd=TEST_CMD, run=run, work_dir=tmp_path / "work"))
+    with patch.object(roles, "run_role", run):
+        return asyncio.run(pipeline.build(repo, "add numbers", test_cmd=TEST_CMD, work_dir=tmp_path / "work"))
 
 
 def test_happy_path(repo, tmp_path):
@@ -114,3 +118,25 @@ def test_path_guard(tmp_path):
     assert decide("tests/t.py") == "allow"
     assert decide(str(tmp_path / "src" / "a.py")) == "deny"
     assert decide(str(tmp_path / "tests" / ".." / ".." / "escape.py")) == "deny"
+
+
+@pytest.mark.skipif(not shutil.which("temporal"), reason="needs the Temporal CLI (brew install temporal)")
+def test_temporal_workflow(repo, tmp_path):
+    """Same happy path, but through a real local Temporal server, worker and activities."""
+    from temporalio.testing import WorkflowEnvironment
+    import worker
+
+    run, calls = fake({"dev_red": [{"tests/test_calc.py": CALC_TEST}],
+                       "dev_green": [{"src/calc.py": CALC_SRC}],
+                       "reviewer": [{"summary": "ok", "findings": []}]})
+    args = {"repo": str(repo), "task": "add numbers", "test_cmd": TEST_CMD, "work_dir": str(tmp_path / "work")}
+
+    async def go():
+        async with await WorkflowEnvironment.start_local(dev_server_existing_path=shutil.which("temporal")) as env:
+            async with worker.make_worker(env.client):
+                return await worker.submit(args, env.client)
+
+    with patch.object(roles, "run_role", run):
+        out = asyncio.run(go())
+    assert out["status"] == "ready" and calls == ["dev_red", "dev_green", "reviewer"]
+    assert out["cost_usd"] == {"dev_red": 0.5, "dev_green": 0.5, "reviewer": 0.1}
