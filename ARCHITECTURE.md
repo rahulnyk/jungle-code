@@ -148,6 +148,30 @@ A kind is a Python function `(change, step) -> outcome`, registered by name. Add
 
 **No approvers.** When a run stops, the developer reads what's there, edits any file they want, and runs `jungle run <id>` to continue. Their edits are ordinary commits, and they become learning data (§11). Sign-off happens where it already does: code review on the PR.
 
+**Interruptions.** A run is a process on a laptop, so it can be put to sleep or killed.
+- **Sleep:** while a run is going, `jungle run` keeps the Mac awake with macOS's own `caffeinate -i -w <pid>` (`systemd-inhibit` on Linux). Closing the lid still sleeps it. After a short sleep, the harness retries its dropped API call and the step carries on.
+- **Interrupted steps:** each step writes a `started` line to the run record before it begins. A `started` line with no result after it means the step never finished, because the laptop slept too long or the process died. The next `jungle run <id>` throws away that step's uncommitted leftovers and reruns it. With no interrupted step, any uncommitted changes are the developer's, and they're committed as theirs. Finished steps are already committed, so they never rerun.
+- **One run per change:** a lock file holds the run's process ID. A second `jungle run` on the same change refuses, and a lock left by a dead process is cleared.
+- **Cost:** an interrupted step never reports its cost, so the ledger slightly undercounts. Its `started` line still shows it happened.
+- **Long unattended runs belong off the laptop.** A change's state is all in git, so the same `jungle run <id>` can continue it in a GitHub Actions job or on a cloud machine.
+
+**The runner's limits.** The runner is a small loop, about 150 lines, not a workflow engine. It does five things:
+1. find ready steps from the files in git;
+2. run them, up to `parallel` at a time;
+3. check, record and commit each one;
+4. stop when a step pauses, asks questions or fails, or nothing is ready;
+5. resume from git, following the interruption rules above.
+
+It never gets any of these:
+- timers or schedules, which cron and CI handle;
+- retry policies beyond the fixed retries in §9;
+- signals from outside, since the developer runs `jungle run`;
+- state outside git;
+- workers on other machines;
+- branching, loops or expressions in YAML.
+
+Needing any of these is the cue to adopt a library rather than grow the loop. The first candidates would be Temporal as the executor, or DBOS, a Python library that keeps workflow state in a database.
+
 ## 5. Agents
 
 One Markdown file per agent, in the same format as a Claude Code subagent:
@@ -468,7 +492,7 @@ jungle design "<what you want>"  # interactive: a new agent or workflow, built f
 
 - **`roles.py`:** the `ROLES` table becomes `agents/*.md`. `run_role` becomes the Claude adapter, unchanged.
 - **`pipeline.py`:** `build()` becomes the `tdd` step kind. The new parts are the workflow loop, about 100 lines covering ready steps from git, running them in parallel, checks, the ledger and pauses.
-- **`worker.py`:** Temporal stays optional and isn't extended. Because state lives in files and git, runs resume without it.
+- **Temporal mode is gone:** `worker.py` and the `temporalio` dependency were removed (§17).
 - **`test_pipeline.py`:** same pattern, a fake adapter and everything else real.
 
 ## 16. Build plan
@@ -510,6 +534,7 @@ Each phase ends with something people use, and each later phase is measured by t
    - `questions.md` → `needs_spec`;
    - run records in the change folder;
    - `jungle run` and `jungle cost`;
+   - the interruption rules: `started` lines, keeping the laptop awake, and the run lock;
    - a red gate that checks every `AC-n` in a piece has a test named with it, and that the test fails.
 
    Today's `build()` becomes the `tdd` kind.
@@ -547,6 +572,8 @@ Each phase ends with something people use, and each later phase is measured by t
 - **OpenSpec or spec-kit as runtime dependencies.** We take their layouts and formats. The orchestrator reads only files, so their templates can be used later as workflow templates.
 - **Approvers per step:** they're hard to get and add process. The developer answers questions, and the PR is the sign-off.
 - **A database or a separate runs repo:** run records ride with the change in git, and `jungle.yaml` says where to look.
+- **Temporal:** tried in PR #1 and removed. It needs a server, it keeps a second copy of each run's state alongside git, and on a laptop its worker sleeps with the machine anyway. It stays in git history in case central execution ever needs it.
+- **A workflow library,** as long as the runner stays within its limits (§4).
 - **An OS keychain for credentials,** for now. The credentials file is enough to start.
 - **Composing workflows at run time:** triage picks, and the coach proposes through PRs.
 - **The Agent Client Protocol for adapters:** worth another look if we pass four adapters.

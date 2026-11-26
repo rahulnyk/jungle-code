@@ -35,7 +35,6 @@ Agents only edit files. The harness makes the git worktree, branch and commits.
 |---|---|
 | `roles.py` | Role table (model, effort, tools, budget) and `run_role()`, the only code that calls a model |
 | `pipeline.py` | The steps, gates and loop, plus the command-line entry point |
-| `worker.py` | Temporal mode: the loop as a durable workflow, each step as an activity |
 | `roles/*.md` | One prompt file per role |
 | `ARCHITECTURE.md` | Where the pack is heading: workflows, agents, skills, harness adapters, cost, evals, learning and the wiki |
 | `DESIGN.md` | Earlier decisions: PRD drafting, escapes and the wiki |
@@ -63,42 +62,21 @@ printf '[pytest]\npythonpath = src\n' > pytest.ini
 printf '__pycache__/\n.pytest_cache/\n' > .gitignore
 git init -q -b main && git add -A && git commit -qm init
 cd -
-uv run python pipeline.py /tmp/demo "add a slugify(text) function that lowercases, trims and joins words with hyphens"
+uv run --env-file .env python pipeline.py /tmp/demo "add a slugify(text) function that lowercases, trims and joins words with hyphens"
 ```
 
 The output shows the status (`ready` or `needs_human`), the branch, the worktree under `work/`, and the cost of each role. For any other repo, pass `--src`, `--tests` and `--test-cmd`.
 
-## Temporal mode (durable runs and a dashboard)
-
-With `--temporal`, the same loop runs as a Temporal workflow. Each step (worktree, each agent, each gate, each commit) is an activity, so the Temporal UI shows it live with its inputs, outputs, timings and errors. A failed API call is retried on its own, and a run that dies picks up where it stopped. Gate failures aren't retried; the workflow fails with the gate's message.
-
-One-time setup:
-
-```bash
-brew install temporal
-```
-
-Then use three terminals:
-
-```bash
-temporal server start-dev --db-filename ~/.temporal/dev.db   # 1: server; UI at http://localhost:8233
-uv run --env-file .env python worker.py                       # 2: worker; runs the agents, so it needs the key
-uv run python pipeline.py /tmp/demo "<task>" --temporal       # 3: submit a task and wait for the result
-```
-
-Open http://localhost:8233 and click the `build-…` workflow to watch it. The `--db-filename` flag keeps history across server restarts. Without it, the history is held in memory. On a server, point `ADDRESS` in `worker.py` at Temporal Cloud or a self-hosted cluster.
-
 ## Swapping models
 
 ```bash
-uv run python pipeline.py /tmp/demo "..." --model dev_green=claude-sonnet-5-5 --model reviewer=claude-opus-5-5
+uv run --env-file .env python pipeline.py /tmp/demo "..." --model dev_green=claude-sonnet-5-5 --model reviewer=claude-opus-5-5
 ```
 
 Defaults are in `ROLES` in `roles.py`. To use a non-Claude provider for a role, add a function that returns a `RoleResult` and pick it from a prefix in the model name. `pipeline.py` never sees which provider ran a role.
 
 ## Roadmap
 
-- ~~Temporal workflow~~ ✅ (stays optional)
 - **Phase 0:** agents as files, and the `jungle` CLI with `jungle check`
 - **Phase 1:** the designer (`jungle design`), and two TDD workflows inspired by OpenSpec and spec-kit, run end to end
 - **Phase 2:** evals for every agent, and the coach
