@@ -1,22 +1,16 @@
 """Akela, the pack leader: red → green → review, looped until the reviewer has no blockers.
 
     uv run --env-file .env python pipeline.py <repo> "<task>" [--src src] [--tests tests]
-        [--test-cmd "python -m pytest -q"] [--model dev_green=claude-sonnet-5-5] [--temporal]
-
-Each step below is a plain function. build() calls them directly, or, with --temporal,
-worker.py runs them as Temporal activities so every step shows up in the Temporal UI.
+        [--test-cmd "python -m pytest -q"] [--model dev_green=claude-sonnet-5-5]
 """
 import argparse
 import asyncio
-import inspect
 import json
 import re
 import shlex
 import subprocess
 import time
 from pathlib import Path
-
-from temporalio import activity
 
 import roles
 
@@ -48,58 +42,33 @@ def run_tests(cwd, test_cmd: str) -> tuple[bool, str]:
     return p.returncode == 0, (p.stdout + p.stderr)[-4000:]
 
 
-# --- Steps: the units Temporal runs, retries and shows. Plain JSON in and out. ---
-
-@activity.defn
-def start(repo: str, task: str, work_dir: str) -> list:
-    """New branch and worktree for the task. Returns [worktree, branch, base commit]."""
+def start(repo: str, task: str, work_dir: str) -> tuple[str, str, str]:
+    """New branch and worktree for the task. Returns (worktree, branch, base commit)."""
     slug = (re.sub(r"[^a-z0-9]+", "-", task.lower()).strip("-")[:40].strip("-") or "task") + time.strftime("-%m%d-%H%M%S")
     branch, wt = f"agent/{slug}", Path(work_dir) / slug
     git(repo, "worktree", "add", "-q", "-b", branch, str(wt))
-    return [str(wt), branch, git(wt, "rev-parse", "HEAD")]
+    return str(wt), branch, git(wt, "rev-parse", "HEAD")
 
 
-@activity.defn
-async def agent(name: str, prompt: str, wt: str, writable: list[str] | None, model: str | None) -> dict:
-    r = await roles.run_role(name, prompt, wt, writable, model)
-    return {"output": r.output, "cost_usd": r.cost_usd}
+def check(wt: str, allowed: list[str], phase: str, test_cmd: str) -> tuple[list[str], bool, str]:
+    """Scope gate, then the test suite. Returns (changed files, tests passed, test output)."""
+    return gate_scope(wt, allowed, phase), *run_tests(wt, test_cmd)
 
 
-@activity.defn
-def check(wt: str, allowed: list[str], phase: str, test_cmd: str) -> list:
-    """Scope gate, then the test suite. Returns [changed files, tests passed, test output]."""
-    return [gate_scope(wt, allowed, phase), *run_tests(wt, test_cmd)]
-
-
-@activity.defn
 def commit(wt: str, msg: str) -> None:
     git(wt, "-c", "user.name=agent-harness", "-c", "user.email=agent-harness@localhost", "commit", "-qm", msg)
 
 
-@activity.defn
-def diff(wt: str, base: str) -> str:
-    return git(wt, "diff", base, "HEAD")  # ponytail: whole diff in one payload; Temporal caps payloads at ~2MB
-
-
-STEPS = [start, agent, check, commit, diff]
-
-
-async def local(fn, *args):
-    out = fn(*args)
-    return await out if inspect.isawaitable(out) else out
-
-
 async def build(repo, task, src="src", tests="tests", test_cmd="python -m pytest -q",
-                models: dict | None = None, work_dir=WORK, step=local) -> dict:
-    """The loop. Must stay deterministic (no I/O here): under Temporal it's the workflow body."""
-    wt, branch, base = await step(start, str(repo), task, str(work_dir))
+                models: dict | None = None, work_dir=WORK) -> dict:
+    wt, branch, base = start(str(repo), task, str(work_dir))
     models = models or {}
     cost: dict[str, float] = {}
 
     async def role(name, prompt, writable=None):
-        r = await step(agent, name, prompt, wt, writable, models.get(name))
-        cost[name] = cost.get(name, 0.0) + r["cost_usd"]
-        return r["output"]
+        r = await roles.run_role(name, prompt, wt, writable, models.get(name))
+        cost[name] = cost.get(name, 0.0) + r.cost_usd
+        return r.output
 
     def result(status, **extra):
         return {"status": status, "branch": branch, "worktree": wt,
@@ -107,21 +76,21 @@ async def build(repo, task, src="src", tests="tests", test_cmd="python -m pytest
 
     # RED: tests only, and they must fail.
     await role("dev_red", f"Task: {task}\nWrite failing tests for this task under {tests}/ only.", [tests])
-    test_files, passed, out = await step(check, wt, [tests], "red", test_cmd)
+    test_files, passed, out = check(wt, [tests], "red", test_cmd)
     if passed:
         raise GateError("red: the new tests already pass, so they don't test the task")
-    await step(commit, wt, f"test: {task}")
+    commit(wt, f"test: {task}")
 
     # GREEN + REVIEW loop: source only; tests from the red phase can't be weakened.
     feedback = f"Current test output:\n{out}"
     for rnd in range(1, MAX_ROUNDS + 1):
         await role("dev_green", f"Task: {task}\nMake these tests pass by changing {src}/ only: {test_files}\n\n{feedback}", [src])
-        _, passed, out = await step(check, wt, [src], "green", test_cmd)
+        _, passed, out = check(wt, [src], "green", test_cmd)
         if not passed:
             feedback = f"Tests still fail:\n{out}"
             continue
-        await step(commit, wt, f"feat: {task} (round {rnd})")
-        review = await role("reviewer", f"Task: {task}\nReview this diff:\n\n{await step(diff, wt, base)}")
+        commit(wt, f"feat: {task} (round {rnd})")
+        review = await role("reviewer", f"Task: {task}\nReview this diff:\n\n{git(wt, 'diff', base, 'HEAD')}")
         blockers = [f for f in review["findings"] if f["severity"] != "minor"]
         if not blockers:
             return result("ready", rounds=rnd, review=review)
@@ -137,18 +106,11 @@ def main():
     ap.add_argument("--tests", default="tests")
     ap.add_argument("--test-cmd", default="python -m pytest -q")
     ap.add_argument("--model", action="append", default=[], metavar="ROLE=MODEL", help="override a role's model")
-    ap.add_argument("--temporal", action="store_true", help="run on the Temporal worker (see worker.py)")
     a = ap.parse_args()
     models = dict(spec.split("=", 1) for spec in a.model)
     if unknown := set(models) - set(roles.ROLES):
         ap.error(f"unknown role(s): {sorted(unknown)}")
-    args = {"repo": str(Path(a.repo).resolve()), "task": a.task, "src": a.src, "tests": a.tests,
-            "test_cmd": a.test_cmd, "models": models}
-    if a.temporal:
-        import worker
-        out = asyncio.run(worker.submit(args))
-    else:
-        out = asyncio.run(build(**args))
+    out = asyncio.run(build(str(Path(a.repo).resolve()), a.task, a.src, a.tests, a.test_cmd, models))
     print(json.dumps(out, indent=2))
 
 
