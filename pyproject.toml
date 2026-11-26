@@ -3,7 +3,10 @@ name = "jungle-code"
 version = "0.1.0"
 description = "Autonomous TDD coding pipeline built on the Claude Agent SDK"
 requires-python = ">=3.10"
-dependencies = ["claude-agent-sdk"]
+dependencies = [
+    "claude-agent-sdk",
+    "temporalio>=1.35.0",
+]
 
 [dependency-groups]
 dev = ["pytest"]

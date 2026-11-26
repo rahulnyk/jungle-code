@@ -80,10 +80,11 @@ def path_guard(cwd: str, writable: list[str]) -> dict:
 
 
 # ponytail: Claude-only. Another provider = another function returning RoleResult, picked by a model prefix.
-async def run_role(name: str, prompt: str, cwd: str, writable: list[str] | None = None) -> RoleResult:
+async def run_role(name: str, prompt: str, cwd: str, writable: list[str] | None = None,
+                   model: str | None = None) -> RoleResult:
     r = ROLES[name]
     opts = ClaudeAgentOptions(
-        model=r.model,
+        model=model or r.model,
         effort=r.effort,
         system_prompt={"type": "preset", "preset": "claude_code", "append": (PROMPTS / f"{name}.md").read_text()},
         tools=r.tools,
@@ -97,12 +98,21 @@ async def run_role(name: str, prompt: str, cwd: str, writable: list[str] | None 
         hooks=path_guard(cwd, writable) if writable else None,
         sandbox={"enabled": True, "failIfUnavailable": True},
     )
-    async for msg in query(prompt=prompt, options=opts):
-        if isinstance(msg, ResultMessage):
-            if msg.is_error or msg.subtype != "success":
-                raise RuntimeError(f"{name} failed: {msg.subtype} {msg.errors or ''}")
-            out = msg.structured_output if r.schema else (msg.result or "")
-            if out is None:
-                raise RuntimeError(f"{name} returned no structured output")
-            return RoleResult(out, msg.total_cost_usd or 0.0, msg.session_id)
-    raise RuntimeError(f"{name} ended without a result")
+    res = None
+    try:
+        async for msg in query(prompt=prompt, options=opts):
+            if isinstance(msg, ResultMessage):
+                res = msg  # keep draining so the SDK shuts down cleanly
+    except Exception:
+        if res is None:
+            raise  # failed before producing a result
+        # the SDK raises after yielding an error result; `res` explains it below
+    if res is None:
+        raise RuntimeError(f"{name} ended without a result")
+    if res.is_error or res.subtype != "success":
+        raise RuntimeError(f"{name} failed: subtype={res.subtype} stop={res.stop_reason} "
+                           f"api_status={res.api_error_status} errors={res.errors} result={res.result!r}")
+    out = res.structured_output if r.schema else (res.result or "")
+    if out is None:
+        raise RuntimeError(f"{name} returned no structured output")
+    return RoleResult(out, res.total_cost_usd or 0.0, res.session_id)
