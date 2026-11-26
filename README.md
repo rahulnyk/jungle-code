@@ -15,7 +15,9 @@ An autonomous TDD coding pipeline built on the Claude Agent SDK. Each role is pl
 | **Kaa**, the python | Security: probes every hole (`security`) | planned |
 | **Baloo**, the bear | Librarian: seeds the wiki, compiles merged changes into the team's wiki batch, and tidies it (`librarian`) | planned |
 | **Chil**, the kite | Triage: scouts incoming intents | planned |
-| **Tha**, First of the Elephants | Coach: learns from runs; proposes changes to prompts, skills, models and workflows, plus new evals and new agents (`coach`) | planned |
+| **Tha**, First of the Elephants, who made the Jungle | Designer: creates agents, workflows and templates, reusing existing ones first (`designer`, `jungle design`) | next |
+| **Mang**, the bat | Spec reviewer: checks requirements, plan and tasks against each other before build (`spec_reviewer`) | planned |
+| **Kotick**, the White Seal | Coach: learns from runs; proposes changes to prompts, skills, models and workflows, plus new evals and new agents (`coach`) | planned |
 
 The wiki is *The Law of the Jungle*. In code, roles keep their functional names (`dev_red`, `reviewer`, …) so they're obvious at 3am. The target architecture, from intent to wiki, is in [ARCHITECTURE.md](ARCHITECTURE.md). [DESIGN.md](DESIGN.md) holds the earlier decisions it builds on.
 
@@ -96,14 +98,12 @@ Defaults are in `ROLES` in `roles.py`. To use a non-Claude provider for a role, 
 
 ## Roadmap
 
-1. ~~Temporal workflow~~ ✅ (stays optional)
-2. Agents as files, run records in the change folder, the repo list in `jungle.yaml`, and `jungle cost`
-3. The workflow loop with state in git; `small` reproduces today's pipeline
-4. `prd_writer`, `planner`, the `feature` workflow, and questions that stop the run (`needs_spec`)
-5. Skills and MCP binding, the preflight and the credentials file
-6. The eval runner
-7. The coach: `jungle improve` and `jungle design`
-8. The librarian: seed, compile, tidy
-9. Codex, then Gemini adapters
+- ~~Temporal workflow~~ ✅ (stays optional)
+- **Phase 0:** agents as files, and the `jungle` CLI with `jungle check`
+- **Phase 1:** the designer (`jungle design`), and two TDD workflows inspired by OpenSpec and spec-kit, run end to end
+- **Phase 2:** evals for every agent, and the coach
+- **Phase 3:** MCP servers, the preflight and the credentials file
+- **Phase 4:** the wiki: seed, compile, tidy
+- **Phase 5:** Codex and Gemini adapters, then CI
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) §16.

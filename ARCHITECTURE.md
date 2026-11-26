@@ -69,6 +69,8 @@ changes/<id>/
   runs/           # run records, one file per run (§13)
 ```
 
+The files between the intent and the plan depend on the workflow (§4). For example, OpenSpec-style changes have `proposal.md` and `specs.md` where this folder has `prd.md`.
+
 Change folders stay where they are after merge, as the record. Nothing moves them to an archive, since that would cost another commit in the target repo.
 
 - **IDs and branches.** The change ID is the folder name: a ticket key such as `PAY-412`, or a slug. The branch is `jungle/<id>`, pushed whenever a run stops, so anyone can fetch it and continue with `jungle run <id>`. Nothing assigns IDs centrally; if two people pick the same slug, git says so on push.
@@ -81,30 +83,39 @@ Change folders stay where they are after merge, as the record. Nothing moves the
 A workflow is a set of steps linked by `needs`. A step is done when its file exists, and it's ready when everything it needs is done. The orchestrator works this out from git alone, so a run can stop for a day while the developer chases an answer, then resume with no database and no workflow engine.
 
 ```yaml
-# workflows/feature.yaml
-name: feature
+# workflows/openspec-tdd.yaml: lean and delta-first, after OpenSpec
+name: openspec-tdd
 steps:
-  - id: prd
+  - id: proposal
     agent: prd_writer
     needs: [intent.md]
-    writes: prd.md
+    writes: proposal.md          # why, what changes, impact
+    template: openspec/proposal.md
+  - id: specs
+    agent: prd_writer
+    needs: [proposal.md]
+    writes: specs.md             # ADDED / MODIFIED / REMOVED requirements, scenarios numbered AC-n
+    template: openspec/spec-delta.md
   - id: plan
     agent: planner
-    needs: [prd.md]
-    writes: plan.md
-    pause: true               # the developer checks the plan before the costly build
-    skills: [codebase-design] # step override; the agent's own skills still load
-    model: deep               # step override
-    # harness: codex          # step override
+    needs: [specs.md]
+    writes: plan.md              # design and pieces of work in one file
+    template: openspec/plan.md
+    pause: true                  # the developer checks the plan before the costly build
+    skills: [codebase-design]    # step override; the agent's own skills still load
+    model: deep                  # step override
+    # harness: codex             # step override
   - id: build
-    kind: tdd                 # built-in loop: red → green → review per piece of work; ends with a PR
+    kind: tdd                    # red → green → review per piece of work; ends with a PR
     needs: [plan.md]
+    pieces: plan.md              # where the pieces of work are listed
     agents: {red: dev_red, green: dev_green, review: [reviewer, security]}   # review agents work side by side
 ```
 
 A workflow ends at the PR. Knowledge is compiled later, in batches across repos (§10), so developers have no close step to remember.
 
-- **Shipped workflows:** `feature` (above), `bugfix` (plan with a repro test first, then build), and `small` (build only, which is what v0.1 runs today).
+- **Templates make agents reusable.** A step's `template` is the file its agent fills in, as in OpenSpec's schemas. So `prd_writer` writes a PRD, an OpenSpec delta or a spec-kit spec, depending on the step. Templates live in jungle-code's `templates/`.
+- **Shipped workflows:** `openspec-tdd` (above) and `speckit-tdd`, compared in §16, plus `small` (build only, which is what v0.1 runs today).
 - **Choosing one:** `triage` picks a workflow from the intent, and `--workflow` overrides it. Triage picks from existing workflows; it never invents one at run time.
 - **New workflows** are written by hand (`jungle design` helps), or proposed by the coach from existing agents (§11). Either way they land as a PR like any other config change.
 
@@ -157,15 +168,17 @@ You are the planner. ...
 
 | Agent | Character | Does | Default tier |
 |---|---|---|---|
+| `designer` | Tha, First of the Elephants, who made the Jungle | Creates agents, workflows and templates on request, reusing existing ones first (`jungle design`) | deep |
 | `triage` | Chil | Picks the workflow for an intent | fast |
-| `prd_writer` | Raksha | Writes `prd.md` from the intent, checking claims against the code and wiki | deep |
+| `prd_writer` | Raksha | Writes the requirements file the step's template asks for, checking claims against the code and wiki | deep |
 | `planner` | Bagheera | Writes `plan.md` with the design and pieces of work, and flags dependency changes for the PR description | deep |
+| `spec_reviewer` | Mang the bat | Checks requirements, plan and tasks against each other, and that every `AC-n` has a task (spec-kit's analyze) | balanced |
 | `architect` | Hathi | Checks plans that change the dependency graph against `standards/` (optional) | balanced |
 | `dev_red`, `dev_green` | Mowgli | Write failing tests, then make them pass | balanced, deep |
 | `reviewer` | Rikki | Checks the diff against the plan; looks for bugs | balanced |
 | `security` | Kaa | Probes for vulnerabilities (optional) | balanced |
 | `librarian` | Baloo | Seeds, compiles into and tidies the wiki | balanced |
-| `coach` | Tha, First of the Elephants | Learns from runs; proposes changes, evals, new agents and workflows | deep |
+| `coach` | Kotick, the White Seal | Learns from runs; proposes changes, evals, new agents and workflows | deep |
 
 Akela, the orchestrator, is code, not an agent.
 
@@ -324,7 +337,7 @@ Three rules keep adapters small and harnesses interchangeable:
 | When | The developer |
 |---|---|
 | `questions.md` has open questions | answers them, asking whoever knows, then runs `jungle run` |
-| After the plan in `feature` (`pause: true`) | reads `plan.md`, edits it if needed, then runs `jungle run` |
+| After the plan, in workflows that set `pause: true` | reads the plan, edits it if needed, then runs `jungle run` |
 | A check keeps failing, or the budget runs out | fixes, re-scopes or drops the change |
 
 Everything else uses reviews the team already has:
@@ -381,7 +394,7 @@ The orchestrator writes these into the run record as the run happens, and the re
 
 Every PR's description holds the eval table: baseline against candidate, with pass rate and cost per agent. A person merges. The coach is an agent like the others, with its own evals.
 
-**Designing by hand.** `jungle design "<what you want>"` opens your harness interactively with the `jungle-design` skill, which ships with jungle-code. The skill knows the agent and workflow formats, the current agents, the skills allowlist and the MCP servers. It reuses existing agents where it can, and writes any new agent together with its first eval cases. You review the result and open a PR. The coach uses the same skill when it proposes an agent or a workflow, so both routes produce the same kind of file.
+**Designing by hand.** `jungle design "<what you want>"` opens the `designer` agent interactively in your harness, with the `jungle-design` skill, which ships with jungle-code. The skill knows the agent and workflow formats, the current agents, the skills allowlist and the MCP servers. It reuses existing agents where it can, and writes any new agent together with its first eval cases. You review the result and open a PR. The coach uses the same skill when it proposes an agent or a workflow, so both routes produce the same kind of file.
 
 ## 12. Evals
 
@@ -404,6 +417,8 @@ checks:
 
   | Agent | Source | Check |
   |---|---|---|
+  | `designer` | requests whose result a person reviewed and merged | `jungle check` passes; no new agent where an existing one would do; judge: close to the merged version |
+  | `spec_reviewer` | artifact sets with a planted gap, such as an `AC-n` with no task | judge: the gap is reported |
   | `triage` | past intents, with the workflow actually used | exact match |
   | `prd_writer`, `planner` | escapes, and people's edits that changed meaning | judge: raises or answers X |
   | `dev_red` | past commits: the plan and the parent commit | new tests fail on the parent and pass on the real commit |
@@ -456,18 +471,75 @@ jungle design "<what you want>"  # interactive: a new agent or workflow, built f
 - **`worker.py`:** Temporal stays optional and isn't extended. Because state lives in files and git, runs resume without it.
 - **`test_pipeline.py`:** same pattern, a fake adapter and everything else real.
 
-## 16. Order of work
+## 16. Build plan
 
-Each step is useful on its own:
+Each phase ends with something people use, and each later phase is measured by the evals the earlier ones produced.
 
-1. Agents as files, run records in the change folder, the repo list in `jungle.yaml`, and `jungle cost`. This gives the team cost per implementation right away.
-2. The workflow loop with state in git. `small` reproduces today's pipeline.
-3. `prd_writer`, `planner`, the `feature` workflow with parallel pieces of work, and `questions.md` → `needs_spec`.
-4. Skills and MCP binding, with `skills.lock` as the allowlist, plus the preflight and the credential store.
-5. The eval runner, with cases from git history for `dev_green` and `reviewer` first.
-6. The coach, `jungle improve` and `jungle design`.
-7. The librarian: seed, compile, tidy.
-8. The Codex adapter, to prove the harness boundary, then Gemini. It's cheap to move earlier if Claude-specific habits start creeping in.
+### Phase 0: formats and the CLI
+
+- **Agent files.** `dev_red`, `dev_green` and `reviewer` move from `ROLES` and `roles/*.md` into `agents/*.md`, and `run_role` reads them. This adds `pyyaml`, the one new dependency.
+- **`jungle.py`, the CLI, starting with `jungle check`.** It validates agent and workflow files: their fields, that every agent, skill and template they name exists, and that `needs` has no cycles. It also prints a workflow's step graph.
+- **One format reference,** `skills/jungle-design/reference.md`, describes every file format, for people and for the designer alike.
+- **Done when** today's tests pass with agents loaded from files, and `jungle check` passes on them.
+
+### Phase 1: the designer, and two TDD workflows
+
+1. **The `designer` agent and its `jungle-design` skill, written by hand.** The skill's procedure:
+   - interview the person briefly;
+   - list the agents, workflows, templates and skills that exist, and reuse before creating;
+   - write the files;
+   - run `jungle check` until it's clean;
+   - write two or three eval cases for any new agent.
+
+   `jungle design "<request>"` opens it interactively in jungle-code.
+2. **The designer builds both TDD workflows,** with their templates and the agents they need: `prd_writer`, `planner` and `spec_reviewer`.
+   - The templates are adapted from OpenSpec and spec-kit. Both are MIT-licensed; keep their notices and the upstream commit in `templates/`.
+   - A person reviews each result as a PR. Wherever we have to fix its output by hand, the fix becomes one of its eval cases.
+
+   | | `openspec-tdd`: lean, delta-first | `speckit-tdd`: thorough |
+   |---|---|---|
+   | Requirements | `proposal.md` (why, what, impact), then `specs.md`: ADDED / MODIFIED / REMOVED requirements with GIVEN/WHEN/THEN scenarios | `spec.md`: user stories and acceptance scenarios. Anything unclear goes to `questions.md` (spec-kit's clarify). |
+   | Plan | `plan.md`: design and pieces of work in one file | `plan.md`: design, data model, contracts, and a check against `AGENTS.md` (spec-kit's constitution). Then `tasks.md`, with parallel tasks marked `[P]`. |
+   | Before build | the developer reads `plan.md` | `spec_reviewer` checks the three files against each other and that every `AC-n` has a task (spec-kit's analyze), then the developer reads |
+   | Build | `tdd`, with pieces from `plan.md` | `tdd`, with pieces from `tasks.md`; `[P]` tasks run in parallel |
+
+   Both number their scenarios `AC-n`, so one red gate serves both.
+3. **The workflow runner:**
+   - ready steps worked out from git;
+   - the `agent` and `tdd` kinds, with `template`, `pieces` and `pause`;
+   - `questions.md` → `needs_spec`;
+   - run records in the change folder;
+   - `jungle run` and `jungle cost`;
+   - a red gate that checks every `AC-n` in a piece has a test named with it, and that the test fails.
+
+   Today's `build()` becomes the `tdd` kind.
+4. **Skills binding:** `skills.lock` and the per-step copy, so workflows can use skills such as mattpocock's `tdd`.
+5. **Done when** both workflows run end to end on one real brownfield repo, on the same three intents: a bug, a small feature and a medium one. We compare cost, questions raised, the developer's edits, review rounds, and whether the PR merged. That decides whether to keep one workflow, or both for different sizes of change.
+
+### Phase 2: evals and the coach
+
+- `jungle eval`, with `--against`. The first suites:
+  - the designer's, from Phase 1's reviewed PRs;
+  - `dev_green`'s and `reviewer`'s, from git history;
+  - `prd_writer`'s and `planner`'s, from the developer's edits in Phase 1 runs.
+- The coach and `jungle improve`. It uses the designer's skill when it proposes an agent or a workflow.
+- `triage`, now that there are workflows to choose between.
+- **Done when** one coach PR has merged, with an eval table showing the gain.
+
+### Phase 3: MCP
+
+- MCP servers per agent, the preflight, `jungle login`, and the credentials file.
+- **Done when** a `prd_writer` run reads a Confluence page or a Jira ticket.
+
+### Phase 4: the wiki
+
+- The librarian: `jungle seed`, `jungle compile` and `jungle tidy`. Agents read the wiki clone.
+- **Done when** one compiled batch has merged, and a `prd_writer` run cites a wiki page.
+
+### Phase 5: more harnesses, then CI
+
+- The Codex adapter, then Gemini. Each must pass the same eval suites, so the eval tables compare harnesses too.
+- CI runs `jungle compile`, `jungle improve` and the eval suites on a schedule.
 
 ## 17. Decided against, for now
 
