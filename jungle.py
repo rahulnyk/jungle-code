@@ -1,0 +1,242 @@
+"""The jungle CLI.
+
+    uv run jungle check [file ...]                  # no files: every agent and workflow
+    uv run jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
+
+`check` validates agent files (agents/*.md) and workflow files (workflows/*.yaml), and prints each
+workflow's step graph. The formats are in skills/jungle-design/reference.md.
+"""
+import argparse
+import os
+import sys
+from graphlib import CycleError, TopologicalSorter
+from pathlib import Path
+
+import yaml
+
+import pipeline
+import roles
+
+ROOT = Path(__file__).parent
+WORKFLOWS, TEMPLATES, SKILLS, SKILLS_LOCK = ROOT / "workflows", ROOT / "templates", ROOT / "skills", ROOT / "skills.lock"
+STEP_TYPES = ("agent", "run", "workflow", "human")
+FIELDS = {"id", *STEP_TYPES, "needs", "check", "back_to", "for_each"}
+AGENT_FIELDS = {"template", "skills", "model"}  # what an agent step's agent is given
+
+
+def skill_names() -> set[str]:
+    locked = set(yaml.safe_load(SKILLS_LOCK.read_text()) or {}) if SKILLS_LOCK.exists() else set()
+    return locked | {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
+
+
+def missing_skills(where: str, skills) -> list[str]:
+    if not isinstance(skills, list):
+        return [f"{where}: `skills` must be a list"]
+    known = list(skill_names())  # a list, so an unhashable name is an error line, not a crash
+    return [f"{where}: skill {s!r} isn't in skills/ or skills.lock" for s in skills if s not in known]
+
+
+def check_agent(path: Path) -> list[str]:
+    try:
+        a = roles.read_agent(path)
+    except (OSError, ValueError, TypeError, yaml.YAMLError) as e:
+        return [str(e)]
+    errs = []
+    if a.name != path.stem:
+        errs.append(f"name {a.name!r} doesn't match the file name")
+    if a.tools not in list(roles.TOOLS):
+        errs.append(f"tools must be one of {sorted(roles.TOOLS)}, not {a.tools!r}")
+    if a.output is not None and a.output not in list(roles.SCHEMAS):
+        errs.append(f"output must be one of {sorted(roles.SCHEMAS)}, not {a.output!r}")
+    if not a.prompt:
+        errs.append("the prompt is empty")
+    return errs + missing_skills("skills", a.skills)
+
+
+def text(v) -> bool:
+    return isinstance(v, str) and bool(v.strip())
+
+
+def needs(step: dict) -> list[str]:
+    """The step's `needs`, or [] if it isn't a list of step IDs."""
+    n = step.get("needs", [])
+    return n if isinstance(n, list) and all(isinstance(x, str) for x in n) else []
+
+
+def agent_names(step: dict) -> list:
+    a = step["agent"]
+    return a if isinstance(a, list) else [a]
+
+
+def calls(path: Path) -> set[str]:
+    """The workflows that a workflow file's steps call."""
+    try:
+        wf = yaml.safe_load(path.read_text())
+        return {s["workflow"] for s in wf["steps"] if isinstance(s, dict) and isinstance(s.get("workflow"), str)}
+    except (OSError, yaml.YAMLError, TypeError, KeyError):
+        return set()
+
+
+def calls_itself(path: Path) -> bool:
+    seen, todo = set(), calls(path)
+    while todo:
+        name = todo.pop()
+        if name == path.stem:
+            return True
+        if name not in seen:
+            seen.add(name)
+            todo |= calls(WORKFLOWS / f"{name}.yaml")
+    return False
+
+
+def check_step(s: dict, where: str) -> list[str]:
+    types = [t for t in STEP_TYPES if t in s]
+    if len(types) != 1:
+        return [f"{where}: needs exactly one of {', '.join(STEP_TYPES)}"]
+    t = types[0]
+    errs = []
+    if unknown := set(s) - FIELDS - (AGENT_FIELDS if t == "agent" else set()):
+        errs.append(f"{where}: unknown field(s) for a{'n' if t == 'agent' else ''} {t} step: {sorted(unknown)}")
+    if t == "agent":
+        names = agent_names(s)
+        if not names or not all(text(n) for n in names):
+            return errs + [f"{where}: `agent` must name an agent, or list agents to run side by side"]
+        for n in names:
+            path = roles.AGENTS / f"{n}.md"
+            if not path.is_file():
+                errs.append(f"{where}: no agent {n!r} in agents/")
+            elif check_agent(path):
+                errs.append(f"{where}: agent {n!r} has errors; run jungle check {path.relative_to(ROOT)}")
+        if isinstance(s["agent"], list) and "for_each" in s:
+            errs.append(f"{where}: use `for_each` or a list of agents, not both")
+        if "template" in s and not (TEMPLATES / str(s["template"])).is_file():
+            errs.append(f"{where}: no template {s['template']!r} in templates/")
+        errs += missing_skills(where, s.get("skills", []))
+    elif t == "workflow" and not (text(s[t]) and (WORKFLOWS / f"{s[t]}.yaml").is_file()):
+        errs.append(f"{where}: no workflow {s[t]!r} in workflows/")
+    elif t in ("run", "human") and not text(s[t]):
+        errs.append(f"{where}: `{t}` must say {'the command to run' if t == 'run' else 'what the developer does'}")
+    errs += [f"{where}: `{f}` must be text" for f in ("check", "back_to", "for_each") if f in s and not text(s[f])]
+    if not needs(s) and s.get("needs") not in (None, []):
+        errs.append(f"{where}: `needs` must be a list of step IDs")
+    return errs
+
+
+def describe(s: dict) -> str:
+    t = next(t for t in STEP_TYPES if t in s)
+    line = {"agent": lambda: ", ".join(agent_names(s)), "run": lambda: f"run `{s['run']}`",
+            "workflow": lambda: f"workflow {s['workflow']}", "human": lambda: "human"}[t]()
+    if "for_each" in s:
+        line += f", for each item in {s['for_each']}"
+    tags = (["check"] if "check" in s else []) + ([f"back to {s['back_to']}"] if "back_to" in s else [])
+    return f"{s['id']}: {line}" + (f"  [{'; '.join(tags)}]" if tags else "")
+
+
+def check_workflow(path: Path) -> tuple[list[str], list[str]]:
+    """Returns (errors, the step graph as lines). Steps with the same number can run side by side."""
+    try:
+        wf = yaml.safe_load(path.read_text())
+    except (OSError, yaml.YAMLError) as e:
+        return [str(e)], []
+    if not isinstance(wf, dict) or not isinstance(wf.get("steps"), list) or not wf["steps"]:
+        return ["a workflow needs a name and a list of steps"], []
+    errs = []
+    if wf.get("name") != path.stem:
+        errs.append(f"name {wf.get('name')!r} doesn't match the file name")
+    if unknown := set(wf) - {"name", "description", "steps"}:
+        errs.append(f"unknown field(s): {sorted(unknown)}")
+    steps = {}
+    for i, s in enumerate(wf["steps"], 1):
+        if not isinstance(s, dict) or not text(s.get("id")):
+            errs.append(f"step {i} has no id")
+        elif s["id"] in steps:
+            errs.append(f"step {s['id']}: another step has this id")
+        else:
+            steps[s["id"]] = s
+            errs += check_step(s, f"step {s['id']}")
+    errs += [f"step {sid}: needs {n!r}, which isn't a step" for sid, s in steps.items() for n in needs(s) if n not in steps]
+    deps = {sid: {n for n in needs(s) if n in steps} for sid, s in steps.items()}
+    ts = TopologicalSorter(deps)
+    try:
+        ts.prepare()
+    except CycleError as e:
+        return errs + [f"steps wait on each other in a cycle: {' → '.join(e.args[1])}"], []
+    for sid, s in steps.items():
+        if text(s.get("back_to")) and s["back_to"] not in ancestors(sid, deps):
+            errs.append(f"step {sid}: back_to must name a step it needs, directly or further back, not {s['back_to']!r}")
+    if calls_itself(path):
+        errs.append("the workflow calls itself, through its own steps or another workflow's")
+    if errs:
+        return errs, []
+    graph, level = [], 1
+    while ts.is_active():
+        ready = sorted(ts.get_ready())
+        graph += [f"  {level}. {describe(steps[sid])}" for sid in ready]
+        ts.done(*ready)
+        level += 1
+    return errs, graph
+
+
+def ancestors(sid: str, deps: dict) -> set[str]:
+    seen, todo = set(), set(deps[sid])
+    while todo:
+        n = todo.pop()
+        if n not in seen:
+            seen.add(n)
+            todo |= deps[n]
+    return seen
+
+
+def gate(cwd: str, only: list[str], expect: str, test_cmd: str) -> tuple[bool, str]:
+    """A step's check: it changed something, only under `only`, and the tests pass or fail as expected."""
+    try:
+        pipeline.gate_scope(cwd, only, "gate")
+    except pipeline.GateError as e:
+        return False, str(e)
+    passed, out = pipeline.run_tests(cwd, test_cmd)
+    if passed == (expect == "pass"):
+        return True, "ok"
+    return False, ("the tests pass, so they don't test the change" if passed else "the tests fail") + f":\n{out}"
+
+
+def check(files: list[Path]) -> bool:
+    """Prints a line per problem, or `ok` and any step graph. Returns True if every file passed."""
+    ok = True
+    for f in files:
+        try:
+            if f.suffix == ".md":
+                errs, graph = check_agent(f), []
+            elif f.suffix in (".yaml", ".yml"):
+                errs, graph = check_workflow(f)
+            else:
+                errs, graph = ["can't check this kind of file; give an agent (.md) or a workflow (.yaml)"], []
+        except TypeError as e:  # a list or mapping where a name belongs, e.g. `tools: [read]`
+            errs, graph = [f"a field has the wrong type: {e}"], []
+        for e in errs:
+            print(f"{f}: {e}")
+        if not errs:
+            print(f"{f}: ok", *graph, sep="\n")
+        ok = ok and not errs
+    return ok
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="jungle", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check", help="validate agent and workflow files")
+    c.add_argument("files", nargs="*", type=Path, help="default: every file in agents/ and workflows/")
+    g = sub.add_parser("gate", help="check what a step changed, and whether the tests pass or fail")
+    g.add_argument("--only", nargs="+", required=True, metavar="DIR", help="the only directories the step may change")
+    g.add_argument("--expect", choices=["pass", "fail"], required=True, help="how the test suite should end")
+    g.add_argument("--test-cmd", default="python -m pytest -q")
+    a = ap.parse_args(argv)
+    if a.cmd == "gate":
+        ok, report = gate(".", a.only, a.expect, a.test_cmd)
+        print(report)
+        return 0 if ok else 1
+    files = a.files or [Path(os.path.relpath(p)) for p in [*sorted(roles.AGENTS.glob("*.md")), *sorted(WORKFLOWS.glob("*.y*ml"))]]
+    return 0 if check(files) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

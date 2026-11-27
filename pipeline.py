@@ -108,7 +108,7 @@ def main():
     ap.add_argument("--model", action="append", default=[], metavar="ROLE=MODEL", help="override a role's model")
     a = ap.parse_args()
     models = dict(spec.split("=", 1) for spec in a.model)
-    if unknown := set(models) - set(roles.ROLES):
+    if unknown := set(models) - {p.stem for p in roles.AGENTS.glob("*.md")}:
         ap.error(f"unknown role(s): {sorted(unknown)}")
     out = asyncio.run(build(str(Path(a.repo).resolve()), a.task, a.src, a.tests, a.test_cmd, models))
     print(json.dumps(out, indent=2))

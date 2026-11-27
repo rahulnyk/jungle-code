@@ -33,18 +33,23 @@ Agents only edit files. The harness makes the git worktree, branch and commits.
 
 | File | What it is |
 |---|---|
-| `roles.py` | Role table (model, effort, tools, budget) and `run_role()`, the only code that calls a model |
+| `agents/*.md` | One file per agent: frontmatter (model, effort, tools, budget) and its prompt |
+| `roles.py` | Reads agent files, and `run_role()`, the only code that calls a model |
 | `pipeline.py` | The steps, gates and loop, plus the command-line entry point |
-| `roles/*.md` | One prompt file per role |
+| `workflows/*.yaml` | Steps with bounded loops and fan-out. `tdd` is what `pipeline.py` runs today; the runner comes in Phase 1 |
+| `jungle.py` | The `jungle` CLI. So far `jungle check`, which validates agents and workflows, and `jungle gate`, a step's scope and test check |
+| `skills/jungle-design/reference.md` | Every file format, for people and the `designer` |
 | `ARCHITECTURE.md` | Where the pack is heading: workflows, agents, skills, harness adapters, cost, evals, learning and the wiki |
 | `DESIGN.md` | Earlier decisions: PRD drafting, escapes and the wiki |
 | `test_pipeline.py` | Offline tests: fake roles replace the model, everything else runs for real |
+| `test_jungle.py` | `jungle check` on the shipped files and on broken ones, and `jungle gate` |
 
 ## Setup
 
 ```bash
 uv sync
 uv run pytest -q                    # offline, costs nothing
+uv run jungle check                 # after editing an agent or workflow
 ```
 
 The API key goes in `.env` at the repo root. Git ignores that file, and the SDK doesn't read it, so pass it with `uv run --env-file .env`:
@@ -73,11 +78,11 @@ The output shows the status (`ready` or `needs_human`), the branch, the worktree
 uv run --env-file .env python pipeline.py /tmp/demo "..." --model dev_green=claude-sonnet-5-5 --model reviewer=claude-opus-5-5
 ```
 
-Defaults are in `ROLES` in `roles.py`. To use a non-Claude provider for a role, add a function that returns a `RoleResult` and pick it from a prefix in the model name. `pipeline.py` never sees which provider ran a role.
+Defaults are in each agent's frontmatter in `agents/`. To use a non-Claude provider for a role, add a function that returns a `RoleResult` and pick it from a prefix in the model name. `pipeline.py` never sees which provider ran a role.
 
 ## Roadmap
 
-- **Phase 0:** agents as files, and the `jungle` CLI with `jungle check`
+- ✅ **Phase 0:** agents as files, and the `jungle` CLI with `jungle check`
 - **Phase 1:** the designer (`jungle design`), and two TDD workflows inspired by OpenSpec and spec-kit, run end to end
 - **Phase 2:** evals for every agent, and the coach
 - **Phase 3:** MCP servers, the preflight and the credentials file

@@ -1,0 +1,14 @@
+name: tdd
+description: One piece of work, red → green → review. Given a task string, it's what pipeline.py runs today.
+steps:
+  - id: red
+    agent: dev_red
+    check: jungle gate --only tests --expect fail
+  - id: green
+    agent: dev_green
+    needs: [red]
+    check: jungle gate --only src --expect pass
+  - id: review
+    agent: reviewer
+    needs: [green]
+    back_to: green
