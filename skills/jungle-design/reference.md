@@ -110,6 +110,26 @@ tdd: {git: github.com/mattpocock/skills, path: skills/engineering/tdd, rev: 3f2a
 
 The lock is the allowlist: an agent or step can name only skills that are in it or in `skills/`.
 
+## Eval cases: `evals/<agent>/<case>.yaml`
+
+A case freezes an agent's inputs and says what counts as a pass. Every new agent gets two or three. `jungle eval` runs them from Phase 2; until then, people read them.
+
+```yaml
+agent: planner
+repo: seeonee/product@a1b2c3                     # where the case runs: owner/name@commit
+inputs: {prd.md: cases/partial-refunds/prd.md}   # files the agent is given, from evals/<agent>/
+checks:
+  - run: grep -q '^## Open questions' plan.md   # a command that must exit 0
+  - ask: Does the plan raise or answer whether partial refunds settle in the original currency?
+```
+
+| Field | Meaning |
+|---|---|
+| `agent` | the agent under test |
+| `repo` | the repo and commit it runs in; `jungle-code@<commit>` for the designer |
+| `inputs` | a file name for each input, mapped to a file under `evals/<agent>/`. They go in the change folder before the run. The designer's input is `request.md`, the request. |
+| `checks` | each one is `run:`, a command that must exit 0, or `ask:`, a yes-or-no question a model answers about the result. Prefer `run:`. |
+
 ## Not yet
 
-These are in [ARCHITECTURE.md](../../ARCHITECTURE.md) but don't run yet. Model tiers (`fast` · `balanced` · `deep`) aren't resolved, so use an exact model ID. `jungle check` rejects the `harness` and `mcp` fields, and per-repo overrides in `.jungle/` aren't read. Workflow files are checked today, and the workflow runner that runs them arrives in Phase 1. Until then, `pipeline.py` runs the equivalent of `workflows/tdd.yaml`.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle check` doesn't check documents' sections yet, so eval cases use plain commands such as `grep`. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design`, has no cap. Model tiers (`fast` · `balanced` · `deep`) aren't resolved, so use an exact model ID. `jungle check` rejects the `harness` and `mcp` fields, and per-repo overrides in `.jungle/` aren't read. Workflow files are checked today, and the workflow runner that runs them arrives in Phase 1. Until then, `pipeline.py` runs the equivalent of `workflows/tdd.yaml`.

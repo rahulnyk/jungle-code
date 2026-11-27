@@ -224,7 +224,7 @@ The report is always sent, and resuming is the saving. When resuming isn't possi
 1. Resolve the config: step overrides, then the agent file, then repo config, then harness defaults.
 2. Check out the step's worktree: the change's own, or the item's for a `for_each` item.
 3. Copy the agent's skills and MCP config into the worktree, kept out of git (§6).
-4. Build the prompt: the agent's prompt, the outputs of the steps it needs, the template, the wiki path, and on a rerun the failure report.
+4. Build the prompt: the agent's prompt, the outputs of the steps it needs, the template, the wiki path, the step output to write and the rule for questions, and on a rerun the failure report.
 5. Write a `started` line to the run record, then call the harness adapter, resuming the step's last session if it has one.
 6. Read the step output, then run the `check`.
 7. Add the result to the run record, and commit it with the step's files as `agent-harness`.
@@ -422,7 +422,7 @@ That's all the routing. The coach recommends tier changes when evals show a chea
 
 ## 8. Harness adapters
 
-An adapter is one function, `run(agent, prompt, cwd, model, resume=None) -> StepResult(usd, tokens, session_id, transcript)`, plus `interactive(prompt, cwd, resume=None)`, which opens the harness's own UI for human steps and `jungle new` and `jungle design`. `resume` is a session ID from the run record. Adapters sit in a dict keyed by harness name. Today's `roles.run_role` becomes the Claude adapter, with `resume` added.
+An adapter is one function, `run(agent, prompt, cwd, model, resume=None) -> StepResult(usd, tokens, session_id, transcript)`, plus `interactive(agent, prompt, cwd, model=None, resume=None)`, which opens the harness's own UI on that agent for human steps and `jungle new` and `jungle design`. `resume` is a session ID from the run record. Adapters sit in a dict keyed by harness name. Today's `roles.run_role` becomes the Claude adapter, with `resume` added.
 
 | | Claude Code | Codex | Gemini CLI |
 |---|---|---|---|
@@ -613,14 +613,14 @@ Each phase ends with something people use, and each later phase is measured by t
 
 ### Phase 1: the designer, and two TDD workflows
 
-1. **The `designer` agent and its `jungle-design` skill, written by hand.** The skill's procedure:
+1. ✅ **The `designer` agent and its `jungle-design` skill, written by hand.** The skill's procedure:
    - interview the person briefly;
    - list the agents, workflows, templates and skills that exist, and reuse before creating;
    - write the files;
    - run `jungle check` until it's clean;
    - write two or three eval cases for any new agent.
 
-   `jungle design "<request>"` opens it interactively in jungle-code.
+   `jungle design "<request>"` opens it interactively in jungle-code, through the Claude adapter's `interactive()`. For the session, it copies the designer's skills from `skills/` into `.claude/skills/`, kept out of git. Pinned skills from `skills.lock` come with item 4.
 2. **The designer builds both TDD workflows,** with their templates and the agents they need: `prd_writer`, `planner` and `spec_reviewer`.
    - The templates are adapted from OpenSpec and spec-kit. Both are MIT-licensed; keep their notices and the upstream commit in `templates/`.
    - A person reviews each result as a PR. Wherever we have to fix its output by hand, the fix becomes one of its eval cases.

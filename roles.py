@@ -1,4 +1,6 @@
-"""Agents, read from agents/*.md, and the one function that runs one. The only file that talks to a model."""
+"""Agents, read from agents/*.md, and the Claude adapter that runs them: run_role() headless, interactive() in Claude Code's UI.
+The only file that talks to a model."""
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -8,6 +10,7 @@ from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, que
 AGENTS = Path(__file__).parent / "agents"
 READ = ["Read", "Grep", "Glob"]
 TOOLS = {"read": READ, "write": READ + ["Edit", "Write", "Bash"]}
+SKILLS_DIR = ".claude/skills"  # where Claude Code finds a project's skills
 
 FINDINGS = {
     "type": "object",
@@ -130,3 +133,13 @@ async def run_role(name: str, prompt: str, cwd: str, writable: list[str] | None 
     if out is None:
         raise RuntimeError(f"{name} returned no structured output")
     return RoleResult(out, res.total_cost_usd or 0.0, res.session_id)
+
+
+def interactive(name: str, prompt: str, cwd: str, model: str | None = None, resume: str | None = None) -> int:
+    """Opens Claude Code's own UI on the agent, for human steps and `jungle design`. Returns when the developer ends it."""
+    r = load_agent(name)
+    cmd = ["claude", prompt,  # the prompt first: --allowed-tools takes every argument after it
+           "--model", model or r.model, "--append-system-prompt", r.prompt, "--setting-sources", "project",
+           *(["--effort", r.effort] if r.effort else []), *(["--resume", resume] if resume else []),
+           "--allowed-tools", *[t for t in TOOLS[r.tools] if t != "Bash"], "Skill"]  # Bash still asks
+    return subprocess.run(cmd, cwd=cwd).returncode

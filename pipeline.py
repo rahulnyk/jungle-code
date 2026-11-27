@@ -8,14 +8,17 @@ import asyncio
 import json
 import re
 import shlex
+import shutil
 import subprocess
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import roles
 
 MAX_ROUNDS = 3
 WORK = Path(__file__).parent / "work"
+SKILLS = Path(__file__).parent / "skills"
 
 
 class GateError(Exception):
@@ -24,6 +27,36 @@ class GateError(Exception):
 
 def git(cwd, *args) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def exclude(cwd, pattern: str) -> None:
+    """Keeps `pattern` out of git in this checkout and its worktrees, through .git/info/exclude."""
+    path = Path(cwd, git(cwd, "rev-parse", "--git-path", "info/exclude"))
+    lines = path.read_text().splitlines() if path.exists() else []
+    if pattern not in lines:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join([*lines, pattern, ""]))
+
+
+@contextmanager
+def skills(cwd, names: list[str]):
+    """Copies an agent's skills into the harness's skills folder in `cwd` for one step, kept out of git."""
+    copied = []
+    try:
+        for name in names:
+            dst = Path(cwd, roles.SKILLS_DIR, name)
+            if git(cwd, "ls-files", "--", dst.relative_to(cwd).as_posix()):
+                continue  # the repo's own skill of that name wins
+            if not (SKILLS / name).is_dir():  # ponytail: pinned skills from skills.lock come with Phase 1 item 4
+                raise FileNotFoundError(f"skill {name!r} isn't in skills/")
+            exclude(cwd, f"/{roles.SKILLS_DIR}/{name}/")
+            shutil.rmtree(dst, ignore_errors=True)  # a copy left by a run that was killed
+            copied.append(dst)
+            shutil.copytree(SKILLS / name, dst)
+        yield
+    finally:
+        for d in copied:
+            shutil.rmtree(d, ignore_errors=True)
 
 
 def gate_scope(cwd, allowed: list[str], phase: str) -> list[str]:

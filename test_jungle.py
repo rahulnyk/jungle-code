@@ -1,4 +1,5 @@
 """`jungle check` on the shipped files and on broken ones, and `jungle gate`."""
+import subprocess
 import textwrap
 
 import jungle
@@ -118,3 +119,40 @@ def test_gate(repo):
     ok, report = jungle.gate(str(repo), ["src"], "fail", TEST_CMD)
     assert not ok and "the tests pass" in report
     assert jungle.gate(str(repo), ["src"], "pass", TEST_CMD) == (True, "ok")
+
+
+def test_design_opens_the_designer_with_its_skill(repo, monkeypatch):
+    monkeypatch.setattr(jungle, "ROOT", repo)
+    skill = repo / ".claude/skills/jungle-design/SKILL.md"
+    seen = []
+    monkeypatch.setattr(roles, "interactive", lambda name, prompt, cwd: seen.append((name, prompt, cwd, skill.is_file())) or 0)
+    assert jungle.main(["design", "an agent that triages intents"]) == 0
+    assert seen == [("designer", "an agent that triages intents", str(repo), True)]
+    assert not skill.exists()  # copied for the session only
+    assert "/.claude/skills/jungle-design/" in (repo / ".git/info/exclude").read_text()
+
+
+def test_interactive_resumes_with_the_agents_prompt(monkeypatch):
+    cmds = []
+    monkeypatch.setattr(roles.subprocess, "run", lambda cmd, cwd: cmds.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    assert roles.interactive("dev_green", "Answer the open questions.", "/w", resume="s1") == 0
+    cmd = cmds[0]
+    assert cmd[:2] == ["claude", "Answer the open questions."]  # before the variadic --allowed-tools
+    assert cmd[cmd.index("--resume") + 1] == "s1" and cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
+    assert cmd[cmd.index("--append-system-prompt") + 1] == roles.load_agent("dev_green").prompt
+    assert cmd[cmd.index("--allowed-tools") + 1:] == ["Read", "Grep", "Glob", "Edit", "Write", "Skill"]
+
+
+def test_skills_replace_a_leftover_copy_but_not_the_repos_own(repo):
+    own = repo / ".claude/skills/jungle-design"
+    own.mkdir(parents=True)
+    (own / "SKILL.md").write_text("stale\n")  # left by a killed run: not tracked
+    with pipeline.skills(repo, ["jungle-design"]):
+        assert (own / "SKILL.md").read_text() != "stale\n"
+    assert not own.exists()
+    own.mkdir(parents=True)
+    (own / "SKILL.md").write_text("the repo's own\n")
+    pipeline.git(repo, "add", "-f", ".claude")  # committed by the repo; the exclude line doesn't apply to it
+    with pipeline.skills(repo, ["jungle-design"]):
+        assert (own / "SKILL.md").read_text() == "the repo's own\n"
+    assert own.exists()

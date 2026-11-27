@@ -2,6 +2,7 @@
 
     uv run jungle check [file ...]                  # no files: every agent and workflow
     uv run jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
+    uv run jungle design "<what you want>"          # opens the designer in your harness, in jungle-code
 
 `check` validates agent files (agents/*.md) and workflow files (workflows/*.yaml), and prints each
 workflow's step graph. The formats are in skills/jungle-design/reference.md.
@@ -229,7 +230,12 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--only", nargs="+", required=True, metavar="DIR", help="the only directories the step may change")
     g.add_argument("--expect", choices=["pass", "fail"], required=True, help="how the test suite should end")
     g.add_argument("--test-cmd", default="python -m pytest -q")
+    d = sub.add_parser("design", help="open the designer to write an agent, workflow or template, reusing what exists")
+    d.add_argument("request", help="what you want, in a sentence or two")
     a = ap.parse_args(argv)
+    if a.cmd == "design":
+        with pipeline.skills(ROOT, roles.load_agent("designer").skills):
+            return roles.interactive("designer", a.request, str(ROOT))
     if a.cmd == "gate":
         ok, report = gate(".", a.only, a.expect, a.test_cmd)
         print(report)

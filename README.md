@@ -15,7 +15,7 @@ An autonomous TDD coding pipeline built on the Claude Agent SDK. Each role is pl
 | **Kaa**, the python | Security: probes every hole (`security`) | planned |
 | **Baloo**, the bear | Librarian: seeds the wiki, compiles merged changes into the team's wiki batch, and tidies it (`librarian`) | planned |
 | **Chil**, the kite | Triage: scouts incoming intents | planned |
-| **Tha**, First of the Elephants, who made the Jungle | Designer: creates agents, workflows and templates, reusing existing ones first (`designer`, `jungle design`) | next |
+| **Tha**, First of the Elephants, who made the Jungle | Designer: creates agents, workflows and templates, reusing existing ones first (`designer`, `jungle design`) | ✅ Phase 1 |
 | **Mang**, the bat | Spec reviewer: checks requirements, plan and tasks against each other before build (`spec_reviewer`) | planned |
 | **Kotick**, the White Seal | Coach: learns from runs; proposes changes to prompts, skills, models and workflows, plus new evals and new agents (`coach`) | planned |
 
@@ -34,10 +34,11 @@ Agents only edit files. The harness makes the git worktree, branch and commits.
 | File | What it is |
 |---|---|
 | `agents/*.md` | One file per agent: frontmatter (model, effort, tools, budget) and its prompt |
-| `roles.py` | Reads agent files, and `run_role()`, the only code that calls a model |
+| `roles.py` | Reads agent files; `run_role()` and `interactive()` are the only code that calls a model |
 | `pipeline.py` | The steps, gates and loop, plus the command-line entry point |
 | `workflows/*.yaml` | Steps with bounded loops and fan-out. `tdd` is what `pipeline.py` runs today; the runner comes in Phase 1 |
-| `jungle.py` | The `jungle` CLI. So far `jungle check`, which validates agents and workflows, and `jungle gate`, a step's scope and test check |
+| `jungle.py` | The `jungle` CLI. So far `jungle check`, which validates agents and workflows; `jungle gate`, a step's scope and test check; and `jungle design` |
+| `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
 | `skills/jungle-design/reference.md` | Every file format, for people and the `designer` |
 | `ARCHITECTURE.md` | Where the pack is heading: workflows, agents, skills, harness adapters, cost, evals, learning and the wiki |
 | `DESIGN.md` | Earlier decisions: PRD drafting, escapes and the wiki |
@@ -50,6 +51,7 @@ Agents only edit files. The harness makes the git worktree, branch and commits.
 uv sync
 uv run pytest -q                    # offline, costs nothing
 uv run jungle check                 # after editing an agent or workflow
+uv run jungle design "<what you want>"   # the designer, in Claude Code, writes an agent, workflow or template
 ```
 
 The API key goes in `.env` at the repo root. Git ignores that file, and the SDK doesn't read it, so pass it with `uv run --env-file .env`:
