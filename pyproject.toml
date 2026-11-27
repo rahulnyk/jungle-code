@@ -3,10 +3,23 @@ name = "jungle-code"
 version = "0.1.0"
 description = "Autonomous TDD coding pipeline built on the Claude Agent SDK"
 requires-python = ">=3.10"
-dependencies = ["claude-agent-sdk"]
+dependencies = [
+    "claude-agent-sdk",
+    "pyyaml>=6.0.4",
+]
+
+[project.scripts]
+jungle = "jungle:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["jungle", "pipeline", "roles"]
 
 [dependency-groups]
 dev = ["pytest"]
 
 [tool.pytest.ini_options]
-testpaths = ["test_pipeline.py"]
+testpaths = ["test_pipeline.py", "test_jungle.py"]

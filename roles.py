@@ -1,12 +1,13 @@
-"""Role table and the one function that runs a role. The only file that talks to a model."""
-from dataclasses import dataclass
+"""Agents, read from agents/*.md, and the one function that runs one. The only file that talks to a model."""
+from dataclasses import dataclass, field
 from pathlib import Path
 
+import yaml
 from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, query
 
-PROMPTS = Path(__file__).parent / "roles"
+AGENTS = Path(__file__).parent / "agents"
 READ = ["Read", "Grep", "Glob"]
-WRITE = READ + ["Edit", "Write", "Bash"]
+TOOLS = {"read": READ, "write": READ + ["Edit", "Write", "Bash"]}
 
 FINDINGS = {
     "type": "object",
@@ -30,21 +31,34 @@ FINDINGS = {
 }
 
 
+SCHEMAS = {"findings": FINDINGS}  # an agent's `output` names one; it must then return JSON matching it
+
+
 @dataclass(frozen=True)
 class Role:
+    """An agent file: the frontmatter fields, plus the body as `prompt`."""
+    name: str
+    description: str
     model: str
-    effort: str
-    tools: list[str]
-    budget_usd: float
-    max_turns: int
-    schema: dict | None = None  # set → the role must return JSON matching it
+    tools: str  # a key of TOOLS
+    prompt: str
+    effort: str | None = None
+    budget_usd: float = 1.0
+    max_turns: int = 30
+    output: str | None = None  # a key of SCHEMAS
+    skills: list[str] = field(default_factory=list)  # checked by `jungle check`; loaded per step from Phase 1
 
 
-ROLES = {
-    "dev_red":   Role("claude-opus-5-5",   "high",   WRITE, 3.0, 60),
-    "dev_green": Role("claude-opus-5-5",   "xhigh",  WRITE, 10.0, 150),
-    "reviewer":  Role("claude-sonnet-5-5", "medium", READ,  1.0, 30, FINDINGS),
-}
+def read_agent(path: Path) -> Role:
+    text = path.read_text()
+    head, sep, body = text.removeprefix("---\n").partition("\n---\n")
+    if not text.startswith("---\n") or not sep:
+        raise ValueError("no frontmatter between --- lines")
+    return Role(**yaml.safe_load(head), prompt=body.strip())  # TypeError names an unknown or missing field
+
+
+def load_agent(name: str) -> Role:
+    return read_agent(AGENTS / f"{name}.md")
 
 
 @dataclass
@@ -82,19 +96,19 @@ def path_guard(cwd: str, writable: list[str]) -> dict:
 # ponytail: Claude-only. Another provider = another function returning RoleResult, picked by a model prefix.
 async def run_role(name: str, prompt: str, cwd: str, writable: list[str] | None = None,
                    model: str | None = None) -> RoleResult:
-    r = ROLES[name]
+    r = load_agent(name)
     opts = ClaudeAgentOptions(
         model=model or r.model,
         effort=r.effort,
-        system_prompt={"type": "preset", "preset": "claude_code", "append": (PROMPTS / f"{name}.md").read_text()},
-        tools=r.tools,
-        allowed_tools=r.tools,
+        system_prompt={"type": "preset", "preset": "claude_code", "append": r.prompt},
+        tools=TOOLS[r.tools],
+        allowed_tools=TOOLS[r.tools],
         permission_mode="dontAsk",  # anything not pre-approved is denied, never prompts
         cwd=cwd,
         setting_sources=["project"],  # target repo's CLAUDE.md and .claude/skills
         max_turns=r.max_turns,
         max_budget_usd=r.budget_usd,
-        output_format={"type": "json_schema", "schema": r.schema} if r.schema else None,
+        output_format={"type": "json_schema", "schema": SCHEMAS[r.output]} if r.output else None,
         hooks=path_guard(cwd, writable) if writable else None,
         sandbox={"enabled": True, "failIfUnavailable": True},
     )
@@ -112,7 +126,7 @@ async def run_role(name: str, prompt: str, cwd: str, writable: list[str] | None 
     if res.is_error or res.subtype != "success":
         raise RuntimeError(f"{name} failed: subtype={res.subtype} stop={res.stop_reason} "
                            f"api_status={res.api_error_status} errors={res.errors} result={res.result!r}")
-    out = res.structured_output if r.schema else (res.result or "")
+    out = res.structured_output if r.output else (res.result or "")
     if out is None:
         raise RuntimeError(f"{name} returned no structured output")
     return RoleResult(out, res.total_cost_usd or 0.0, res.session_id)

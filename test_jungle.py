@@ -1,0 +1,120 @@
+"""`jungle check` on the shipped files and on broken ones, and `jungle gate`."""
+import textwrap
+
+import jungle
+import pipeline
+import roles
+from test_pipeline import CALC_SRC, CALC_TEST, TEST_CMD, repo  # noqa: F401  (repo is a fixture)
+
+
+def write(path, text):
+    path.write_text(textwrap.dedent(text).lstrip())
+    return path
+
+
+def test_shipped_files_pass(capsys):
+    assert jungle.main(["check"]) == 0
+    assert "3. review: reviewer  [back to green]" in capsys.readouterr().out
+
+
+def test_agents_load_as_before():
+    r = roles.load_agent("reviewer")
+    assert (r.model, r.tools, r.output, r.budget_usd, r.max_turns) == ("claude-sonnet-5-5", "read", "findings", 1, 30)
+    assert r.prompt.startswith("You are a code reviewer.")
+    assert roles.load_agent("dev_green").tools == "write"
+
+
+def test_bad_agent(tmp_path):
+    a = write(tmp_path / "helper.md", """
+        ---
+        name: other
+        description: x
+        model: claude-haiku-5-5
+        tools: wrte
+        output: verdict
+        skills: [no-such-skill]
+        ---
+        Do it.
+        """)
+    errs = jungle.check_agent(a)
+    assert len(errs) == 4 and "file name" in errs[0] and "tools" in errs[1] and "output" in errs[2] and "no-such-skill" in errs[3]
+    write(a, "---\nname: helper\nmodle: x\n---\nDo it.\n")
+    assert "'modle'" in jungle.check_agent(a)[0]
+    write(a, "Just a prompt.\n")
+    assert "frontmatter" in jungle.check_agent(a)[0]
+    write(a, "---\nname: helper\ndescription: x\nmodel: m\ntools: [read]\n---\nDo it.\n")
+    assert jungle.check([a]) is False  # an error line, not a traceback
+
+
+def test_bad_workflow(tmp_path):
+    w = write(tmp_path / "w.yaml", """
+        name: w
+        steps:
+          - {id: prd, agent: ghost, template: nope.md}
+          - {id: crit, agent: [reviewer, dev_red], needs: [prd, specs], for_each: plan.md}
+          - {id: both, agent: reviewer, run: make}
+          - {id: sh, run: make, template: x.md}
+          - {id: sub, workflow: nowhere, needs: [prd]}
+          - {id: late, human: Read it., needs: [prd], back_to: sub}
+          - {id: empty, human: ""}
+        """)
+    errs = "\n".join(jungle.check_workflow(w)[0])
+    for expected in ["no agent 'ghost'",
+                     "no template 'nope.md'",
+                     "needs 'specs', which isn't a step",
+                     "use `for_each` or a list of agents, not both",
+                     "step both: needs exactly one of agent, run, workflow, human",
+                     "unknown field(s) for a run step: ['template']",
+                     "no workflow 'nowhere'",
+                     "back_to must name a step it needs",
+                     "step empty: `human` must say what the developer does"]:
+        assert expected in errs, expected
+
+
+def test_cycle(tmp_path):
+    w = write(tmp_path / "w.yaml", """
+        name: w
+        steps:
+          - {id: a, run: x, needs: [b]}
+          - {id: b, run: x, needs: [a]}
+        """)
+    errs, graph = jungle.check_workflow(w)
+    assert "cycle" in errs[0] and graph == []
+
+
+def test_workflow_that_calls_itself(tmp_path, monkeypatch):
+    monkeypatch.setattr(jungle, "WORKFLOWS", tmp_path)
+    write(tmp_path / "a.yaml", "name: a\nsteps:\n  - {id: s, workflow: b}\n")
+    write(tmp_path / "b.yaml", "name: b\nsteps:\n  - {id: s, workflow: a}\n")
+    assert "calls itself" in jungle.check_workflow(tmp_path / "a.yaml")[0][0]
+
+
+def test_graph_numbers_steps_that_run_side_by_side(tmp_path):
+    w = write(tmp_path / "w.yaml", """
+        name: w
+        steps:
+          - {id: critique, agent: [reviewer, dev_red], needs: [prd], back_to: prd}
+          - {id: prd, agent: dev_red}
+          - {id: lint, run: make lint, needs: [prd]}
+          - {id: review, human: Answer the open questions., needs: [critique, lint], back_to: prd}
+          - {id: build, workflow: tdd, needs: [review], for_each: plan.md}
+        """)
+    assert jungle.check_workflow(w) == ([], [
+        "  1. prd: dev_red",
+        "  2. critique: reviewer, dev_red  [back to prd]",
+        "  2. lint: run `make lint`",
+        "  3. review: human  [back to prd]",
+        "  4. build: workflow tdd, for each item in plan.md",
+    ])
+
+
+def test_gate(repo):
+    (repo / "tests" / "test_calc.py").write_text(CALC_TEST)
+    assert jungle.gate(str(repo), ["tests"], "fail", TEST_CMD) == (True, "ok")
+    pipeline.commit(str(repo), "red")
+    (repo / "src" / "calc.py").write_text(CALC_SRC)
+    ok, report = jungle.gate(str(repo), ["tests"], "fail", TEST_CMD)
+    assert not ok and "outside" in report
+    ok, report = jungle.gate(str(repo), ["src"], "fail", TEST_CMD)
+    assert not ok and "the tests pass" in report
+    assert jungle.gate(str(repo), ["src"], "pass", TEST_CMD) == (True, "ok")

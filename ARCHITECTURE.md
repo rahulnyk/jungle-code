@@ -1,6 +1,6 @@
 # Jungle Code — Architecture
 
-_Status: proposal · 2026-11-26 · Builds on [DESIGN.md](DESIGN.md). Its decisions on PRD drafting, escapes and the wiki still hold, except that there are no approvers: the developer answers every open question. This replaces its approvals, the close command each developer had to run, and its "Pipeline changes" and "Order of work" sections._
+_Status: proposal · 2026-11-26, revised 2026-11-27 · The revision makes loops and fan-out part of every workflow, gives every step one output, and replaces approvals with a single interactive review (§4). Builds on [DESIGN.md](DESIGN.md). Its decisions on PRD drafting, escapes and the wiki still hold, except that there are no approvers: the developer answers every open question. This replaces its approvals, the close command each developer had to run, and its "Pipeline changes" and "Order of work" sections._
 
 Jungle Code takes a change from an intent to merged code and updated knowledge. Agents run in whichever coding harness is configured, such as Claude Code, Codex or Gemini CLI. Each step leaves a file in git. One developer drives each change and answers the questions agents raise. Every run feeds a loop that improves the agents, and evals measure each improvement.
 
@@ -11,8 +11,8 @@ flowchart LR
     subgraph change["A change, in its target repo"]
         direction TB
         I["intent.md<br>person · ticket · alert"] --> T["triage<br>picks a workflow"]
-        T --> P["prd.md<br>prd_writer"]
-        P --> PL["plan.md<br>planner"]
+        T --> P["prd.md<br>prd_writer ⇄ spec_reviewer"]
+        P -->|developer answers questions| PL["plan.md<br>planner"]
         PL -->|developer checks plan| B["build<br>red → green → review"]
         B --> PR["PR: code, change folder,<br>run records"]
         PR -->|code owner merges| M[("target repo")]
@@ -30,11 +30,11 @@ Seven parts, each small and replaceable:
 
 | Part | What it is | Borrowed from | What we build |
 |---|---|---|---|
-| **Workflows** | YAML: steps over artifacts | OpenSpec's artifact graph and change folders; the playbook's "every stage commits an artifact" | a loader and the next-step rule |
+| **Workflows** | YAML: steps with bounded loops and fan-out | GitHub Actions' `needs`; Archon's rule for new fields; OpenSpec's change folders; the playbook's "every stage commits an artifact" | a loader and `jungle check` |
 | **Agents** | `agents/<name>.md`: frontmatter and a prompt | Claude Code's subagent file format | nothing |
 | **Skills** | Agent Skills (`SKILL.md`), pinned | the agentskills.io standard; mattpocock/skills and any other source | a lockfile and a folder copy |
 | **Harness adapters** | one function per harness | spec-kit's integration adapters | about 40 lines each |
-| **Orchestrator** (Akela) | runs steps, checks, budgets, the ledger | today's `pipeline.py` | the workflow loop |
+| **Orchestrator** (Akela) | runs steps, loops, fan-out, checks, budgets, the ledger | today's `pipeline.py`; Python's `graphlib` | the runner, about 300 lines |
 | **Knowledge** (the Law) | typed OKF wiki: seed, compile, tidy | DESIGN.md; KnowledgeX's check-up; OpenSpec's "don't back-fill" | three librarian modes |
 | **Learning** | run records → coach → PRs with eval results | the playbook ("twice → CLAUDE.md", "every incident becomes an eval"); mattpocock's `retro` | the coach and an eval runner |
 
@@ -47,8 +47,8 @@ Seven parts, each small and replaceable:
 | 3 | Cost per implementation | One ledger line per step attempt, committed with the change; `jungle cost` across repos, budgets, and a cost line on the PR | 7, 13 |
 | 4 | Self-improvement | Run records go to the coach, which opens PRs | 11 |
 | 5 | Evals for every agent | One suite per agent, run through the production code path, baseline against candidate on every config PR | 12 |
-| 6 | Minimum overhead | One command moves a change on. State lives in files and git. Few automatic checks. No approvers: the run stops only when it needs the developer. | 4, 9 |
-| 7 | Human in the loop | The developer answers open questions and checks the plan before build. Existing PR review and the wiki batch do the rest. | 9 |
+| 6 | Minimum overhead | One command moves a change on. State lives in files and git. Few automatic checks. No approvers: at a human step the run opens a session with the developer, and it stops only when it can't go on. | 4, 9 |
+| 7 | Human in the loop | The developer answers the spec's open questions in one interactive session, and checks the plan before build. Existing PR review and the wiki batch do the rest. | 4, 9 |
 | 8 | Knowledge repository | Seed, compile (scheduled, across repos) and tidy | 10 |
 | 9 | Skills, MCP servers and models per step | Agent frontmatter, step overrides, `skills.lock` as the allowlist | 5, 6 |
 | 10 | No corner-case policing | Checks only where a mistake is costly; human judgement covers the rest | 9 |
@@ -65,7 +65,6 @@ changes/<id>/
   intent.md       # the originator, in any tool (or a script, for alerts)
   prd.md          # prd_writer
   plan.md         # planner, design included
-  questions.md    # exists only while questions are open; the developer answers them
   runs/           # run records, one file per run (§13)
 ```
 
@@ -75,12 +74,70 @@ Change folders stay where they are after merge, as the record. Nothing moves the
 
 - **IDs and branches.** The change ID is the folder name: a ticket key such as `PAY-412`, or a slug. The branch is `jungle/<id>`, pushed whenever a run stops, so anyone can fetch it and continue with `jungle run <id>`. Nothing assigns IDs centrally; if two people pick the same slug, git says so on push.
 - **Brownfield by default.** Every step reads the target repo's `AGENTS.md`, the relevant wiki pages and the code. `AGENTS.md` is the repo's conventions file, the harness-neutral version of `CLAUDE.md`, not an agent definition. The PRD's *How it works today* section cites code; when the wiki and code disagree, the code wins. The plan names the files that change. Nothing is specified beyond what the change touches.
-- **Questions stop the run.** Any agent can write `questions.md`. The run pauses as `needs_spec`, and the developer answers, asking whoever knows. `jungle run` then re-runs the step that asked, with the answers, and that step folds them into its file.
+- **Questions don't stop the run.** An agent puts each question in its document's *Open questions* section, with a proposed answer, and carries on. The developer answers them together at a human step, asking whoever knows, and the writer folds the answers in (§4).
 - **Intents come from anywhere**, including a person, a ticket or a monitoring alert (playbook Stage 6). The harness doesn't care who wrote `intent.md`.
 
 ## 4. Workflows
 
-A workflow is a set of steps linked by `needs`. A step is done when its file exists, and it's ready when everything it needs is done. The orchestrator works this out from git alone, so a run can stop for a day while the developer chases an answer, then resume with no database and no workflow engine.
+A workflow is a list of steps in YAML. Each step does one thing, and `needs` says what must finish first. The runner works out what's ready from the run record in git (§13), so a run can stop for a day and resume on any machine, with no database and no workflow engine.
+
+**Steps.** A step is one of four types, set by which field it has:
+
+| Field | The step | Done when |
+|---|---|---|
+| `agent` | runs an agent (§5). A list of agents runs them side by side on the same input, and their findings are merged. | the agent returns its output |
+| `run` | runs a shell command | the command exits |
+| `workflow` | runs another workflow | its last step is done |
+| `human` | opens an interactive session with the developer; the text says what it's for | see *Human steps* below |
+
+**Control fields.** There are four:
+
+| Field | Meaning |
+|---|---|
+| `needs` | the IDs of steps that must be done first |
+| `check` | a command run after the step. A non-zero exit runs the step again, with the command's output as the failure report. |
+| `back_to` | a step ID. Blocker or major findings in this step's output go to that step, which runs again. |
+| `for_each` | a file that lists items, such as the pieces of work in `plan.md`. The step runs once per item. |
+
+Agent steps can also take `template`, `skills` and `model`. These say what the agent is given, not how the run flows. Round limits, budgets, model tiers and `parallel` live in config (§7), not in steps.
+
+**One rule makes loops work:** when a step runs again, every step that needs it runs again too. So a critic's findings send work back to the writer, the writer revises, and the critic, which needs the writer, reviews again. `rounds` in config (default 3) caps how often a step can be sent back.
+- When findings are still open after the last round, the step counts as done. Its open findings travel forward to the next human step, or into the PR description.
+- When a `check` still fails after the last round, the run stops for the developer, because the output isn't usable.
+
+```yaml
+# workflows/spec.yaml: requirements, written and critiqued before the developer sees them
+name: spec
+steps:
+  - id: prd
+    agent: prd_writer
+    template: prd.md
+  - id: critique
+    agent: spec_reviewer
+    needs: [prd]
+    back_to: prd          # back and forth until no blockers
+  - id: review
+    human: Read prd.md and answer its open questions.
+    needs: [critique]
+    back_to: prd          # the session resumes the writer's; changes go round the loop again
+```
+
+```yaml
+# workflows/tdd.yaml: one piece of work, red → green → review
+name: tdd
+steps:
+  - id: red
+    agent: dev_red
+    check: jungle gate --only tests --expect fail
+  - id: green
+    agent: dev_green
+    needs: [red]
+    check: jungle gate --only src --expect pass
+  - id: review
+    agent: [reviewer, security]      # security is optional (§5)
+    needs: [green]
+    back_to: green
+```
 
 ```yaml
 # workflows/openspec-tdd.yaml: lean and delta-first, after OpenSpec
@@ -88,89 +145,130 @@ name: openspec-tdd
 steps:
   - id: proposal
     agent: prd_writer
-    needs: [intent.md]
-    writes: proposal.md          # why, what changes, impact
-    template: openspec/proposal.md
+    template: openspec/proposal.md     # why, what changes, impact
   - id: specs
     agent: prd_writer
-    needs: [proposal.md]
-    writes: specs.md             # ADDED / MODIFIED / REMOVED requirements, scenarios numbered AC-n
-    template: openspec/spec-delta.md
+    needs: [proposal]
+    template: openspec/spec-delta.md   # ADDED / MODIFIED / REMOVED requirements, scenarios numbered AC-n
+  - id: critique
+    agent: spec_reviewer
+    needs: [specs]
+    back_to: specs
+  - id: review
+    human: Read proposal.md and specs.md, and answer their open questions.
+    needs: [critique]
+    back_to: specs
   - id: plan
     agent: planner
-    needs: [specs.md]
-    writes: plan.md              # design and pieces of work in one file
-    template: openspec/plan.md
-    pause: true                  # the developer checks the plan before the costly build
-    skills: [codebase-design]    # step override; the agent's own skills still load
-    model: deep                  # step override
-    # harness: codex             # step override
+    needs: [review]
+    template: openspec/plan.md         # design and pieces of work in one file
+    skills: [codebase-design]
+    model: deep
+  - id: check-plan
+    human: Read plan.md before the build starts.
+    needs: [plan]
+    back_to: plan
   - id: build
-    kind: tdd                    # red → green → review per piece of work; ends with a PR
-    needs: [plan.md]
-    pieces: plan.md              # where the pieces of work are listed
-    agents: {red: dev_red, green: dev_green, review: [reviewer, security]}   # review agents work side by side
+    workflow: tdd
+    needs: [check-plan]
+    for_each: plan.md                  # one tdd run per piece, each with its own branch and PR
 ```
 
-A workflow ends at the PR. Knowledge is compiled later, in batches across repos (§10), so developers have no close step to remember.
+**Human steps.** When a run reaches one, the runner opens an interactive session in the developer's harness that **resumes the session of the `back_to` step**, the agent that wrote the document. It shows the step's text and the open questions. The developer talks them through with the agent that wrote the document: "why did you propose X?", "no, do Y". The agent edits the document as they go. Ending the session is the approval:
+- **If the document changed,** the session counts as the writer's next round, so the steps that need the writer run again. Here that means the critic checks the result, and the run comes back to the human step.
+- **If nothing changed,** the step is done and the run moves on. Proposed answers left in place stand.
+- **When the run comes back to a human step,** it opens a session again only if new open questions appeared. Usually the developer answers once and isn't needed again.
 
-- **Templates make agents reusable.** A step's `template` is the file its agent fills in, as in OpenSpec's schemas. So `prd_writer` writes a PRD, an OpenSpec delta or a spec-kit spec, depending on the step. Templates live in jungle-code's `templates/`.
-- **Shipped workflows:** `openspec-tdd` (above) and `speckit-tdd`, compared in §16, plus `small` (build only, which is what v0.1 runs today).
+When there's no terminal, as in CI or a run in the background, the run stops at the human step instead. The developer then runs `jungle run <id>`, which opens the session. They can also edit the files by hand and run `jungle run <id> --no-chat`; the changes then go `back_to` the writer, which resumes its session and folds them in. Either way, the developer's edits are ordinary commits, and they become learning data (§11).
+
+**Questions don't stop the run.** An agent that needs a person's answer writes the question into its document's *Open questions* section, with a proposed answer, and carries on. An agent with no document returns `questions` in its output, and they show up at the next human step or in the PR description. A step stops the run at once only when it can't go on at all (`status: needs_input`), for example when it can't reach a system it needs.
+
+**The step output.** Every step, of every type, returns the same record:
+
+```yaml
+status: done | failed | needs_input
+summary: what I did, in a few lines
+files: [what I wrote or changed]
+findings: [{severity: blocker | major | minor, file, issue, fix}]
+questions: []
+data: {}       # anything later steps should have; stored and passed on, never read by the runner
+```
+
+- **Where it comes from:**
+  - an agent writes it to `.jungle/out/<step>.<agent>.yaml` in its worktree (§8), so agents side by side never share a file. A `tools: read` agent may write this file and nothing else. The runner lists `.jungle/` in the worktree's `.git/info/exclude`, as it does for skills (§6), so outputs never reach a commit or trip a `check`;
+  - a command's exit code gives the status, and on failure the end of its output becomes a finding;
+  - a human step's output is the session's diff, whoever typed it, plus a short summary of what the developer asked for.
+- **What it gives the next step:** a step's prompt starts with the `summary` and `files` of each step it `needs`, so it doesn't spend tokens finding out what came before. It opens the files itself.
+- **No other shared state:** there are no workflow variables, and no store every step can write. Anything bigger than `data` goes in a file in the change folder.
+
+**Reruns carry context.** Whenever a step runs again, through a `check`, a `back_to` or a developer's changes, it gets two things:
+1. **The failure report:** the output that sent it back, the round ("round 2 of 3"), and one line for each earlier round, so it doesn't swing between two fixes.
+2. **Its own last session, resumed,** so it keeps its reasoning and doesn't rediscover the code (§8).
+
+The report is always sent, and resuming is the saving. When resuming isn't possible, for example on another machine, the step starts fresh with the report. Sessions are keyed by step, piece and agent, so sending piece W2 back to green resumes W2's green session.
+
+**Fan-out and parallel agents.** One run can have several agents working at once:
+- **Steps:** every ready step runs, so steps that don't need each other run at the same time.
+- **`for_each`:** each item runs on its own. For a `workflow` step, each item gets a worktree and branch cut from the change branch, and ends in its own PR. An item waits for the items its `after:` names in the file. The planner makes pieces that touch the same files wait on each other, and the developer can correct that when they check the plan. Merge conflicts show up in the PRs, as they would between people.
+- **A list of agents:** they read the same input side by side. Their findings merge, each tagged with the agent that found it, and a blocker from any of them sends the work back.
+- **Inside an agent:** it may use its harness's own subagents.
+
+`parallel` in config (default 3) caps how many agents run at once in a run, and they all share the change's budget. Every other step shares the worktree of its change, or of its item, and the runner commits each one's files in turn. Separate changes are separate runs.
+
+- **Templates make agents reusable.** A step's `template` is the skeleton its agent fills in, as in OpenSpec's schemas. So `prd_writer` writes a PRD, an OpenSpec delta or a spec-kit spec, depending on the step. Templates live in jungle-code's `templates/`.
+- **Shipped workflows:** `openspec-tdd` (above) and `speckit-tdd`, compared in §16, plus `spec` and `tdd` on their own. `tdd` with a task string is what v0.1 runs today.
 - **Choosing one:** `triage` picks a workflow from the intent, and `--workflow` overrides it. Triage picks from existing workflows; it never invents one at run time.
 - **New workflows** are written by hand (`jungle design` helps), or proposed by the coach from existing agents (§11). Either way they land as a PR like any other config change.
 
-**Step kinds.** `kind` says how a step runs. There are two:
-
-| Kind | Runs | Done when |
-|---|---|---|
-| `agent` (the default, so you never write it) | one agent, which writes one file | the file exists and passes its check |
-| `tdd` | `dev_red` → `dev_green` → the review agents side by side, for each piece of work in `plan.md`; at most 3 rounds each; pieces run in parallel where possible; one branch and PR per piece | every piece has an open PR |
-
-A kind is a Python function `(change, step) -> outcome`, registered by name. Add one only when a workflow needs control flow that "one agent, one file" can't express. The likely next one is `command`, which runs a script such as a migration check. YAML has no loop or branching syntax.
-
-**Parallel agents.** One run can have several agents working at once, at four levels:
-- **Steps:** every ready step runs, so steps that don't need each other run at the same time. A `threat_model` step for `security` that needs only `prd.md` would run alongside the planner. The run stops for the developer once nothing else can run.
-- **Pieces of work:** the planner writes what each piece waits for (`after: W1`) into `plan.md`. The `tdd` step runs every piece that isn't waiting at the same time, each in its own worktree and branch cut from the change branch. The planner makes pieces that touch the same files wait on each other, and the developer can correct that when they check the plan. Merge conflicts show up in the PRs, as they would between people.
-- **Review:** a piece's review agents read the same diff side by side, and a blocker from any of them sends the change back to green.
-- **Inside an agent:** it may use its harness's own subagents.
-
-`parallel` in config (default 3) caps how many agents run at once in a run, and they all share the change's budget. Agents that write code each get their own worktree. Document steps share the change's worktree, and the orchestrator commits each one's declared file in turn. Separate changes are separate runs, so a developer can also run several changes at once.
-
-**What the orchestrator does for each step:**
+**What the runner does for each step:**
 1. Resolve the config: step overrides, then the agent file, then repo config, then harness defaults.
-2. Check out the change branch in its worktree.
+2. Check out the step's worktree: the change's own, or the item's for a `for_each` item.
 3. Copy the agent's skills and MCP config into the worktree, kept out of git (§6).
-4. Build the prompt: the agent's prompt, the input files, where to write the output, and the wiki path.
-5. Call the harness adapter.
-6. Run the checks (§9).
-7. Add the step to the run record, and commit it with the output as `agent-harness`.
-8. If `questions.md` has open questions, or the step has `pause: true`, stop for the developer. Whenever the run stops, push the branch.
+4. Build the prompt: the agent's prompt, the outputs of the steps it needs, the template, the wiki path, and on a rerun the failure report.
+5. Write a `started` line to the run record, then call the harness adapter, resuming the step's last session if it has one.
+6. Read the step output, then run the `check`.
+7. Add the result to the run record, and commit it with the step's files as `agent-harness`.
+8. Decide what comes next: a rerun, a `back_to`, a human step, or the steps that are now ready. Whenever the run stops, push the branch.
 
-**No approvers.** When a run stops, the developer reads what's there, edits any file they want, and runs `jungle run <id>` to continue. Their edits are ordinary commits, and they become learning data (§11). Sign-off happens where it already does: code review on the PR.
+**State.** The runner keeps an in-memory copy of the run record (§13), and nothing else.
+- **At start,** `jungle run` reads the record and rebuilds which steps are done, with each one's last output, round, session ID and cost.
+- **During the run,** it writes each change to the record first, then to memory.
+- **What a crash loses:** at most the step that was running.
+
+**No approvers.** When a run stops, the developer reads what's there, edits any file they want, and runs `jungle run <id>`. Sign-off happens where it already does: code review on the PR.
 
 **Interruptions.** A run is a process on a laptop, so it can be put to sleep or killed.
 - **Sleep:** while a run is going, `jungle run` keeps the Mac awake with macOS's own `caffeinate -i -w <pid>` (`systemd-inhibit` on Linux). Closing the lid still sleeps it. After a short sleep, the harness retries its dropped API call and the step carries on.
-- **Interrupted steps:** each step writes a `started` line to the run record before it begins. A `started` line with no result after it means the step never finished, because the laptop slept too long or the process died. The next `jungle run <id>` throws away that step's uncommitted leftovers and reruns it. With no interrupted step, any uncommitted changes are the developer's, and they're committed as theirs. Finished steps are already committed, so they never rerun.
+- **Interrupted steps:** a `started` line with no result after it means the step never finished, because the laptop slept too long or the process died. The next `jungle run <id>` throws away that step's uncommitted leftovers and reruns it, resuming its session if it can. With no interrupted step, any uncommitted changes are the developer's, and they're committed as theirs. Finished steps are already committed, so they never rerun.
 - **One run per change:** a lock file holds the run's process ID. A second `jungle run` on the same change refuses, and a lock left by a dead process is cleared.
 - **Cost:** an interrupted step never reports its cost, so the ledger slightly undercounts. Its `started` line still shows it happened.
 - **Long unattended runs belong off the laptop.** A change's state is all in git, so the same `jungle run <id>` can continue it in a GitHub Actions job or on a cloud machine.
 
-**The runner's limits.** The runner is a small loop, about 150 lines, not a workflow engine. It does five things:
-1. find ready steps from the files in git;
-2. run them, up to `parallel` at a time;
-3. check, record and commit each one;
-4. stop when a step pauses, asks questions or fails, or nothing is ready;
-5. resume from git, following the interruption rules above.
+**The runner's limits.** The runner is a small loop, about 300 lines on Python's `graphlib`, not a workflow engine. It does six things:
+1. rebuild its state from the run record;
+2. find ready steps, including `for_each` items in their `after:` order;
+3. run them, up to `parallel` at a time;
+4. check, record and commit each one;
+5. send work back through `check`, `back_to` and human steps, within the round limit;
+6. open a session at a human step, or stop there if there's no terminal; stop at a check that keeps failing, the budget, or `needs_input`.
 
 It never gets any of these:
+- conditions or expressions in YAML;
+- loops without a round limit;
+- steps created at run time;
 - timers or schedules, which cron and CI handle;
-- retry policies beyond the fixed retries in §9;
 - signals from outside, since the developer runs `jungle run`;
 - state outside git;
-- workers on other machines;
-- branching, loops or expressions in YAML.
+- workers on other machines.
 
-Needing any of these is the cue to adopt a library rather than grow the loop. The first candidates would be Temporal as the executor, or DBOS, a Python library that keeps workflow state in a database.
+**Adding a field.** A new workflow field must pass Archon's three questions, from its workflow-language constitution:
+1. Does the runner need to see it to manage the run?
+2. Is it plain data with a fixed meaning, rather than something to evaluate?
+3. Could a `run` step already do it? If so, the field has to earn its place.
+
+Two signs mean it's time to look again at a library (§17):
+- **Starting with Apache Burr:** a field needs an expression, or the runner passes about 500 lines.
+- **A durable executor, such as DBOS on Postgres or Temporal:** runs must move off laptops, with workers that outlive them.
 
 ## 5. Agents
 
@@ -181,7 +279,7 @@ One Markdown file per agent, in the same format as a Claude Code subagent:
 name: planner
 description: Writes plan.md, design included, from prd.md, grounded in the code.
 model: deep           # a tier or an exact model ID
-tools: read           # read | write
+tools: write          # read | write
 skills: [to-tickets]
 mcp: []               # MCP servers this agent may use (§6)
 budget_usd: 3
@@ -196,7 +294,7 @@ You are the planner. ...
 | `triage` | Chil | Picks the workflow for an intent | fast |
 | `prd_writer` | Raksha | Writes the requirements file the step's template asks for, checking claims against the code and wiki | deep |
 | `planner` | Bagheera | Writes `plan.md` with the design and pieces of work, and flags dependency changes for the PR description | deep |
-| `spec_reviewer` | Mang the bat | Checks requirements, plan and tasks against each other, and that every `AC-n` has a task (spec-kit's analyze) | balanced |
+| `spec_reviewer` | Mang the bat | Critiques requirements and plans in a loop with their writer: gaps, contradictions, criteria that can't be tested, and an `AC-n` with no task (spec-kit's analyze) | balanced |
 | `architect` | Hathi | Checks plans that change the dependency graph against `standards/` (optional) | balanced |
 | `dev_red`, `dev_green` | Mowgli | Write failing tests, then make them pass | balanced, deep |
 | `reviewer` | Rikki | Checks the diff against the plan; looks for bugs | balanced |
@@ -238,7 +336,7 @@ Skills and MCP servers work the same way. They're declared once on an allowlist,
   | Review | `code-review` |
   | Coach | `retro` |
 
-- **Interactive skills** such as the grilling ones need a person. They run only in interactive steps (`jungle new`, `jungle design`), where the adapter starts the harness's normal UI. In headless steps, questions go to `questions.md` instead.
+- **Interactive skills** such as the grilling ones need a person. They run only in interactive steps (`jungle new`, `jungle design`), where the adapter starts the harness's normal UI. In headless steps, questions go into the document's *Open questions* instead, and the developer answers them at a human step (§4).
 
 **MCP servers** are declared once in config, in the shape every harness already uses:
 
@@ -269,7 +367,7 @@ A remote server gets its token as an `Authorization: Bearer` header. A local ser
 
 - **Per agent:** an agent gets only the servers named in its `mcp:` field. The `prd_writer` might get Confluence and Jira; developer agents usually need none.
 - **How harnesses use them:** MCP is a standard all three harnesses speak, and only the config format differs. The adapter translates the config for the step, as shown in §8. The agent then calls the server's tools like any other tool, and the adapter adds those tools to its allowed list.
-- **Preflight.** `jungle run` starts with a preflight, and `jungle login` runs it on its own. For every MCP server that the workflow's agents name, it checks that a credential is stored and works, by connecting and listing tools. If not, it logs in right there: the browser for `oauth`, a hidden prompt for `ask`. It also checks that the harness is installed and logged in, and that the target repo is reachable. It fixes what it can and reports the rest in one line each, with the fix, as Bagheera's pre-flight does. Because it runs before any agent, a run never stops halfway for a login. If a token is revoked mid-run anyway, the step fails, the run pauses, and `jungle login <server>` fixes it.
+- **Preflight.** `jungle run` starts with a preflight, and `jungle login` runs it on its own. For every MCP server that the workflow's agents name, it checks that a credential is stored and works, by connecting and listing tools. If not, it logs in right there: the browser for `oauth`, a hidden prompt for `ask`. It also checks that the harness is installed and logged in, and that the target repo is reachable. It fixes what it can and reports the rest in one line each, with the fix, as Bagheera's pre-flight does. Because it runs before any agent, a run never stops halfway for a login. If a token is revoked mid-run anyway, the step fails and the run stops; `jungle login <server>`, then `jungle run <id>`, continues it.
 - **Credential store.** One file, `~/.jungle/credentials.json`, readable only by you (mode 600), like Claude Code's `~/.claude/.credentials.json`. There is one entry per server, shared by every repo on the laptop, and `jungle logout [<server>]` removes it. Credentials never go in a repo, a `.env` file or a run record. The model API key can live here too, which retires today's `.env`. An OS keychain can come later, behind the same read and write functions.
 - **Handing credentials to the harness.** The adapter passes them for one step only. For the Agent SDK they stay in memory. For CLI harnesses, they go into the environment of the harness's own process, which the adapter sets and the developer never sees. Config files in the worktree refer to them by name (§8). Agents can reach only what the developer's own logins allow.
 - **Borrowed:** the MCP Python SDK's OAuth client handles discovery, client registration, PKCE and refresh. We write the preflight loop and a small storage class that reads and writes the credentials file. In CI later, a bot identity gets short-lived, narrowly scoped tokens instead.
@@ -288,6 +386,7 @@ tiers:
   codex:  {fast: …, balanced: …, deep: …}
 budget_usd: {change: 40}
 parallel: 3
+rounds: 3                    # how often a step can be sent back (§4)
 wiki: github.com/seeonee/wiki
 repos:                       # where compile, improve and cost look
   - github.com/seeonee/product
@@ -317,13 +416,13 @@ That's all the routing. The coach recommends tier changes when evals show a chea
 - **Dollars:** Claude reports dollars directly. Codex and Gemini report tokens, which are priced from a pinned copy of LiteLLM's `model_prices_and_context_window.json`.
 - **Config version:** `config` is the harness config's git SHA, so outcomes can be tied to the prompt and skill versions that produced them.
 - **Reports:** `jungle cost [<change>] [--by agent|workflow|model|developer] [--since …]` fetches every repo in `jungle.yaml` and prints a table for the whole team. The PR description gets one cost line.
-- **Budgets:** each agent has a per-attempt budget (`budget_usd` in its file), and each change has a total (config). Reaching the change budget pauses the run as `needs_human`.
+- **Budgets:** each agent has a per-attempt budget (`budget_usd` in its file), and each change has a total (config). Reaching the change budget stops the run for the developer.
 - **The cost of improving:** `jungle eval`, `jungle improve` and `jungle compile` print what they spent and put it in the PR they open.
 - **Dashboards are deferred.** All three harnesses export OpenTelemetry, so they can feed Langfuse when a dashboard is needed. The ledger stays the record.
 
 ## 8. Harness adapters
 
-An adapter is one function, `run(agent, prompt, cwd, model) -> StepResult(usd, tokens, session_id, transcript)`, plus an `interactive(prompt, cwd)` for interactive steps. Adapters sit in a dict keyed by harness name. Today's `roles.run_role` becomes the Claude adapter unchanged.
+An adapter is one function, `run(agent, prompt, cwd, model, resume=None) -> StepResult(usd, tokens, session_id, transcript)`, plus `interactive(prompt, cwd, resume=None)`, which opens the harness's own UI for human steps and `jungle new` and `jungle design`. `resume` is a session ID from the run record. Adapters sit in a dict keyed by harness name. Today's `roles.run_role` becomes the Claude adapter, with `resume` added.
 
 | | Claude Code | Codex | Gemini CLI |
 |---|---|---|---|
@@ -331,15 +430,17 @@ An adapter is one function, `run(agent, prompt, cwd, model) -> StepResult(usd, t
 | Model | `model=` | `-m` | `-m` |
 | Read-only or write | allowed tools and sandbox | `--sandbox read-only` / `workspace-write` | sandbox and approval mode |
 | Usage | `total_cost_usd` | `usage` on `turn.completed` | `stats.models.*.tokens` |
+| Resume a session | `resume=` | `codex exec resume <id>` | check when its adapter is built |
 | Skills folder | `.claude/skills/` | `.agents/skills/` | `.gemini/skills/` |
 | MCP servers | `mcp_servers=`, credentials in memory | `-c mcp_servers.<name>…` overrides; token through `bearer_token_env_var` | `.gemini/settings.json` in the worktree, referring to `$VAR`s |
 | Repo instructions | `CLAUDE.md` containing `@AGENTS.md` | `AGENTS.md` | `AGENTS.md`, via its settings |
 
-Three rules keep adapters small and harnesses interchangeable:
+Four rules keep adapters small and harnesses interchangeable:
 
-1. **Outputs are files.** Agents write their artifact, `questions.md` and `review.json` into the worktree, and the orchestrator validates them. An adapter may use its harness's native output schema (Claude's `output_format`, Codex's `--output-schema`), but nothing depends on it.
+1. **Outputs are files.** Agents write their artifact and the step output, `.jungle/out/<step>.<agent>.yaml` (§4), into the worktree, and the orchestrator validates them. An adapter may use its harness's native output schema (Claude's `output_format`, Codex's `--output-schema`), but nothing depends on it.
 2. **Checks run outside the harness.** They are git diff scope checks and commands. Claude's `path_guard` hook stays as early feedback only.
 3. **Harness features stay inside the agent.** An agent may use subagents, hooks or plugins in its own run, but the orchestrator never relies on them.
+4. **Resuming is a saving, never a dependency.** Sessions live where the harness keeps them, on one laptop. If a resume fails, the adapter starts a fresh session, and the failure report in the prompt carries the context.
 
 `AGENTS.md` is the one instructions file in each target repo, and `CLAUDE.md` imports it, so every harness reads the same rules.
 
@@ -349,20 +450,18 @@ Three rules keep adapters small and harnesses interchangeable:
 
 | Check | When | On failure |
 |---|---|---|
-| The output file exists and has its sections and word caps (one check script, shared with the wiki) | after any step that writes a file | retry once with the error |
-| Red changed only tests, and the new tests fail | `dev_red` | retry |
-| Green changed only source, and the suite passes | `dev_green` | retry, then the next tier up |
-| The review has no blocker or major finding | `reviewer` | back to green, at most 3 rounds |
-| `questions.md` has open questions | any step | pause for the developer: `needs_spec` |
-| The change budget is reached | any step | pause: `needs_human` |
+| The step output exists, and a document has its sections and word caps (one check script, shared with the wiki) | after any agent step | run the step again with the error |
+| The step's `check` command, such as `jungle gate --only tests --expect fail` for red: only tests changed, and the new tests fail | after the step | run it again with the command's output, then on the next tier up; after the round limit, stop for the developer |
+| Blocker or major findings | after a step with `back_to` | back to that step; after the round limit, the open findings travel forward |
+| The change budget is reached | any step | stop for the developer |
 
-**The developer is the one person in a run.** There are no approvers per step. A run stops for the developer only in these cases:
+**The developer is the one person in a run.** There are no approvers per step. A run involves the developer only in these cases:
 
 | When | The developer |
 |---|---|
-| `questions.md` has open questions | answers them, asking whoever knows, then runs `jungle run` |
-| After the plan, in workflows that set `pause: true` | reads the plan, edits it if needed, then runs `jungle run` |
+| At a human step, such as reviewing the spec | talks through the open questions in an interactive session that resumes the writer's; the run moves on when no new questions come up |
 | A check keeps failing, or the budget runs out | fixes, re-scopes or drops the change |
+| A step reports `needs_input` | gives it what it can't get itself, such as access |
 
 Everything else uses reviews the team already has:
 
@@ -396,11 +495,11 @@ DESIGN.md's wiki stands: typed OKF pages, the five-test admission bar, team batc
 
 | Signal | Why it matters |
 |---|---|
-| The developer's edits to `prd.md` or `plan.md` before continuing | what the drafter got wrong, in the developer's own words |
+| The changes made at a human step, and the session's summary | what the drafter got wrong, as the developer put it |
 | Check failures, retries and tier escalations | where an agent is weak or underpowered |
 | Review findings, and which got fixed | what the developer agents keep missing |
 | Escapes: questions raised at build or review, after the plan (DESIGN.md) | gaps in drafting or in the wiki |
-| `needs_human` pauses and their reasons | where the workflow doesn't fit |
+| Stops (a failing check, the budget, `needs_input`) and their reasons | where the workflow doesn't fit |
 | Cost and time per step, against the outcome | where money is wasted |
 
 The orchestrator writes these into the run record as the run happens, and the record is committed with the change (§13). Transcripts don't need to leave the laptop.
@@ -413,7 +512,7 @@ The orchestrator writes these into the run record as the run happens, and the re
 | A rule for a repo | that repo's `AGENTS.md` | seen at least twice (the playbook's rule) |
 | A new eval case | `evals/<agent>/` | every escape, and every defect a person caught |
 | A tier change | agent frontmatter | evals: same pass rate for less money, or a gain worth the cost |
-| A new or changed workflow, built from existing agents | `workflows/` | a repeated `needs_human` with the same cause |
+| A new or changed workflow, built from existing agents | `workflows/` | a repeated stop with the same cause |
 | A new agent | `agents/`, with its eval cases and its place in a workflow | the same manual intervention at the same step, more than once, and no existing agent covers it |
 
 Every PR's description holds the eval table: baseline against candidate, with pass rate and cost per agent. A person merges. The coach is an agent like the others, with its own evals.
@@ -461,13 +560,13 @@ checks:
 | Agents, workflows, evals, our skills, `skills.lock`, adapters, and `jungle.yaml` (team defaults and the list of target repos) | jungle-code | every developer pulls it; coach PRs change it |
 | A repo's conventions for agents | the target repo's `AGENTS.md` | with the repo |
 | A repo's settings and rare overrides | the target repo's `.jungle/`: `config.yaml`, `skills.lock`, `agents/`, `workflows/` | with the repo |
-| A change: `intent.md`, `prd.md`, `plan.md`, `questions.md`, and its run records in `runs/` | the target repo, `changes/<id>/` on branch `jungle/<id>` | pushed whenever a run stops; merged with the PR |
-| Transcripts | the laptop, `~/.jungle/transcripts/`, kept 30 days | not shared |
+| A change: `intent.md`, `prd.md`, `plan.md`, and its run records in `runs/` | the target repo, `changes/<id>/` on branch `jungle/<id>` | pushed whenever a run stops; merged with the PR |
+| Transcripts, and the sessions that resuming uses | the laptop: `~/.jungle/transcripts/` (kept 30 days) and the harnesses' own session stores | not shared |
 | Worktrees and the cache of fetched repos and skills | the laptop | not shared; safe to delete |
 | Credentials: MCP tokens, the model API key | `~/.jungle/credentials.json`, mode 600 | never |
 
 - **Nothing that matters lives only on a laptop.** Change IDs, artifacts and run records are all in the target repo. A laptop holds caches and transcripts.
-- **Run records ride with the change.** A run record holds the ledger, check failures, review findings, questions, the developer's edits and the wiki pages read. Each run writes `changes/<id>/runs/<run-id>.jsonl`, where the run ID is a timestamp, and commits it alongside the step's own output. That means no second repo and no extra commits or PRs. The record goes up with the branch and merges with the PR. A run writes one file per branch it works on, so piece PRs never conflict. `.gitattributes` marks `changes/*/runs/` as generated, so GitHub folds the files away in review. Records quote code, which is fine because they stay in the repo the code came from.
+- **Run records ride with the change.** A run record is everything a resume needs: each step's `started` line and its output, the round, the harness session ID, and the ledger. It also holds the developer's edits and the wiki pages read. The runner's memory is only a copy of it (§4). Each run writes `changes/<id>/runs/<run-id>.jsonl`, where the run ID is a timestamp, and commits it alongside the step's own output. That means no second repo and no extra commits or PRs. The record goes up with the branch and merges with the PR. A run writes one file per branch it works on, so piece PRs never conflict. `.gitattributes` marks `changes/*/runs/` as generated, so GitHub folds the files away in review. Records quote code, which is fine because they stay in the repo the code came from.
 - **Compiling across repos.** `jungle.yaml` lists the target repos. `jungle compile`, `jungle improve` and `jungle cost` fetch each one into the local cache and read with `git show`, with no checkout needed. They read the default branch and any unmerged `jungle/*` branches, so abandoned and in-progress runs count too. Today an architect runs them on a laptop. Later a scheduled CI job runs the same commands with read access to the repos.
 - **Stale laptops show up.** Each ledger line carries the jungle-code SHA it ran with.
 - **Config layers,** first match wins: command-line flags (`--harness`, `--model agent=…`, `--workflow`), then the target repo's `.jungle/`, then jungle-code's `jungle.yaml` and defaults. The coach proposes repo-level changes when the evidence comes from one repo, and default-level changes when it shows up across repos.
@@ -476,10 +575,11 @@ checks:
 
 ```
 jungle new "<idea>"              # interactive intent capture in your harness → changes/<id>/intent.md
-jungle run <id | "task">         # preflight, then start or continue; runs until it needs the developer
+jungle run <id | "task">         # preflight, then start or continue; at a human step, opens the interactive session
 jungle login [<server>]          # the preflight on its own: log in to MCP servers, store credentials
 jungle logout [<server>]
-jungle check <file>              # the one check script: sections and word caps, for artifacts and wiki pages
+jungle check <file>              # agent and workflow files today; artifact sections and word caps later
+jungle gate --only <dir> --expect pass|fail   # the red and green check: what changed, and whether the tests pass
 jungle cost [<id>] [--by …]       # across every repo in jungle.yaml
 jungle eval <agent> [--against main]
 jungle seed <repo> | jungle tidy
@@ -490,8 +590,8 @@ jungle design "<what you want>"  # interactive: a new agent or workflow, built f
 
 ## 15. What changes in today's code
 
-- **`roles.py`:** the `ROLES` table becomes `agents/*.md`. `run_role` becomes the Claude adapter, unchanged.
-- **`pipeline.py`:** `build()` becomes the `tdd` step kind. The new parts are the workflow loop, about 100 lines covering ready steps from git, running them in parallel, checks, the ledger and pauses.
+- **`roles.py`:** the `ROLES` table became `agents/*.md` in Phase 0. `run_role` becomes the Claude adapter, with `resume` added.
+- **`pipeline.py`:** `build()` becomes `workflows/tdd.yaml`. Its scope and test gates become `jungle gate`, and its loop moves into the runner as `check` and `back_to`.
 - **Temporal mode is gone:** `worker.py` and the `temporalio` dependency were removed (§17).
 - **`test_pipeline.py`:** same pattern, a fake adapter and everything else real.
 
@@ -501,10 +601,15 @@ Each phase ends with something people use, and each later phase is measured by t
 
 ### Phase 0: formats and the CLI
 
-- **Agent files.** `dev_red`, `dev_green` and `reviewer` move from `ROLES` and `roles/*.md` into `agents/*.md`, and `run_role` reads them. This adds `pyyaml`, the one new dependency.
-- **`jungle.py`, the CLI, starting with `jungle check`.** It validates agent and workflow files: their fields, that every agent, skill and template they name exists, and that `needs` has no cycles. It also prints a workflow's step graph.
-- **One format reference,** `skills/jungle-design/reference.md`, describes every file format, for people and for the designer alike.
-- **Done when** today's tests pass with agents loaded from files, and `jungle check` passes on them.
+- ✅ **Agent files.** `dev_red`, `dev_green` and `reviewer` moved from `ROLES` and `roles/*.md` into `agents/*.md`, and `run_role` reads them. This added `pyyaml`, the one new dependency.
+- ✅ **`jungle.py`, the CLI, starting with `jungle check`.** It validates agent and workflow files: their fields, that every agent, skill and template they name exists, and that `needs` has no cycles. It also prints a workflow's step graph.
+- ✅ **One format reference,** `skills/jungle-design/reference.md`, describes every file format, for people and for the designer alike.
+- ✅ **Move `jungle check` and the format reference to the format in §4.** The first version used step kinds, which the 2026-11-27 revision replaced.
+  - **Steps:** a step is `agent`, `run`, `workflow` or `human`, with `needs` (step IDs), `check`, `back_to` and `for_each`.
+  - **Removed fields:** `kind`, `writes`, `pieces`, `pause` and `agents`. An agent's `output: findings` stays until the Phase 1 runner reads the step output, because `pipeline.py` still uses it.
+  - **New structural checks:** a `back_to` target must be a step that the step needs, directly or further back. A step can't have both `for_each` and a list of agents.
+  - **Files:** `workflows/small.yaml` becomes `workflows/tdd.yaml`, reviewed by `reviewer` alone until `security` exists. `jungle gate` takes over v0.1's scope and test gates. README's file table follows.
+- **Done when** today's tests pass with agents loaded from files, and `jungle check` passes on `workflows/tdd.yaml`. `workflows/spec.yaml` arrives in Phase 1 with its agents.
 
 ### Phase 1: the designer, and two TDD workflows
 
@@ -522,22 +627,25 @@ Each phase ends with something people use, and each later phase is measured by t
 
    | | `openspec-tdd`: lean, delta-first | `speckit-tdd`: thorough |
    |---|---|---|
-   | Requirements | `proposal.md` (why, what, impact), then `specs.md`: ADDED / MODIFIED / REMOVED requirements with GIVEN/WHEN/THEN scenarios | `spec.md`: user stories and acceptance scenarios. Anything unclear goes to `questions.md` (spec-kit's clarify). |
+   | Requirements | `proposal.md` (why, what, impact), then `specs.md`: ADDED / MODIFIED / REMOVED requirements with GIVEN/WHEN/THEN scenarios | `spec.md`: user stories and acceptance scenarios. Anything unclear goes into its open questions (spec-kit's clarify). |
    | Plan | `plan.md`: design and pieces of work in one file | `plan.md`: design, data model, contracts, and a check against `AGENTS.md` (spec-kit's constitution). Then `tasks.md`, with parallel tasks marked `[P]`. |
-   | Before build | the developer reads `plan.md` | `spec_reviewer` checks the three files against each other and that every `AC-n` has a task (spec-kit's analyze), then the developer reads |
+   | Developer | answers the open questions after the `spec_reviewer` loop, then reads `plan.md` | the same, and `spec_reviewer` also checks the three files against each other and that every `AC-n` has a task (spec-kit's analyze) before the developer reads the plan |
    | Build | `tdd`, with pieces from `plan.md` | `tdd`, with pieces from `tasks.md`; `[P]` tasks run in parallel |
 
    Both number their scenarios `AC-n`, so one red gate serves both.
-3. **The workflow runner:**
-   - ready steps worked out from git;
-   - the `agent` and `tdd` kinds, with `template`, `pieces` and `pause`;
-   - `questions.md` → `needs_spec`;
-   - run records in the change folder;
-   - `jungle run` and `jungle cost`;
+3. **The workflow runner** (§4):
+   - state rebuilt from the run record, and ready steps worked out with `graphlib`;
+   - `agent`, `run`, `workflow` and `human` steps;
+   - `check` and `back_to` within the round limit;
+   - `for_each`, in `after:` order, with a worktree, branch and PR per item;
+   - lists of agents side by side;
+   - the step output read from `.jungle/out/`, replacing an agent's `output: findings`, and a failure report plus a resumed session on every rerun;
+   - human steps as interactive sessions that resume the writer's session, falling back to a stop when there's no terminal;
+   - run records in the change folder, `jungle run` and `jungle cost`;
    - the interruption rules: `started` lines, keeping the laptop awake, and the run lock;
-   - a red gate that checks every `AC-n` in a piece has a test named with it, and that the test fails.
+   - `jungle gate`, including a red check that every `AC-n` in a piece has a test named with it, and that the test fails.
 
-   Today's `build()` becomes the `tdd` kind.
+   Today's `build()` becomes `workflows/tdd.yaml`.
 4. **Skills binding:** `skills.lock` and the per-step copy, so workflows can use skills such as mattpocock's `tdd`.
 5. **Done when** both workflows run end to end on one real brownfield repo, on the same three intents: a bug, a small feature and a medium one. We compare cost, questions raised, the developer's edits, review rounds, and whether the PR merged. That decides whether to keep one workflow, or both for different sizes of change.
 
@@ -546,7 +654,7 @@ Each phase ends with something people use, and each later phase is measured by t
 - `jungle eval`, with `--against`. The first suites:
   - the designer's, from Phase 1's reviewed PRs;
   - `dev_green`'s and `reviewer`'s, from git history;
-  - `prd_writer`'s and `planner`'s, from the developer's edits in Phase 1 runs.
+  - `prd_writer`'s and `planner`'s, from the changes made at human steps in Phase 1 runs.
 - The coach and `jungle improve`. It uses the designer's skill when it proposes an agent or a workflow.
 - `triage`, now that there are workflows to choose between.
 - **Done when** one coach PR has merged, with an eval table showing the gain.
@@ -571,9 +679,27 @@ Each phase ends with something people use, and each later phase is measured by t
 - **Living behaviour specs per capability** (OpenSpec's `openspec/specs/`). They would duplicate the wiki and the tests. Change folders stay in place as the record instead.
 - **OpenSpec or spec-kit as runtime dependencies.** We take their layouts and formats. The orchestrator reads only files, so their templates can be used later as workflow templates.
 - **Approvers per step:** they're hard to get and add process. The developer answers questions, and the PR is the sign-off.
+- **Approval fields or commands,** such as a `review: approved` line or a `jungle redo` command. Ending the review session, or running `jungle run`, is the approval.
+- **Stopping to ask questions while drafting.** Questions go into the document with a proposed answer, and the developer answers them together at one human step.
+- **Step kinds,** such as a `tdd` kind. Loops and fan-out belong to every workflow, and TDD is an ordinary workflow (`workflows/tdd.yaml`).
+- **Workflow variables or a shared store.** Steps pass data on only through their output and through files.
+- **A workflow framework.** Checked on 2026-11-27 against the design in §4:
+  - **LangGraph:** 41 packages, including `langchain-core`; run state in its own checkpoint store; graphs written in Python.
+  - **CrewAI:** a Crew agent is CrewAI's own model loop, so a coding harness could only run as its tool, which means two loops; about 119 packages; telemetry on by default.
+  - **Pydantic AI and pydantic-graph:** Pydantic AI runs its own model loop, and pydantic-graph 2.x removed state persistence.
+  - **DBOS and Prefect:** state in a database, and engines that resume by replaying break when the developer edits a file during a pause.
+  - **Microsoft Agent Framework and Conductor:** expressions in their YAML, and they run the model calls themselves.
+  - **Archon:** the closest in design, but TypeScript, state in a database, and pre-1.0. We borrow its rule for new fields (§4).
+
+  None of them can run fanned-out items in `after:` order. Each would replace only the cheap part of the runner, about 100 lines, and add a store of run state that competes with git. The runner-up is Apache Burr: it has no required dependencies and a small persistence interface we could point at git, but its parallel mode is experimental and a pause inside a fanned-out item doesn't reach the parent. When to look again is in §4.
+- **A standard workflow language.** Checked on 2026-11-27: Open Workflow (formerly Serverless Workflow), Amazon States Language, CWL, Argo, Oracle's Open Agent Spec and GitHub Actions.
+  - Each needs expressions for retries, loops back or fan-out, or has no loop back at all.
+  - None has an agent step, so our files couldn't run on another engine anyway.
+  - Our `tdd` workflow is about 15 lines, against 35–45 in theirs.
+
+  We borrow their names instead: `needs`, `id` and `run` from GitHub Actions, and `workflow` from Archon and Open Workflow.
 - **A database or a separate runs repo:** run records ride with the change in git, and `jungle.yaml` says where to look.
 - **Temporal:** tried in PR #1 and removed. It needs a server, it keeps a second copy of each run's state alongside git, and on a laptop its worker sleeps with the machine anyway. It stays in git history in case central execution ever needs it.
-- **A workflow library,** as long as the runner stays within its limits (§4).
 - **An OS keychain for credentials,** for now. The credentials file is enough to start.
 - **Composing workflows at run time:** triage picks, and the coach proposes through PRs.
 - **The Agent Client Protocol for adapters:** worth another look if we pass four adapters.
