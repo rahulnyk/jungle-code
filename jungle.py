@@ -191,13 +191,10 @@ def gate(cwd: str, only: list[str], expect: str, test_cmd: str | None = None) ->
     in .jungle/out/item.md must also have a test named with it, and that test must fail."""
     only = [pipeline.config(cwd, "HEAD")["paths"].get(d, d) for d in only]
     try:
-        files, aside = pipeline.gate_scope(cwd, only)
+        files = pipeline.gate_scope(cwd, only)
     except pipeline.GateError as e:
         return False, str(e)
-    # after gate_scope: a config the developer didn't say yes to is stashed by now
-    passed, report = tests(cwd, only, expect, files, test_cmd or pipeline.config(cwd)["test_cmd"])
-    return passed, report + (f"\n{pipeline.ASIDE} {', '.join(aside)}. They're in `git stash list`; the worktree has "
-                             "the committed versions." if aside else "")
+    return tests(cwd, only, expect, files, test_cmd or pipeline.config(cwd, "HEAD")["test_cmd"])
 
 
 def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: str) -> tuple[bool, str]:
@@ -293,11 +290,7 @@ def main(argv: list[str] | None = None) -> int:
               f"${sum(r[2] for r in rows):>8.2f}", sep="\n")
         return 0
     if a.cmd == "gate":
-        try:
-            ok, report = gate(".", a.only, a.expect, a.test_cmd)
-        except Exception as e:  # on the first check after a stop, a failure may leave the developer's changes unsettled
-            print(f"jungle gate failed: {e}")
-            return pipeline.UNSETTLED if os.environ.get("JUNGLE_STOP") else 1
+        ok, report = gate(".", a.only, a.expect, a.test_cmd)
         print(report)
         return 0 if ok else 1
     files = a.files or [Path(os.path.relpath(p)) for p in [*sorted(roles.AGENTS.glob("*.md")), *sorted(WORKFLOWS.glob("*.y*ml"))]]
@@ -315,9 +308,7 @@ def run(a) -> int:
     load_env()
     out = pipeline.run(".", a.change, a.workflow, a.no_chat, models)
     print(f"{out['status']}: {out['reason'] or out['branch']}", f"worktree: {out['worktree']}", f"spent: ${out['usd']:.2f}",
-          *([f"PR: {out['pr']}"] if out.get("pr") else []),
-          *(["set aside, untested and uncommitted, in `git stash list` (`git stash apply <sha>` brings one back):",
-             *(f"- {x}" for x in out["aside"])] if out.get("aside") else []), *(["still open:", *(f"- {x}" for x in out["open"])] if out["open"] else []),
+          *([f"PR: {out['pr']}"] if out.get("pr") else []), *(["still open:", *(f"- {x}" for x in out["open"])] if out["open"] else []),
           sep="\n")
     return 0 if out["status"] == "done" else 2
 

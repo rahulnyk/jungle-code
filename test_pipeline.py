@@ -369,22 +369,15 @@ def test_after_a_stop_a_fix_the_developer_committed_counts(repo):
     assert go(repo, run, "add-numbers")["status"] == "done" and [c.name for c in calls].count("dev_red") == 3
 
 
-def test_after_a_stop_the_developers_file_outside_the_scope_is_set_aside_with_no_one_to_ask(repo):
+def test_after_a_stop_the_developers_changes_outside_the_scope_are_theirs(repo):
     wrong = "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 6\n"
-    run, calls = fake({"dev_red": [{"files": {"tests/test_calc.py": wrong}}], "dev_green": [GREEN] * 6, "reviewer": [OK]})
+    run, calls = fake({"dev_red": [{"files": {"tests/test_calc.py": wrong}}], "dev_green": [GREEN] * 3, "reviewer": [OK]})
     out = go(repo, run)
     assert "green still fails after 3 rounds: the tests fail" in out["reason"]
-    wt = out["worktree"]
-    Path(wt, "tests/test_calc.py").write_text(CALC_TEST)  # the developer fixes red's test by hand, and isn't asked
-    out = go(repo, run, "add-numbers")  # so the run tests green against red's test as committed, and it still fails
-    assert "green still fails after 3 rounds: the tests fail" in out["reason"]
-    assert [x.split(" ", 1)[1] for x in out["aside"]] == ["On jungle/add-numbers: jungle: your changes to tests/test_calc.py, set aside"]
-    assert "the developer's own changes to tests/test_calc.py. They're in `git stash list`" in calls[4].prompt
-    assert Path(wt, "tests/test_calc.py").read_text() == wrong  # the committed version
-    pipeline.git(wt, "stash", "pop", "-q")  # the developer brings it back, and commits it
-    pipeline.commit(wt, "my fix to red's test", bot=False)
+    Path(out["worktree"], "tests/test_calc.py").write_text(CALC_TEST)  # the developer fixes red's test, outside green's scope
     out = go(repo, run, "add-numbers")
-    assert out["status"] == "done" and out["aside"] == [] and [c.name for c in calls].count("dev_green") == 6
+    assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 3
+    assert "dev: the developer's changes" in log(out)
 
 
 def test_a_budget_stop_then_the_developers_fix(repo):
@@ -396,15 +389,9 @@ def test_a_budget_stop_then_the_developers_fix(repo):
     assert "budget" in out["reason"]
     wt = out["worktree"]
     Path(wt, "src/calc.py").write_text(CALC_SRC)
-    Path(wt, ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\n")
-    out = go(repo, run, "add-numbers")  # an uncommitted budget isn't the run's: it stops again, and commits nothing
-    assert "commit a higher budget_usd.change" in out["reason"]
-    assert sorted(pipeline.uncommitted(wt)) == [".jungle/config.yaml", "src/calc.py"]
-    first, again = [x for x in record(out) if "stop" in x]
-    assert (again["base"], again["head"]) == (first["base"], first["head"])  # the check still sees green's last attempt
-    pipeline.commit(wt, "more budget", ".jungle/config.yaml", bot=False)
+    Path(wt, ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\n")  # left uncommitted: it's still theirs
     out = go(repo, run, "add-numbers")
-    assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 2 and out["aside"] == []
+    assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 2
 
 
 def test_a_budget_stop_before_a_step_ran_then_the_developers_fix(repo):
@@ -477,13 +464,3 @@ def test_a_stop_counts_as_over_once_a_step_has_a_result_since(repo):
     r.rec.lines.append({"step": "green", "agent": "dev_green", "status": "done", "by": "developer"})
     assert r.stopped() is None
 
-
-def test_a_check_that_cant_set_the_developers_changes_aside_stops_with_nothing_committed(repo, workflows):
-    workflows("settle", [{"id": "green", "agent": "dev_green", "check": '[ -z "$JUNGLE_STOP" ] || exit 3; exit 1'}])
-    run, calls = fake({"dev_green": [GREEN] * 3})
-    out = go(repo, run, workflow="settle")
-    assert "green still fails after 3 rounds" in out["reason"]
-    Path(out["worktree"], "notes.md").write_text("mine\n")
-    out = go(repo, run, "add-numbers")
-    assert "green's check couldn't set your changes aside, so nothing was committed" in out["reason"]
-    assert pipeline.uncommitted(out["worktree"]) == ["notes.md"] and len(calls) == 3

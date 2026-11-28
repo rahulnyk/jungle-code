@@ -11,7 +11,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -33,9 +32,6 @@ STATUSES = ("done", "failed", "needs_input")
 BLOCKING = ("blocker", "major")
 FRESH = ("first", "need", "human", "developer")  # a rerun for one of these starts the step's round count again
 BOT_NAME = "agent-harness"
-ASIDE = "Set aside, untested and uncommitted: the developer's own changes to"
-STASHED = "jungle: your changes to"
-UNSETTLED = 3  # a check's exit code: it couldn't put the developer's changes where they belong, so nothing is committed
 BOT = ["-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_NAME}@localhost"]
 OUTPUT = """Don't stop to ask anyone anything. Put each question for the developer in your document's *Open questions* \
 section, with your proposed answer, and carry on: the developer answers them together later. Stop only if you can't \
@@ -119,53 +115,19 @@ def skills(cwd, names: list[str]):
             shutil.rmtree(d, ignore_errors=True)
 
 
-def gate_scope(cwd, allowed: list[str]) -> tuple[list[str], list[str]]:
-    """The files the step changed, which must all be under `allowed`, and the files it set aside. The step's change is
-    everything since $JUNGLE_BASE, or HEAD. Outside `allowed`, a file counts against the step if it has an uncommitted
-    change, or if the stopped attempt ($JUNGLE_BASE..$JUNGLE_HEAD) changed it and no one has committed to it since. On the first check after a stop ($JUNGLE_STOP), what's uncommitted is the
-    developer's, so they're asked about each such file: yes makes it part of the change, tested, and committed as
-    theirs. Their changes to every other file go to a `git stash`, untested and uncommitted, and the step goes on
-    with the committed versions."""
+def gate_scope(cwd, allowed: list[str]) -> list[str]:
+    """The files the step changed since $JUNGLE_BASE, or HEAD. Outside `allowed`, only an agent's change counts
+    against it: a file that's uncommitted, which is the attempt's own change, or one the stopped attempt
+    ($JUNGLE_BASE..$JUNGLE_HEAD) changed and no one has committed to since. What the developer commits is theirs."""
     base, head = os.environ.get("JUNGLE_BASE", "HEAD"), os.environ.get("JUNGLE_HEAD", "HEAD")
-    last = lambda f: git(cwd, "--literal-pathspecs", "log", "-1", "--format=%an", f"{base}..HEAD", "--", f)  # noqa: E731
-    attempt = git_paths(cwd, "diff", "--no-renames", "--name-only", base, head, *NOT_RUNS)  # the stopped attempt
-    yes, no = [], []
-    if os.environ.get("JUNGLE_STOP"):
-        outside = [f for f in uncommitted(cwd) if not roles.in_scope(f, allowed)]
-        try:
-            for f in outside:
-                also = " The agent's last attempt changed it too." if last(f) == BOT_NAME else ""
-                if ask(f"You changed {f}, outside {', '.join(allowed)}.{also} Commit it as your own change?"):
-                    yes.append(f)
-        except (KeyboardInterrupt, EOFError):  # no answer is no, for this file and the rest
-            pass
-        if no := [f for f in outside if f not in yes]:
-            git(cwd, "--literal-pathspecs", "stash", "push", "-u", "-q", "-m", f"{STASHED} {', '.join(no)}, set aside", "--", *no)
+    stopped = git_paths(cwd, "diff", "--no-renames", "--name-only", base, head, *NOT_RUNS)
+    agents = lambda f: f in stopped and git(cwd, "--literal-pathspecs", "log", "-1", "--format=%an", f"{base}..HEAD", "--", f) == BOT_NAME  # noqa: E731
     dirty = uncommitted(cwd)
     git(cwd, "add", "-A")
     files = git_paths(cwd, "diff", "--cached", "--no-renames", "--name-only", base, *NOT_RUNS)
-    bad = [f for f in files if not roles.in_scope(f, allowed) and f not in yes and  # an agent's change, committed or not
-           (f in dirty or f in attempt and last(f) == BOT_NAME)]
-    note = f"\n{ASIDE} {', '.join(no)}. They're in `git stash list`; the worktree has the committed versions." if no else ""
-    if bad:
-        raise GateError(f"files outside {allowed}: {bad}{note}")
-    return files, no
-
-
-def ask(question: str) -> bool:
-    """Yes or no from the developer's terminal. No terminal is no."""
-    if not sys.stdin.isatty():
-        return False
-    sigint = signal.signal(signal.SIGINT, signal.default_int_handler)  # the runner ignores it while the gate runs
-    try:
-        with open("/dev/tty", "r+") as t:
-            t.write(f"{question} [y/N] ")
-            t.flush()
-            return t.readline().strip().lower() in ("y", "yes")
-    except OSError:
-        return False
-    finally:
-        signal.signal(signal.SIGINT, sigint)
+    if bad := [f for f in files if not roles.in_scope(f, allowed) and (f in dirty or agents(f))]:
+        raise GateError(f"files outside {allowed}: {bad}")
+    return files
 
 
 def commit(cwd, msg: str, *paths: str, bot: bool = True) -> None:
@@ -469,8 +431,6 @@ class Runner:
         if (spent := self.rec.spent()) >= self.budget:
             raise Stop(f"the change has spent ${spent:.2f} of its ${self.budget} budget; commit a higher budget_usd.change "
                        "in .jungle/config.yaml to go on", path)
-        if self.stopped() and "developer" not in todo.values():  # no check-first to ask: what's uncommitted is theirs
-            commit(self.wt, "the developer's changes", bot=False)
         item = Path(self.wt, OUT, "item.md")  # the piece, for the agent and for `jungle gate`'s AC check
         item.parent.mkdir(parents=True, exist_ok=True)
         item.write_text(scope.item[1] + "\n") if scope.item else item.unlink(missing_ok=True)
@@ -487,21 +447,14 @@ class Runner:
         stop = self.rec.stop_for(path)
         env = {"JUNGLE_BASE": stop["base"], "JUNGLE_HEAD": stop["head"]} if stop else {}
         rnd, report = 1 if cause in FRESH else self.rec.rounds(path, a) + 1, None
-        if cause == "developer":  # the developer's fix, checked first while what's uncommitted is still plainly theirs
-            ran = self.rec.last(path, a)[1] is not None  # if not, the check passing doesn't mean its work is done
-            sigint = signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl-C at the gate's question means no, not stop
-            try:
-                rc, report = sh(s["check"], self.wt, env | {"JUNGLE_STOP": "1"}) if s.get("check") else (1, None)
-            finally:
-                signal.signal(signal.SIGINT, sigint)
-            if rc == UNSETTLED:
-                raise Stop(f"{path}'s check couldn't set your changes aside, so nothing was committed: {report}", path)
-            commit(self.wt, f"{path}: the developer's fix", bot=False)
-            if not rc and ran:
+        # The developer has stepped in, and tidy() committed their changes as theirs: check them first. A step that
+        # never ran isn't done just because its check passes.
+        if cause == "developer" and s.get("check") and self.rec.last(path, a)[1]:
+            rc, report = sh(s["check"], self.wt, env)
+            if not rc:
                 self.rec.add(step=path, agent=a, round=1, cause=cause, status="done", by="developer",
                              output=output("done", "the developer fixed it"), check={"ok": True, "report": report})
                 return True
-            report = report if rc else None
         before = git(self.wt, "status", "--porcelain", *NOT_RUNS)
         self.rec.add(started=path, agent=a, round=rnd, cause=cause, head=git(self.wt, "rev-parse", "HEAD"))
         t0, r, model = time.time(), None, None
@@ -650,14 +603,14 @@ class Runner:
     # Starting and stopping.
 
     def tidy(self) -> None:
-        """An interrupted agent step's leftovers go to a stash. Otherwise uncommitted changes are the developer's: they
-        stay uncommitted if the run stopped at a step, whose check asks about them first, and are committed if not."""
+        """An interrupted agent step's leftovers go to a stash. Otherwise uncommitted changes are the developer's, and
+        they're committed as theirs."""
         dirty = git(self.wt, "status", "--porcelain", *NOT_RUNS)
         broken = [p for p, a in self.rec.dangling() if a != "human"]
         if broken and dirty:
             git(self.wt, "stash", "push", "-u", "-q", "-m", f"jungle: leftovers of {', '.join(broken)}", *NOT_RUNS)
             print(f"{', '.join(broken)} was interrupted; its leftovers are in `git stash list`, in {self.wt}")
-        elif dirty and not self.stopped():
+        elif dirty:
             commit(self.wt, "the developer's changes", bot=False)
 
     def stop(self, e: Stop) -> dict:
@@ -689,7 +642,6 @@ class Runner:
     def result(self, status: str, reason: str, **extra) -> dict:
         return {"status": status, "reason": reason, "change": self.change, "branch": self.branch, "worktree": self.wt,
                 "usd": round(self.rec.spent(), 4), "open": self.open_items(self.rec.outputs()),
-                "aside": [x for x in git(self.wt, "stash", "list", "--format=%h %s").splitlines() if f"On {self.branch}: {STASHED}" in x],
                 **extra}
 
     def push(self) -> None:

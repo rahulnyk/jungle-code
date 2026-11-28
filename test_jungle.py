@@ -218,53 +218,16 @@ def test_cost_from_a_subdirectory_and_a_one_word_task(repo):
         pipeline.resolve(str(repo), "refactor")
 
 
-def test_gate_after_a_stop_asks_about_the_developers_files_outside_it(repo, monkeypatch):
+def test_gate_holds_only_the_agents_changes_to_its_scope(repo):
     wt = str(repo)
-    (repo / "tests/test_calc.py").write_text(CALC_TEST)
-    pipeline.commit(wt, "red", bot=False)
-    base = pipeline.git(wt, "rev-parse", "HEAD")
     (repo / "src/calc.py").write_text(CALC_SRC)
-    pipeline.commit(wt, "green: the last attempt, as the run stopped")
-    monkeypatch.setenv("JUNGLE_BASE", base)
-    monkeypatch.setenv("JUNGLE_STOP", pipeline.git(wt, "rev-parse", "HEAD"))
-    (repo / "docs.md").write_text("committed by the developer\n")
-    pipeline.commit(wt, "my docs", bot=False)
-    committed = (repo / ".gitignore").read_text()
-    (repo / ".gitignore").write_text(committed + "mine\n")  # the developer says no
-    (repo / "notes.md").write_text("mine\n")  # the developer says yes
-    (repo / 'say "hi".md').write_text("mine\n")  # new, a name git quotes, and the developer says no
-    monkeypatch.setattr(pipeline, "ask", lambda q: "notes.md" in q)
-    ok, report = jungle.gate(wt, ["src"], "pass", TEST_CMD)
-    assert ok and report.startswith(f"ok\n{pipeline.ASIDE} .gitignore, say \"hi\".md. They're in `git stash list`")
-    assert (repo / ".gitignore").read_text() == committed and not (repo / 'say "hi".md').exists()  # untested
-    assert pipeline.git_paths(wt, "diff", "--cached", "--name-only") == ["notes.md"]  # yes: part of the change, tested
-    assert "jungle: your changes to .gitignore, say \"hi\".md, set aside" in pipeline.git(wt, "stash", "list")
-    pipeline.commit(wt, "green: the developer's fix", bot=False)
-    monkeypatch.delenv("JUNGLE_STOP")  # the agent's next attempt: no one is asked, and the developer's files stay theirs
+    (repo / "tests/test_calc.py").write_text(CALC_TEST)
+    (repo / 'say "hi".md').write_text("the developer's\n")  # a name git quotes
+    pipeline.commit(wt, "my changes", bot=False)
     assert jungle.gate(wt, ["src"], "pass", TEST_CMD) == (True, "ok")
-    (repo / "docs.md").write_text("an agent's edit\n")
+    (repo / "a[b].md").write_text("an agent's edit\n")
     ok, report = jungle.gate(wt, ["src"], "pass", TEST_CMD)
-    assert not ok and report == "files outside ['src']: ['docs.md']"
-    pipeline.git(wt, "checkout", "-q", "HEAD", "--", "docs.md")
-    (repo / ".gitignore").write_text(committed + "the run's\n")  # a step that may change it: tracked and tested
-    assert jungle.gate(wt, ["src", ".gitignore"], "pass", TEST_CMD) == (True, "ok")
-    pipeline.commit(wt, "a step's change")
-    assert pipeline.git(wt, "diff", "stash@{0}^1", "stash@{0}", "--", ".gitignore").endswith("+mine")  # still theirs
-
-
-def test_gate_takes_no_answer_as_no_and_names_files_literally(repo, monkeypatch):
-    wt = str(repo)
-    monkeypatch.setenv("JUNGLE_STOP", "1")
-    for f in ("a[b].md", "ab.md", "c.md"):
-        (repo / f).write_text("mine\n")
-    answers = iter([False, True])  # no to a[b].md, yes to ab.md, then Ctrl-C at c.md
-
-    def ask(q):
-        if (x := next(answers, None)) is None:
-            raise KeyboardInterrupt
-        return x
-    monkeypatch.setattr(pipeline, "ask", ask)
-    assert pipeline.gate_scope(wt, ["src"]) == (["ab.md"], ["a[b].md", "c.md"]) and pipeline.uncommitted(wt) == ["ab.md"]
+    assert not ok and report == "files outside ['src']: ['a[b].md']"
 
 
 def test_gate_counts_only_the_stopped_attempts_commits(repo, monkeypatch):
@@ -281,12 +244,4 @@ def test_gate_counts_only_the_stopped_attempts_commits(repo, monkeypatch):
         pipeline.gate_scope(wt, ["src"])  # the stopped attempt's file counts; the other step's w0.md doesn't
     pipeline.git(wt, "rm", "-q", "junk.md")
     pipeline.commit(wt, "the developer removes it", bot=False)
-    assert pipeline.gate_scope(wt, ["src"]) == (["src/calc.py", "w0.md"], [])
-
-
-def test_gate_that_fails_on_the_first_check_after_a_stop_says_so(repo, monkeypatch, capsys):
-    monkeypatch.chdir(repo)
-    monkeypatch.setattr(jungle, "gate", lambda *a: 1 / 0)
-    assert jungle.main(["gate", "--only", "tests", "--expect", "fail"]) == 1
-    monkeypatch.setenv("JUNGLE_STOP", "1")
-    assert jungle.main(["gate", "--only", "tests", "--expect", "fail"]) == pipeline.UNSETTLED
+    assert pipeline.gate_scope(wt, ["src"]) == ["src/calc.py", "w0.md"]
