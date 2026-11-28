@@ -1,4 +1,6 @@
-"""Agents, read from agents/*.md, and the one function that runs one. The only file that talks to a model."""
+"""Agents, read from agents/*.md, and the Claude adapter that runs them: run_role() headless, interactive() in Claude Code's UI.
+The only file that talks to a model."""
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -8,30 +10,9 @@ from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, que
 AGENTS = Path(__file__).parent / "agents"
 READ = ["Read", "Grep", "Glob"]
 TOOLS = {"read": READ, "write": READ + ["Edit", "Write", "Bash"]}
-
-FINDINGS = {
-    "type": "object",
-    "properties": {
-        "summary": {"type": "string"},
-        "findings": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "severity": {"type": "string", "enum": ["blocker", "major", "minor"]},
-                    "file": {"type": "string"},
-                    "issue": {"type": "string"},
-                    "fix": {"type": "string"},
-                },
-                "required": ["severity", "issue"],
-            },
-        },
-    },
-    "required": ["summary", "findings"],
-}
-
-
-SCHEMAS = {"findings": FINDINGS}  # an agent's `output` names one; it must then return JSON matching it
+SKILLS_DIR = ".claude/skills"  # where Claude Code finds a project's skills
+OUT = ".jungle/out"  # the step output; a read agent may write here and nowhere else
+GIT_READ = ["Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)"]  # so a read agent can see the change
 
 
 @dataclass(frozen=True)
@@ -45,7 +26,6 @@ class Role:
     effort: str | None = None
     budget_usd: float = 1.0
     max_turns: int = 30
-    output: str | None = None  # a key of SCHEMAS
     skills: list[str] = field(default_factory=list)  # checked by `jungle check`; loaded per step from Phase 1
 
 
@@ -63,9 +43,11 @@ def load_agent(name: str) -> Role:
 
 @dataclass
 class RoleResult:
-    output: dict | str  # structured output if the role has a schema, else the final text
+    text: str  # the agent's last message; its step output is the file it wrote under .jungle/out/
     cost_usd: float
     session_id: str
+    tokens: dict = field(default_factory=dict)  # in, out, cached
+    error: str | None = None  # the run ended in an error, such as its budget or turn limit; cost and session still count
 
 
 def in_scope(rel_path: str, dirs: list[str]) -> bool:
@@ -73,7 +55,7 @@ def in_scope(rel_path: str, dirs: list[str]) -> bool:
 
 
 def path_guard(cwd: str, writable: list[str]) -> dict:
-    """Early feedback for the agent. The real gate is the git diff check in pipeline.py (Bash can write too)."""
+    """Keeps a read agent's Write and Edit inside `writable`. Checks that matter run outside the harness."""
     root = Path(cwd).resolve()
 
     async def guard(inp, tool_use_id, ctx):
@@ -93,40 +75,68 @@ def path_guard(cwd: str, writable: list[str]) -> dict:
     return {"PreToolUse": [HookMatcher(matcher="Write|Edit", hooks=[guard])]}
 
 
-# ponytail: Claude-only. Another provider = another function returning RoleResult, picked by a model prefix.
-async def run_role(name: str, prompt: str, cwd: str, writable: list[str] | None = None,
-                   model: str | None = None) -> RoleResult:
+# ponytail: Claude-only. Another harness = another pair of functions with these signatures, picked by `harness`.
+async def run_role(name: str, prompt: str, cwd: str, model: str | None = None, resume: str | None = None) -> RoleResult:
+    """Runs the agent headless. Resuming is a saving, never a dependency: if it fails, a fresh session starts."""
+    if resume:
+        try:
+            return await _run(name, prompt, cwd, model, resume)
+        except _NoResult:
+            pass
+    return await _run(name, prompt, cwd, model, None)
+
+
+class _NoResult(RuntimeError):
+    pass
+
+
+async def _run(name, prompt, cwd, model, resume) -> RoleResult:
     r = load_agent(name)
+    read = r.tools == "read"
     opts = ClaudeAgentOptions(
         model=model or r.model,
         effort=r.effort,
         system_prompt={"type": "preset", "preset": "claude_code", "append": r.prompt},
-        tools=TOOLS[r.tools],
-        allowed_tools=TOOLS[r.tools],
+        tools=TOOLS[r.tools] + (["Write", "Bash"] if read else []) + ["Skill"],
+        allowed_tools=TOOLS[r.tools] + (["Write", *GIT_READ] if read else []) + ["Skill"],
         permission_mode="dontAsk",  # anything not pre-approved is denied, never prompts
         cwd=cwd,
         setting_sources=["project"],  # target repo's CLAUDE.md and .claude/skills
         max_turns=r.max_turns,
         max_budget_usd=r.budget_usd,
-        output_format={"type": "json_schema", "schema": SCHEMAS[r.output]} if r.output else None,
-        hooks=path_guard(cwd, writable) if writable else None,
-        sandbox={"enabled": True, "failIfUnavailable": True},
+        hooks=path_guard(cwd, [OUT]) if read else None,
+        sandbox={"enabled": True, "failIfUnavailable": True, "autoAllowBashIfSandboxed": False},  # Bash only as allowed
+        resume=resume,
     )
     res = None
     try:
         async for msg in query(prompt=prompt, options=opts):
             if isinstance(msg, ResultMessage):
                 res = msg  # keep draining so the SDK shuts down cleanly
-    except Exception:
+    except Exception as e:
         if res is None:
-            raise  # failed before producing a result
+            raise _NoResult(f"{name} failed before a result: {e}") from e  # e.g. a session that can't be resumed
         # the SDK raises after yielding an error result; `res` explains it below
     if res is None:
-        raise RuntimeError(f"{name} ended without a result")
+        raise _NoResult(f"{name} ended without a result")
+    error = None
     if res.is_error or res.subtype != "success":
-        raise RuntimeError(f"{name} failed: subtype={res.subtype} stop={res.stop_reason} "
-                           f"api_status={res.api_error_status} errors={res.errors} result={res.result!r}")
-    out = res.structured_output if r.output else (res.result or "")
-    if out is None:
-        raise RuntimeError(f"{name} returned no structured output")
-    return RoleResult(out, res.total_cost_usd or 0.0, res.session_id)
+        error = (f"{name} failed: subtype={res.subtype} stop={res.stop_reason} api_status={res.api_error_status} "
+                 f"errors={res.errors} result={res.result!r}")
+    u = res.usage or {}
+    tokens = {"in": u.get("input_tokens", 0), "out": u.get("output_tokens", 0), "cached": u.get("cache_read_input_tokens", 0)}
+    return RoleResult(res.result or "", res.total_cost_usd or 0.0, res.session_id, tokens, error)
+
+
+def interactive(name: str, prompt: str, cwd: str, model: str | None = None, resume: str | None = None) -> int:
+    """Opens Claude Code's own UI on the agent, for human steps and `jungle design`. Returns its exit code when the
+    developer ends it. If resuming fails, a fresh session opens instead, as for run_role."""
+    r = load_agent(name)
+    cmd = ["claude", prompt,  # the prompt first: --allowed-tools takes every argument after it
+           "--model", model or r.model, "--append-system-prompt", r.prompt, "--setting-sources", "project",
+           *(["--effort", r.effort] if r.effort else []), *(["--resume", resume] if resume else []),
+           "--allowed-tools", *[t for t in TOOLS[r.tools] if t != "Bash"], "Skill"]  # Bash still asks
+    rc = subprocess.run(cmd, cwd=cwd).returncode
+    if rc and resume:  # ponytail: a session that won't resume and a session ended with an error look alike here
+        rc = interactive(name, prompt, cwd, model)
+    return rc

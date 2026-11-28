@@ -1,0 +1,31 @@
+---
+name: jungle-design
+description: Create or change jungle-code's agents, workflows, templates and eval cases, reusing what exists before making anything new. Use when asked for a new agent, workflow or template, or to change one.
+---
+# Designing for the pack
+
+You add to jungle-code's library: agents in `agents/`, workflows in `workflows/`, templates in `templates/`, and eval cases in `evals/`. [reference.md](reference.md) has every file format and what `jungle check` enforces. Read it before you write anything.
+
+## Procedure
+
+1. **Interview the person briefly.** Ask only what you can't find out yourself: what goes in, what should come out, who reads it, and what a good result looks like. Ask once, a few questions at a time. If nobody is there to answer, as in a headless run, skip the interview and list your assumptions in your summary.
+2. **List what exists, and reuse before creating.** Read `agents/`, `workflows/`, `templates/`, `skills/` and `skills.lock`. Pick the first of these that does the job:
+   1. an existing workflow, as it is or with a step added;
+   2. an existing agent, given a different `template`, `skills` or `model` on a step;
+   3. a new template for an existing agent;
+   4. a new agent.
+
+   Tell the person which you picked, and why the cheaper options don't fit.
+3. **Write the files**, following the rules below.
+4. **Run `uv run jungle check` until it's clean.** Fix each line it prints. Don't work around a check.
+5. **Write two or three eval cases for each new agent,** in `evals/<agent>/` (format in reference.md). Each states a real input and what counts as a pass. Prefer a `run:` check, which is deterministic, and add an `ask:` check for what only a judge can see.
+6. **Finish with a short summary:** what you created or changed, what you reused, any rows in README.md or ARCHITECTURE.md that your change makes stale, and anything the person should decide before they open the PR.
+
+## Rules
+
+- **Fewest mechanisms.** Use the four step types and four control fields as they are. Don't invent a field, command, step type or skill. If you think one is needed, say so in your summary and build the closest thing with what exists. A new field must pass the three questions in reference.md, and the owner decides.
+- **Agents do one job each.** Give them functional snake_case names, such as `prd_writer`, not `raksha`. The prompt says what the agent is, what it may touch, and what it finishes with. Leave out what the runner already puts in every prompt: the step output format, the template, the outputs of earlier steps, the failure report on a rerun, and how to handle questions. Leave out the target repo's conventions too, because its `AGENTS.md` supplies them.
+- **Agents never stop to ask.** A question goes into the document's *Open questions* section with a proposed answer, and the agent carries on.
+- **Pick the cheapest model that can do the job:** Haiku for routing, Sonnet for critique and review, Opus for writing requirements, plans and code. Give `tools: read` to any agent that only judges.
+- **Templates** are headings with one line under each saying what goes there. Every document template ends with *Open questions*. A template borrowed from another project keeps its licence notice and the upstream commit beside it, in `templates/`.
+- **Workflows** stay short. Loops come from `check` and `back_to`, never from repeated steps. A critic's step uses `back_to` to its writer. A human step goes where the developer must decide something, usually once after the requirements and once before the build. It has `back_to` the writer of the document it reviews, whose session it resumes.
