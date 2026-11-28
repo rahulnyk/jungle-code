@@ -1,14 +1,17 @@
 """The jungle CLI.
 
-    uv run jungle check [file ...]                  # no files: every agent and workflow
-    uv run jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
-    uv run jungle design "<what you want>"          # opens the designer in your harness, in jungle-code
+    jungle run <id | "task"> [--workflow tdd] [--no-chat]   # start or continue a change, from its repo
+    jungle cost [<id>] [--by agent|model|step|workflow]     # what changes cost, from their run records
+    jungle check [file ...]                  # no files: every agent and workflow
+    jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
+    jungle design "<what you want>"          # opens the designer in your harness, in jungle-code
 
 `check` validates agent files (agents/*.md) and workflow files (workflows/*.yaml), and prints each
 workflow's step graph. The formats are in skills/jungle-design/reference.md.
 """
 import argparse
 import os
+import re
 import sys
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -47,8 +50,6 @@ def check_agent(path: Path) -> list[str]:
         errs.append(f"name {a.name!r} doesn't match the file name")
     if a.tools not in list(roles.TOOLS):
         errs.append(f"tools must be one of {sorted(roles.TOOLS)}, not {a.tools!r}")
-    if a.output is not None and a.output not in list(roles.SCHEMAS):
-        errs.append(f"output must be one of {sorted(roles.SCHEMAS)}, not {a.output!r}")
     if not a.prompt:
         errs.append("the prompt is empty")
     return errs + missing_skills("skills", a.skills)
@@ -108,8 +109,6 @@ def check_step(s: dict, where: str) -> list[str]:
                 errs.append(f"{where}: no agent {n!r} in agents/")
             elif check_agent(path):
                 errs.append(f"{where}: agent {n!r} has errors; run jungle check {path.relative_to(ROOT)}")
-        if isinstance(s["agent"], list) and "for_each" in s:
-            errs.append(f"{where}: use `for_each` or a list of agents, not both")
         if "template" in s and not (TEMPLATES / str(s["template"])).is_file():
             errs.append(f"{where}: no template {s['template']!r} in templates/")
         errs += missing_skills(where, s.get("skills", []))
@@ -117,6 +116,12 @@ def check_step(s: dict, where: str) -> list[str]:
         errs.append(f"{where}: no workflow {s[t]!r} in workflows/")
     elif t in ("run", "human") and not text(s[t]):
         errs.append(f"{where}: `{t}` must say {'the command to run' if t == 'run' else 'what the developer does'}")
+    if "for_each" in s and t != "workflow":
+        errs.append(f"{where}: `for_each` goes on a workflow step; for one agent per item, call a one-step workflow")
+    if t == "workflow" and {"check", "back_to"} & set(s):
+        errs.append(f"{where}: a workflow step takes no `check` or `back_to`; loops go inside the workflow it calls")
+    if t == "human" and "back_to" not in s:
+        errs.append(f"{where}: a human step needs `back_to`, the writer whose session it resumes")
     errs += [f"{where}: `{f}` must be text" for f in ("check", "back_to", "for_each") if f in s and not text(s[f])]
     if not needs(s) and s.get("needs") not in (None, []):
         errs.append(f"{where}: `needs` must be a list of step IDs")
@@ -163,8 +168,10 @@ def check_workflow(path: Path) -> tuple[list[str], list[str]]:
     except CycleError as e:
         return errs + [f"steps wait on each other in a cycle: {' → '.join(e.args[1])}"], []
     for sid, s in steps.items():
-        if text(s.get("back_to")) and s["back_to"] not in ancestors(sid, deps):
+        if text(s.get("back_to")) and s["back_to"] not in pipeline.ancestors(sid, deps):
             errs.append(f"step {sid}: back_to must name a step it needs, directly or further back, not {s['back_to']!r}")
+        elif text(s.get("back_to")) and not text(steps[s["back_to"]].get("agent")):
+            errs.append(f"step {sid}: back_to must name a step with one agent, whose session can be resumed")
     if calls_itself(path):
         errs.append("the workflow calls itself, through its own steps or another workflow's")
     if errs:
@@ -178,26 +185,59 @@ def check_workflow(path: Path) -> tuple[list[str], list[str]]:
     return errs, graph
 
 
-def ancestors(sid: str, deps: dict) -> set[str]:
-    seen, todo = set(), set(deps[sid])
-    while todo:
-        n = todo.pop()
-        if n not in seen:
-            seen.add(n)
-            todo |= deps[n]
-    return seen
-
-
-def gate(cwd: str, only: list[str], expect: str, test_cmd: str) -> tuple[bool, str]:
-    """A step's check: it changed something, only under `only`, and the tests pass or fail as expected."""
+def gate(cwd: str, only: list[str], expect: str, test_cmd: str | None = None) -> tuple[bool, str]:
+    """A step's check: what changed is all under `only`, and the tests pass or fail as expected. `only` and the
+    test command come from the repo's config (`paths`, `test_cmd`). With --expect fail, each AC-n of the piece
+    in .jungle/out/item.md must also have a test named with it, and that test must fail."""
+    only = [pipeline.config(cwd, "HEAD")["paths"].get(d, d) for d in only]
     try:
-        pipeline.gate_scope(cwd, only, "gate")
+        files, aside = pipeline.gate_scope(cwd, only)
     except pipeline.GateError as e:
         return False, str(e)
-    passed, out = pipeline.run_tests(cwd, test_cmd)
-    if passed == (expect == "pass"):
+    # after gate_scope: a config the developer didn't say yes to is stashed by now
+    passed, report = tests(cwd, only, expect, files, test_cmd or pipeline.config(cwd)["test_cmd"])
+    return passed, report + (f"\n{pipeline.ASIDE} {', '.join(aside)}. They're in `git stash list`; the worktree has "
+                             "the committed versions." if aside else "")
+
+
+def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: str) -> tuple[bool, str]:
+    if expect == "fail" and not files:
+        return False, f"nothing changed under {only}, so there are no new tests"
+    rc, out = pipeline.sh(test_cmd, cwd)
+    passed = not rc
+    if passed != (expect == "pass"):
+        return False, ("the tests pass, so they don't test the change" if passed else "the tests fail") + f":\n{out}"
+    if expect == "fail" and not any(f in out for f in files):  # ponytail: as for AC-n below, the run names what failed
+        return False, f"the test run failed, but not in the new tests ({', '.join(files)}); is the test command right?\n{out}"
+    return untested(cwd, only, out) if expect == "fail" else (True, "ok")
+
+
+def untested(cwd: str, dirs: list[str], out: str) -> tuple[bool, str]:
+    """The red check for a piece: every AC-n it names has a test named with it, and that test fails."""
+    item = Path(cwd, roles.OUT, "item.md")
+    ids = list(dict.fromkeys(re.findall(r"\bAC-(\d+)\b", item.read_text()))) if item.is_file() else []
+    named = lambda n, s: re.search(rf"(?<![a-z])ac[-_ ]?0*{n}(?!\d)", s, re.I)  # noqa: E731  AC-3, ac_3, test_ac_03
+    tests = {p.relative_to(cwd).as_posix(): p.read_text(errors="ignore") for d in dirs for p in Path(cwd, d).rglob("*")
+             if p.is_file() and "__pycache__" not in p.parts}
+    missing = [f"AC-{n}" for n in ids if not any(named(n, t) for t in tests.values())]
+    # ponytail: a test fails if the run prints its name, or prints its file bare (`ERROR tests/x.py`, an import error);
+    # `path::test` and `path:12:` are other tests. Exact for pytest, which prints only failures; run each AC on its
+    # own if a runner prints passing tests too.
+    failing = lambda n: named(n, out) or any(named(n, t) and re.search(re.escape(f) + "(?!:)", out) for f, t in tests.items())  # noqa: E731
+    passing = [f"AC-{n}" for n in ids if f"AC-{n}" not in missing and not failing(n)]
+    if not missing and not passing:
         return True, "ok"
-    return False, ("the tests pass, so they don't test the change" if passed else "the tests fail") + f":\n{out}"
+    return False, " ".join([*([f"No test is named with {', '.join(missing)}."] if missing else []),
+                            *([f"The tests for {', '.join(passing)} don't fail."] if passing else [])]) + f"\n{out}"
+
+
+def load_env() -> None:
+    """The model API key, from jungle-code's .env if there is one, until the credentials file (Phase 3)."""
+    p = ROOT / ".env"
+    for line in p.read_text().splitlines() if p.is_file() else []:
+        k, sep, v = line.partition("=")
+        if sep and not k.strip().startswith("#"):
+            os.environ.setdefault(k.strip(), v.strip().strip("'\""))
 
 
 def check(files: list[Path]) -> bool:
@@ -229,19 +269,57 @@ def main(argv: list[str] | None = None) -> int:
     g = sub.add_parser("gate", help="check what a step changed, and whether the tests pass or fail")
     g.add_argument("--only", nargs="+", required=True, metavar="DIR", help="the only directories the step may change")
     g.add_argument("--expect", choices=["pass", "fail"], required=True, help="how the test suite should end")
-    g.add_argument("--test-cmd", default="python -m pytest -q")
+    g.add_argument("--test-cmd", help="default: test_cmd in the repo's .jungle/config.yaml, or jungle.yaml")
+    r = sub.add_parser("run", help="start or continue a change, in the git repo you're in")
+    r.add_argument("change", help="a change ID, or a task in quotes, which starts a change named after it")
+    r.add_argument("--workflow", help="the workflow for a new change (default: tdd, until triage exists)")
+    r.add_argument("--no-chat", action="store_true", help="at a human step, take your hand edits instead of a session")
+    r.add_argument("--model", action="append", default=[], metavar="AGENT=MODEL", help="override an agent's model")
+    k = sub.add_parser("cost", help="what changes cost, from the run records in the repo you're in")
+    k.add_argument("change", nargs="?", help="one change only")
+    k.add_argument("--by", choices=["change", "agent", "model", "step", "workflow"], default="change")
     d = sub.add_parser("design", help="open the designer to write an agent, workflow or template, reusing what exists")
     d.add_argument("request", help="what you want, in a sentence or two")
     a = ap.parse_args(argv)
     if a.cmd == "design":
+        load_env()
         with pipeline.skills(ROOT, roles.load_agent("designer").skills):
             return roles.interactive("designer", a.request, str(ROOT))
+    if a.cmd == "run":
+        return run(a)
+    if a.cmd == "cost":
+        rows = pipeline.cost(".", a.change, a.by)
+        print(*(f"{k:<40} {n:>5} runs  ${u:>8.2f}" for k, n, u in rows), f"{'total':<40} {sum(r[1] for r in rows):>5} runs  "
+              f"${sum(r[2] for r in rows):>8.2f}", sep="\n")
+        return 0
     if a.cmd == "gate":
-        ok, report = gate(".", a.only, a.expect, a.test_cmd)
+        try:
+            ok, report = gate(".", a.only, a.expect, a.test_cmd)
+        except Exception as e:  # on the first check after a stop, a failure may leave the developer's changes unsettled
+            print(f"jungle gate failed: {e}")
+            return pipeline.UNSETTLED if os.environ.get("JUNGLE_STOP") else 1
         print(report)
         return 0 if ok else 1
     files = a.files or [Path(os.path.relpath(p)) for p in [*sorted(roles.AGENTS.glob("*.md")), *sorted(WORKFLOWS.glob("*.y*ml"))]]
     return 0 if check(files) else 1
+
+
+def run(a) -> int:
+    models = dict(m.split("=", 1) for m in a.model if "=" in m)
+    if bad := [m for m in a.model if "=" not in m] + sorted(set(models) - {p.stem for p in roles.AGENTS.glob("*.md")}):
+        print(f"--model takes AGENT=MODEL for an agent in agents/: {bad}")
+        return 1
+    if errs := [f"{p.name}: {e}" for p in sorted(WORKFLOWS.glob("*.y*ml")) for e in check_workflow(p)[0]]:
+        print(*errs, "Fix these with `jungle check` first.", sep="\n")
+        return 1
+    load_env()
+    out = pipeline.run(".", a.change, a.workflow, a.no_chat, models)
+    print(f"{out['status']}: {out['reason'] or out['branch']}", f"worktree: {out['worktree']}", f"spent: ${out['usd']:.2f}",
+          *([f"PR: {out['pr']}"] if out.get("pr") else []),
+          *(["set aside, untested and uncommitted, in `git stash list` (`git stash apply <sha>` brings one back):",
+             *(f"- {x}" for x in out["aside"])] if out.get("aside") else []), *(["still open:", *(f"- {x}" for x in out["open"])] if out["open"] else []),
+          sep="\n")
+    return 0 if out["status"] == "done" else 2
 
 
 if __name__ == "__main__":
