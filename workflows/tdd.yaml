@@ -1,5 +1,5 @@
 name: tdd
-description: One piece of work, red → green → review. Given a task string, it's what pipeline.py runs today.
+description: One piece of work, red → green → review. `jungle run "<task>"` runs it on a task.
 steps:
   - id: red
     agent: dev_red
@@ -10,5 +10,5 @@ steps:
     check: jungle gate --only src --expect pass
   - id: review
     agent: reviewer
-    needs: [green]
+    needs: [red, green]
     back_to: green

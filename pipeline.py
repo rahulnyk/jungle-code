@@ -1,32 +1,74 @@
-"""Akela, the pack leader: red → green → review, looped until the reviewer has no blockers.
+"""Akela, the pack leader: runs a workflow (workflows/*.yaml) on a change, one step at a time.
 
-    uv run --env-file .env python pipeline.py <repo> "<task>" [--src src] [--tests tests]
-        [--test-cmd "python -m pytest -q"] [--model dev_green=claude-sonnet-5-5]
+    jungle run <id | "task"> [--workflow tdd] [--no-chat] [--model agent=model]
+
+The run record, changes/<id>/runs/*.jsonl, is the state: it's committed with each step, and every start rebuilds
+from it what's done, so a run can stop for a day and continue on any machine. The rules are in ARCHITECTURE.md §4.
 """
-import argparse
 import asyncio
+import fcntl
 import json
+import os
 import re
-import shlex
 import shutil
 import subprocess
+import sys
 import time
+from collections import namedtuple
 from contextlib import contextmanager
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
+
+import yaml
 
 import roles
 
-MAX_ROUNDS = 3
-WORK = Path(__file__).parent / "work"
-SKILLS = Path(__file__).parent / "skills"
+ROOT = Path(__file__).parent
+SKILLS, WORKFLOWS, TEMPLATES = ROOT / "skills", ROOT / "workflows", ROOT / "templates"
+WORKTREES = Path.home() / ".jungle" / "worktrees"
+OUT = roles.OUT
+NOT_RUNS = ["--", ".", ":(exclude)changes/*/runs/*"]  # every path but the run record
+STATUSES = ("done", "failed", "needs_input")
+BLOCKING = ("blocker", "major")
+FRESH = ("first", "need", "human", "developer")  # a rerun for one of these starts the step's round count again
+BOT = ["-c", "user.name=agent-harness", "-c", "user.email=agent-harness@localhost"]
+OUTPUT = """Don't stop to ask anyone anything. Put each question for the developer in your document's *Open questions* \
+section, with your proposed answer, and carry on: the developer answers them together later. Stop only if you can't \
+go on at all, for example without access to a system you need, and then say so with `status: needs_input`.
+
+Finish by writing {out}, in YAML:
+
+status: done        # or failed, or needs_input
+summary: what you did, in a few lines
+files: [every file you wrote or changed]
+findings: []        # for a review: {{severity: blocker | major | minor, file, issue, fix}}
+questions: []       # every question still open in your document, or that you'd ask the developer
+data: {{}}            # anything later steps should have"""
+
+Scope = namedtuple("Scope", "steps prefix item inputs given")  # a workflow's steps, as the step being looked at sees them
 
 
 class GateError(Exception):
     pass
 
 
+class Stop(Exception):
+    """The run can't go on without the developer. `path` is the step it stopped at, which then starts afresh."""
+
+    def __init__(self, reason: str, path: str | None = None):
+        super().__init__(reason)
+        self.path = path
+
+
 def git(cwd, *args) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def git_ok(cwd, *args) -> bool:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True).returncode == 0
+
+
+SHA = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
 
 
 def exclude(cwd, pattern: str) -> None:
@@ -43,7 +85,7 @@ def skills(cwd, names: list[str]):
     """Copies an agent's skills into the harness's skills folder in `cwd` for one step, kept out of git."""
     copied = []
     try:
-        for name in names:
+        for name in dict.fromkeys(names):
             dst = Path(cwd, roles.SKILLS_DIR, name)
             if git(cwd, "ls-files", "--", dst.relative_to(cwd).as_posix()):
                 continue  # the repo's own skill of that name wins
@@ -59,93 +101,636 @@ def skills(cwd, names: list[str]):
             shutil.rmtree(d, ignore_errors=True)
 
 
-def gate_scope(cwd, allowed: list[str], phase: str) -> list[str]:
+def gate_scope(cwd, allowed: list[str]) -> list[str]:
+    """The files the step changed, which must all be under `allowed`. They're the changes since $JUNGLE_BASE, or HEAD.
+    After a stop, files the developer changed in commits after $JUNGLE_STOP count as changed but are never outside."""
     git(cwd, "add", "-A")
-    files = git(cwd, "diff", "--cached", "--name-only").splitlines()
-    if not files:
-        raise GateError(f"{phase}: agent changed nothing")
-    bad = [f for f in files if not roles.in_scope(f, allowed)]
-    if bad:
-        raise GateError(f"{phase}: files outside {allowed}: {bad}")
+    files = git(cwd, "diff", "--cached", "--name-only", os.environ.get("JUNGLE_BASE", "HEAD"), *NOT_RUNS).splitlines()
+    theirs = git(cwd, "diff", "--name-only", os.environ["JUNGLE_STOP"], "HEAD", *NOT_RUNS).splitlines() if os.environ.get("JUNGLE_STOP") else []
+    if bad := [f for f in files if f not in theirs and not roles.in_scope(f, allowed)]:
+        raise GateError(f"files outside {allowed}: {bad}")
     return files
 
 
-def run_tests(cwd, test_cmd: str) -> tuple[bool, str]:
-    p = subprocess.run(shlex.split(test_cmd), cwd=cwd, capture_output=True, text=True)
-    return p.returncode == 0, (p.stdout + p.stderr)[-4000:]
+def commit(cwd, msg: str, *paths: str, bot: bool = True) -> None:
+    """Commits everything, or only `paths`, as agent-harness, or as the developer with bot=False. No-op if unchanged."""
+    only = ["--", *paths] if paths else []
+    git(cwd, "add", "-A", *only)
+    if git(cwd, "diff", "--cached", "--name-only", *only):
+        git(cwd, *(BOT if bot else []), "commit", "-qm", msg, *only)
 
 
-def start(repo: str, task: str, work_dir: str) -> tuple[str, str, str]:
-    """New branch and worktree for the task. Returns (worktree, branch, base commit)."""
-    slug = (re.sub(r"[^a-z0-9]+", "-", task.lower()).strip("-")[:40].strip("-") or "task") + time.strftime("-%m%d-%H%M%S")
-    branch, wt = f"agent/{slug}", Path(work_dir) / slug
-    git(repo, "worktree", "add", "-q", "-b", branch, str(wt))
-    return str(wt), branch, git(wt, "rev-parse", "HEAD")
+def config(repo) -> dict:
+    """jungle.yaml, with the target repo's .jungle/config.yaml over it. Maps merge one level deep."""
+    cfg = yaml.safe_load((ROOT / "jungle.yaml").read_text())
+    p = Path(repo, ".jungle", "config.yaml")
+    for k, v in ((yaml.safe_load(p.read_text()) or {}) if p.is_file() else {}).items():
+        cfg[k] = {**cfg[k], **v} if isinstance(v, dict) and isinstance(cfg.get(k), dict) else v
+    return cfg
 
 
-def check(wt: str, allowed: list[str], phase: str, test_cmd: str) -> tuple[list[str], bool, str]:
-    """Scope gate, then the test suite. Returns (changed files, tests passed, test output)."""
-    return gate_scope(wt, allowed, phase), *run_tests(wt, test_cmd)
+def sh(cmd: str, cwd, env: dict | None = None) -> tuple[bool, str]:
+    """Runs a command in the target repo's environment rather than jungle's virtualenv: a `run` step, a `check`, tests."""
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | (env or {})
+    mine = str(Path(sys.executable).parent)  # still on PATH, last, so `jungle gate` is found
+    env["PATH"] = os.pathsep.join([p for p in env.get("PATH", "").split(os.pathsep) if p != mine] + [mine])
+    p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, env=env)
+    return p.returncode == 0, (p.stdout + p.stderr)[-4000:].strip()
 
 
-def commit(wt: str, msg: str) -> None:
-    git(wt, "-c", "user.name=agent-harness", "-c", "user.email=agent-harness@localhost", "commit", "-qm", msg)
+def order(deps: dict) -> list:
+    """Topological order of {node: [nodes it waits on]}, keeping file order among nodes that are ready together."""
+    ts, keys, out = TopologicalSorter({k: [d for d in v if d in deps] for k, v in deps.items()}), list(deps), []
+    ts.prepare()
+    while ts.is_active():
+        ready = sorted(ts.get_ready(), key=keys.index)
+        out += ready
+        ts.done(*ready)
+    return out
 
 
-async def build(repo, task, src="src", tests="tests", test_cmd="python -m pytest -q",
-                models: dict | None = None, work_dir=WORK) -> dict:
-    wt, branch, base = start(str(repo), task, str(work_dir))
-    models = models or {}
-    cost: dict[str, float] = {}
-
-    async def role(name, prompt, writable=None):
-        r = await roles.run_role(name, prompt, wt, writable, models.get(name))
-        cost[name] = cost.get(name, 0.0) + r.cost_usd
-        return r.output
-
-    def result(status, **extra):
-        return {"status": status, "branch": branch, "worktree": wt,
-                "cost_usd": {k: round(v, 4) for k, v in cost.items()}, **extra}
-
-    # RED: tests only, and they must fail.
-    await role("dev_red", f"Task: {task}\nWrite failing tests for this task under {tests}/ only.", [tests])
-    test_files, passed, out = check(wt, [tests], "red", test_cmd)
-    if passed:
-        raise GateError("red: the new tests already pass, so they don't test the task")
-    commit(wt, f"test: {task}")
-
-    # GREEN + REVIEW loop: source only; tests from the red phase can't be weakened.
-    feedback = f"Current test output:\n{out}"
-    for rnd in range(1, MAX_ROUNDS + 1):
-        await role("dev_green", f"Task: {task}\nMake these tests pass by changing {src}/ only: {test_files}\n\n{feedback}", [src])
-        _, passed, out = check(wt, [src], "green", test_cmd)
-        if not passed:
-            feedback = f"Tests still fail:\n{out}"
-            continue
-        commit(wt, f"feat: {task} (round {rnd})")
-        review = await role("reviewer", f"Task: {task}\nReview this diff:\n\n{git(wt, 'diff', base, 'HEAD')}")
-        blockers = [f for f in review["findings"] if f["severity"] != "minor"]
-        if not blockers:
-            return result("ready", rounds=rnd, review=review)
-        feedback = "Fix these review findings:\n" + json.dumps(blockers, indent=2)
-    return result("needs_human", rounds=MAX_ROUNDS, last_feedback=feedback)
+def ancestors(sid: str, deps: dict) -> set[str]:
+    """Every step that `sid` waits on, directly or further back. `deps` maps a step to the steps it needs."""
+    seen, todo = set(), set(deps[sid])
+    while todo:
+        if (n := todo.pop()) not in seen:
+            seen.add(n)
+            todo |= set(deps[n])
+    return seen
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("repo")
-    ap.add_argument("task")
-    ap.add_argument("--src", default="src")
-    ap.add_argument("--tests", default="tests")
-    ap.add_argument("--test-cmd", default="python -m pytest -q")
-    ap.add_argument("--model", action="append", default=[], metavar="ROLE=MODEL", help="override a role's model")
-    a = ap.parse_args()
-    models = dict(spec.split("=", 1) for spec in a.model)
-    if unknown := set(models) - {p.stem for p in roles.AGENTS.glob("*.md")}:
-        ap.error(f"unknown role(s): {sorted(unknown)}")
-    out = asyncio.run(build(str(Path(a.repo).resolve()), a.task, a.src, a.tests, a.test_cmd, models))
-    print(json.dumps(out, indent=2))
+ITEM = re.compile(r"^(#+)[ \t]+([A-Z]+\d+)\b.*$", re.M)
 
 
-if __name__ == "__main__":
-    main()
+def items(path: Path) -> list[tuple[str, str, list[str]]]:
+    """The pieces of work in a for_each file, in `after:` order: (id, text, after). A piece is a heading that starts
+    with its ID, such as `### W2: refunds`, and runs to the next heading of its level. An `after: W1` line orders it."""
+    if not path.is_file():
+        raise Stop(f"{path.name} isn't in the change folder, so there's nothing to run for each item")
+    text, found = path.read_text(), {}
+    heads = list(ITEM.finditer(text))
+    for i, m in enumerate(heads):
+        end = next((n.start() for n in heads[i + 1:] if len(n.group(1)) <= len(m.group(1))), len(text))
+        body = text[m.start():end].strip()
+        after = re.search(r"^\W*after\W*:(.*)$", body, re.M | re.I)
+        found[m.group(2)] = (m.group(2), body, re.findall(r"[A-Z]+\d+", after.group(1)) if after else [])
+    if bad := sorted({a for _, _, af in found.values() for a in af} - set(found)):
+        raise Stop(f"{path.name}: `after:` names {bad}, which aren't items")
+    try:
+        return [found[i] for i in order({i: f[2] for i, f in found.items()})]
+    except CycleError as e:
+        raise Stop(f"{path.name}: items wait on each other in a cycle: {' → '.join(e.args[1])}") from e
+
+
+def load_workflow(name: str) -> dict:
+    return yaml.safe_load((WORKFLOWS / f"{name}.yaml").read_text())
+
+
+def needs(s: dict) -> list[str]:
+    return s.get("needs", [])
+
+
+def names(s: dict) -> list[str]:
+    """Who runs a step, as the record names them: its agents, or `run` or `human`."""
+    if "agent" in s:
+        return s["agent"] if isinstance(s["agent"], list) else [s["agent"]]
+    return ["run" if "run" in s else "human"]
+
+
+def output(status: str, summary: str, **fields) -> dict:
+    return {"status": status, "summary": summary, "files": [], "findings": [], "questions": [], "data": {}, **fields}
+
+
+def read_output(path: Path) -> dict:
+    """The step output an agent wrote, with every field filled in, or a failed output saying what's wrong with it."""
+    try:
+        o = yaml.safe_load(path.read_text())
+    except (OSError, yaml.YAMLError) as e:
+        return output("failed", f"no readable step output at {OUT}/{path.name}: {e}")
+    if not isinstance(o, dict) or o.get("status") not in STATUSES:
+        return output("failed", f"{OUT}/{path.name} must have `status: done`, `failed` or `needs_input`")
+    lst = lambda k: o[k] if isinstance(o.get(k), list) else []  # noqa: E731
+    return output(o["status"], str(o.get("summary") or "").strip(), files=[str(f) for f in lst("files")],
+                  findings=[f for f in lst("findings") if isinstance(f, dict)], questions=[str(q) for q in lst("questions")],
+                  data=o["data"] if isinstance(o.get("data"), dict) else {})
+
+
+def ok(line: dict) -> bool:
+    return line["status"] == "done" and (line.get("check") or {}).get("ok", True)
+
+
+def why(line: dict) -> str:
+    return (line.get("check") or {}).get("report") or line["output"]["summary"]
+
+
+def blockers(o: dict) -> list[dict]:
+    return [f for f in o["findings"] if f.get("severity") in BLOCKING]
+
+
+def said(f: dict) -> str:
+    """A finding, in one line."""
+    return f"[{f.get('severity')}] " + ": ".join(x for x in (f.get("file"), f.get("issue")) if x)
+
+
+def first_line(text: str) -> str:
+    return (text.strip().splitlines() or [""])[0][:72]
+
+
+class Record:
+    """The run record: every changes/<id>/runs/*.jsonl, in name order. Each run appends to a file of its own, made with
+    a header line when it writes its first line and numbered, so the order never depends on a clock. Lines are facts;
+    what runs next is worked out from them."""
+
+    def __init__(self, wt, change: str, workflow: str | None):
+        self.dir, self.change, self.file = Path(wt, "changes", change, "runs"), change, None
+        self.lines = [json.loads(t) for f in sorted(self.dir.glob("*.jsonl")) for t in f.read_text().splitlines() if t.strip()]
+        self.workflow = next((x["workflow"] for x in self.lines if "run" in x), None) or workflow or "tdd"
+        if workflow and workflow != self.workflow:
+            raise SystemExit(f"change {change} runs the {self.workflow} workflow; start a new change for {workflow}")
+
+    def add(self, **line) -> dict:
+        if self.file is None:
+            run = f"{len(list(self.dir.glob('*.jsonl'))) + 1:04d}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
+            self.dir.mkdir(parents=True, exist_ok=True)
+            self.file = self.dir / f"{run}.jsonl"
+            self._write({"run": run, "change": self.change, "workflow": self.workflow, "jungle": SHA})
+        self._write(line)
+        return line
+
+    def _write(self, line: dict) -> None:
+        with self.file.open("a") as f:
+            f.write(json.dumps(line) + "\n")
+        self.lines.append(line)
+
+    def last(self, path: str, agent: str | None = None) -> tuple[int, dict | None]:
+        """The latest result of a step, or of one of its agents, and its place in the record."""
+        return next(((i, x) for i, x in reversed(list(enumerate(self.lines)))
+                     if x.get("step") == path and agent in (None, x["agent"])), (-1, None))
+
+    def stop_for(self, path: str) -> dict | None:
+        """The stop at this step that the developer is stepping in for: no result has passed since it."""
+        for x in reversed(self.lines):
+            if x.get("step") == path and ok(x):
+                return None
+            if x.get("stop") == path:
+                return x
+        return None
+
+    def rounds(self, path: str, agent: str) -> int:
+        """How many times the step has run since it last started afresh: one count for its check and its back_to."""
+        return len(self.counted(path, agent))
+
+    def counted(self, path: str, agent: str) -> list[dict]:
+        """The results that make up the step's round count, oldest first."""
+        out = []
+        for x in reversed(self.lines):
+            if x.get("stop") == path:
+                break
+            if x.get("step") == path and x["agent"] == agent:
+                out.insert(0, x)
+                if x.get("cause") in FRESH:
+                    break
+        return out
+
+    def session(self, path: str, agent: str) -> str | None:
+        return next((x["session"] for x in reversed(self.lines)
+                     if x.get("step") == path and x["agent"] == agent and x.get("session")), None)
+
+    def dangling(self) -> dict:
+        """{(step, agent): its `started` line} for every attempt with no result after it. For an agent, it was
+        interrupted; for a human step, the developer hasn't finished with it."""
+        open_ = {}
+        for x in self.lines:
+            if "started" in x:
+                open_[(x["started"], x["agent"])] = x
+            elif "step" in x:
+                open_.pop((x["step"], x["agent"]), None)
+        return open_
+
+    def outputs(self, path: str = "") -> list[tuple[str, str, dict]]:
+        """(step, agent, output) for the latest result of each agent of the step at `path` and of every step inside
+        it, as when it's a workflow step. No path means every step."""
+        latest = {(x["step"], x["agent"]): x["output"] for x in self.lines
+                  if "step" in x and (not path or x["step"] == path or x["step"].startswith(path + "/"))}
+        return [(s, a, o) for (s, a), o in latest.items()]
+
+    def spent(self) -> float:
+        return sum(x.get("usd") or 0 for x in self.lines if "step" in x)
+
+
+class Runner:
+    def __init__(self, wt: str, change: str, workflow: str | None, chat: bool, no_chat: bool, models: dict):
+        self.wt, self.change, self.branch = wt, change, f"jungle/{change}"
+        self.rec = Record(wt, change, workflow)
+        self.wf, self.cfg = load_workflow(self.rec.workflow), config(wt)
+        self.rounds, self.budget = self.cfg["rounds"], self.cfg["budget_usd"]["change"]
+        self.chat, self.no_chat, self.models = chat and not no_chat, no_chat, models
+
+    async def go(self) -> dict:
+        self.tidy()
+        while True:
+            try:
+                action = self.walk(self.wf)[1]
+                if action is None:
+                    return self.finish()
+                await (self.human if action[0] == "human" else self.attempt)(*action[1:])
+            except Stop as e:
+                return self.stop(e)
+
+    # What to do next, worked out from the record alone.
+
+    def walk(self, wf: dict, prefix="", item=None, inputs=-1, given=()) -> tuple[int, tuple | None]:
+        """(the place in the record where the workflow was last done, None), or (-1, the next thing to do)."""
+        steps = {s["id"]: s for s in wf["steps"]}
+        stamps = {}
+        for sid in order({k: needs(s) for k, s in steps.items()}):
+            s, path = steps[sid], prefix + sid
+            scope = Scope(steps, prefix, item, max([inputs, *(stamps[n] for n in needs(s))]),
+                          [prefix + n for n in needs(s)] or list(given))
+            stamp, action = self.workflow_step(s, path, scope) if "workflow" in s else (self.rec.last(path)[0], self.leaf(s, path, scope))
+            if action:
+                return -1, action
+            stamps[sid] = stamp
+        return max(stamps.values(), default=inputs), None
+
+    def workflow_step(self, s: dict, path: str, scope: Scope) -> tuple[int, tuple | None]:
+        """Runs the workflow a step calls, inline, or once per item of its for_each file, in `after:` order."""
+        child, stamps = load_workflow(s["workflow"]), {}
+        pieces = items(Path(self.wt, "changes", self.change, s["for_each"])) if "for_each" in s else [(None, None, [])]
+        for iid, text, after in pieces:
+            stamp, action = self.walk(child, f"{path}/{iid}/" if iid else f"{path}/", (iid, text) if iid else scope.item,
+                                      max([scope.inputs, *(stamps[a] for a in after)]), scope.given)
+            if action:
+                return -1, action
+            stamps[iid] = stamp
+        return max(stamps.values(), default=scope.inputs), None
+
+    def leaf(self, s: dict, path: str, scope: Scope) -> tuple | None:
+        """None if the step is done, else ("agent" or "human", ...) to run it."""
+        if "human" in s:
+            seq, last = self.rec.last(path, "human")
+            started = self.rec.dangling().get((path, "human"))
+            return None if last and seq > scope.inputs and not started else ("human", s, path, scope, last, started)
+        todo = {}
+        for a in names(s):
+            seq, last = self.rec.last(path, a)
+            if last is None:
+                todo[a] = "first"
+            elif seq < scope.inputs:
+                todo[a] = "need"
+            elif not ok(last) and self.rec.stop_for(path) and not self.rec.counted(path, a):
+                todo[a] = "developer"  # the run stopped here, and running it again means the developer has stepped in
+            elif last["status"] == "needs_input":
+                raise Stop(f"{path} needs something it can't get itself: {last['output']['summary']}", path)
+            elif not ok(last):
+                if self.rec.rounds(path, a) >= self.rounds:
+                    raise Stop(f"{path} still fails after {self.rounds} rounds: {first_line(why(last))}", path)
+                todo[a] = "check"
+        if todo:
+            return ("agent", s, path, scope, todo)
+        # Sent back: a later step with back_to here has a newer result, with the developer's changes or blockers.
+        mine = self.rec.last(path)[0]
+        senders = [(d, x) for d in scope.steps.values() if d.get("back_to") == s["id"]
+                   for seq, x in [self.rec.last(scope.prefix + d["id"])] if x and seq > mine]
+        if any(x.get("changed") for _, x in senders):
+            return ("agent", s, path, scope, dict.fromkeys(names(s), "human"))
+        if self.rec.rounds(path, names(s)[0]) < self.rounds:
+            for d, _ in senders:
+                if blockers(self.merged(scope.prefix + d["id"])):
+                    return ("agent", s, path, scope, dict.fromkeys(names(s), f"back_to:{d['id']}"))
+        return None  # done; any findings still open travel forward
+
+    # Running a step.
+
+    async def attempt(self, s: dict, path: str, scope: Scope, todo: dict) -> None:
+        if (spent := self.rec.spent()) >= self.budget:
+            raise Stop(f"the change has spent ${spent:.2f} of its ${self.budget} budget; raise budget_usd.change "
+                       "in .jungle/config.yaml to go on", path)
+        item = Path(self.wt, OUT, "item.md")  # the piece, for the agent and for `jungle gate`'s AC check
+        item.parent.mkdir(parents=True, exist_ok=True)
+        item.write_text(scope.item[1] + "\n") if scope.item else item.unlink(missing_ok=True)
+        with skills(self.wt, [*s.get("skills", []), *(k for a in todo if a != "run" for k in roles.load_agent(a).skills)]):
+            oks = await asyncio.gather(*(self.one(s, path, scope, a, cause) for a, cause in todo.items()))
+        summary = first_line(self.merged(path)["summary"]) or "done"
+        if all(oks):
+            commit(self.wt, f"{path}: {summary}", bot=self.rec.lines[-1].get("by") != "developer")
+        else:
+            commit(self.wt, f"{path}: failed, round {self.rec.last(path)[1]['round']}", self.rec.dir.relative_to(self.wt).as_posix())
+
+    async def one(self, s: dict, path: str, scope: Scope, a: str, cause: str) -> bool:
+        """One attempt of one agent, or of a `run` step's command (agent `run`), recorded and checked."""
+        stop = self.rec.stop_for(path)
+        env = {"JUNGLE_BASE": stop["base"], "JUNGLE_STOP": stop["head"]} if stop else {}
+        rnd, report = 1 if cause in FRESH else self.rec.rounds(path, a) + 1, None
+        if cause == "developer":  # try the developer's fix first, with whatever they left uncommitted as theirs
+            commit(self.wt, f"{path}: the developer's fix", bot=False)
+            if s.get("check"):
+                passed, report = sh(s["check"], self.wt, env)
+                if passed:
+                    self.rec.add(step=path, agent=a, round=1, cause=cause, status="done", by="developer",
+                                 output=output("done", "the developer fixed it"), check={"ok": True, "report": report})
+                    return True
+        before = git(self.wt, "status", "--porcelain", *NOT_RUNS)
+        self.rec.add(started=path, agent=a, round=rnd, cause=cause, head=git(self.wt, "rev-parse", "HEAD"))
+        t0, r, model = time.time(), None, None
+        if a == "run":
+            passed, tail = sh(s["run"], self.wt)
+            files = [f[3:] for f in git(self.wt, "status", "--porcelain", *NOT_RUNS).splitlines()]
+            o = output("done", tail[-1500:] or f"`{s['run']}` passed", files=files) if passed else \
+                output("failed", tail[-1500:], files=files, findings=[{"severity": "blocker", "issue": f"`{s['run']}` failed", "fix": tail[-1500:]}])
+        else:
+            role = roles.load_agent(a)
+            model = self.models.get(a) or s.get("model") or role.model
+            out = Path(self.wt, OUT, f"{path.replace('/', '.')}.{a}.yaml")
+            out.unlink(missing_ok=True)
+            prompt = self.prompt(s, path, scope, a, rnd, cause, out, report)
+            try:
+                r = await roles.run_role(a, prompt, self.wt, model, self.rec.session(path, a))
+                o = output("failed", r.error) if r.error else read_output(out)
+            except Exception as e:  # the harness failed before it could report
+                o = output("failed", f"{a} didn't finish: {e}")
+            if role.tools == "read" and not before and git(self.wt, "status", "--porcelain", *NOT_RUNS):
+                git(self.wt, "stash", "push", "-u", "-q", "-m", f"jungle: what {a} wrote at {path}", *NOT_RUNS)
+                o = output("failed", f"{a} is read-only but changed files; they're in `git stash list`")
+        check = None
+        if o["status"] == "done" and s.get("check"):
+            passed, rep = sh(s["check"], self.wt, env)
+            check = {"ok": passed, "report": rep}
+        self.rec.add(step=path, agent=a, round=rnd, cause=cause, status=o["status"], output=o, check=check,
+                     session=r.session_id if r else self.rec.session(path, a), change=self.change,
+                     **({"harness": "claude", "model": model, "config": SHA, "tokens": r.tokens if r else {}} if a != "run" else {}),
+                     usd=round(r.cost_usd, 4) if r else 0, secs=round(time.time() - t0, 1))
+        return ok(self.rec.lines[-1])
+
+    async def human(self, s: dict, path: str, scope: Scope, last: dict | None, started: dict | None) -> None:
+        """Opens a session that resumes the back_to step's, and records what the developer changed in it. With no
+        terminal, the human step's `started` line marks it as waiting, and the run stops."""
+        b = scope.steps[s["back_to"]]
+        bpath, bagent = scope.prefix + b["id"], names(b)[0]
+        shown = self.shown(s, scope)
+        if not started:
+            if last and not set(shown) - set(last.get("shown", [])):  # back again, and nothing new to ask
+                self.rec.add(step=path, agent="human", status="done", changed=False, shown=shown,
+                             output=output("done", "nothing new to ask the developer"))
+                return commit(self.wt, f"{path}: nothing new", self.rec.dir.relative_to(self.wt).as_posix())
+            started = self.rec.add(started=path, agent="human", head=git(self.wt, "rev-parse", "HEAD"), shown=shown)
+            commit(self.wt, f"{path}: for the developer", self.rec.dir.relative_to(self.wt).as_posix())
+            if not self.chat:  # no terminal, or --no-chat for an earlier human step: wait for the developer
+                raise Stop(self.waiting(path))
+        rc = 0
+        if self.chat:
+            model = self.models.get(bagent) or b.get("model")
+            rc = roles.interactive(bagent, self.human_prompt(s, shown), self.wt, model, self.rec.session(bpath, bagent))
+            commit(self.wt, f"{path}: the developer's review", bot=False)
+        elif not self.no_chat:
+            raise Stop(self.waiting(path))
+        files = git(self.wt, "diff", "--name-only", started["head"], "HEAD", *NOT_RUNS).splitlines()
+        if rc and not files:
+            raise Stop(f"the session at {path} ended with an error (exit {rc}) and changed nothing; run again to reopen it")
+        summary = f"the developer changed {', '.join(files)}" if files else "the developer approved it as it was"
+        self.rec.add(step=path, agent="human", status="done", changed=bool(files), base=started["head"],
+                     head=git(self.wt, "rev-parse", "HEAD"), shown=shown, output=output("done", summary, files=files))
+        commit(self.wt, f"{path}: {summary}"[:72], self.rec.dir.relative_to(self.wt).as_posix())
+
+    # What an agent is told.
+
+    def prompt(self, s, path, scope, agent, rnd, cause, out, report=None) -> str:
+        folder = f"changes/{self.change}"
+        intent = Path(self.wt, folder, "intent.md").read_text().strip()
+        parts = [f"You're working on change {self.change}. Its folder is {folder}/, and its intent ({folder}/intent.md) is:\n\n{intent}"]
+        if scope.item:
+            parts.append(f"Your piece of work is {scope.item[0]}, also in {OUT}/item.md:\n\n{scope.item[1]}")
+        if before := [f"- {st} ({a}): {o['summary'] or 'no summary'}" + (f"\n  Files: {', '.join(o['files'])}" if o["files"] else "")
+                      for p in scope.given for st, a, o in self.rec.outputs(p)]:
+            parts.append("What the steps before this one did:\n" + "\n".join(before))
+        if t := s.get("template"):
+            parts.append(f"Fill in this template and write the result to {folder}/{Path(t).name}:\n\n{(TEMPLATES / t).read_text().strip()}")
+        if sk := [*s.get("skills", []), *roles.load_agent(agent).skills]:
+            parts.append(f"Use these skills: {', '.join(dict.fromkeys(sk))}.")
+        if c := s.get("check"):
+            paths = ", ".join(f"`{k}` is {v}/" for k, v in self.cfg["paths"].items())
+            parts.append(f"When you finish, the runner checks your work with `{c}`. In this repo {paths}, and the tests run with `{self.cfg['test_cmd']}`.")
+        parts.append(OUTPUT.format(out=Path(out).relative_to(self.wt)))
+        if cause != "first":
+            parts.append(self.report(s, path, scope, agent, rnd, cause, report))
+        return "\n\n".join(parts)
+
+    def report(self, s, path, scope, agent, rnd, cause, report) -> str:
+        """Why the step is running again, so it doesn't swing between two fixes."""
+        if cause == "need":
+            return "You've run before, and the steps before this one have run again since. Look at what they changed, and redo your part where it's affected."
+        lines = [f"This is round {rnd} of {self.rounds}."]
+        if cause == "human":
+            h = max((x for d in scope.steps.values() if d.get("back_to") == s["id"]
+                     for _, x in [self.rec.last(scope.prefix + d["id"], "human")] if x and x.get("changed")), key=self.rec.lines.index)
+            lines.append(f"The developer has reviewed your work and changed it:\n\n{self.diff(h['base'], h['head'])}\n\n"
+                         "Fold their changes into the rest of the document where they affect it, keep what they decided, and write your step output.")
+        elif cause == "developer":
+            stop = self.rec.stop_for(path)
+            lines.append(f"The run stopped here ({stop['reason']}). Your last attempt is in commit {stop['head'][:8]}. "
+                         f"Since then the developer has changed:\n\n{self.diff(stop['head'], 'HEAD') or 'nothing'}\n\nKeep their changes.")
+            if report:
+                lines.append(f"The check still fails:\n{report}")
+        elif cause == "check":
+            lines.append(f"Your last attempt failed:\n{why(self.rec.last(path, agent)[1])}")
+        else:
+            d = cause.split(":", 1)[1]
+            lines.append(f"{d} sent this back. Fix each finding, or say in your summary why it's wrong:\n"
+                         + yaml.safe_dump(blockers(self.merged(scope.prefix + d)), sort_keys=False))
+        if earlier := self.rec.counted(path, agent):
+            lines.append("Earlier rounds:\n" + "\n".join(f"- round {x['round']}: {x['status']}, {first_line(why(x))}" for x in earlier))
+        return "\n\n".join(lines)
+
+    def human_prompt(self, s: dict, shown: list[str]) -> str:
+        items_ = "\n".join(f"- {x}" for x in shown) or "- Nothing is open. Ask the developer what they'd change."
+        return (f"{s['human']}\n\nThe developer is with you now. Go through what's open with them, and edit the documents as "
+                f"you agree. Ending the session is their approval.\n\nOpen questions and findings:\n{items_}")
+
+    def waiting(self, path: str) -> str:
+        return (f"{path} is waiting for the developer. Run `jungle run {self.change}` in a terminal to go through it, "
+                f"or edit the files in {self.wt} and run `jungle run {self.change} --no-chat`")
+
+    def merged(self, path: str) -> dict:
+        """A step's output. Agents side by side merge theirs, each finding tagged with its agent."""
+        outs = [(a, o) for st, a, o in self.rec.outputs(path) if st == path]
+        if len(outs) <= 1:
+            return outs[0][1] if outs else output("failed", "")
+        status = next((st for st in ("needs_input", "failed") if any(o["status"] == st for _, o in outs)), "done")
+        return output(status, "\n".join(f"{a}: {o['summary']}" for a, o in outs),
+                      files=list(dict.fromkeys(f for _, o in outs for f in o["files"])),
+                      findings=[{**f, "agent": a} for a, o in outs for f in o["findings"]],
+                      questions=list(dict.fromkeys(q for _, o in outs for q in o["questions"])), data={a: o["data"] for a, o in outs})
+
+    def open_items(self, outs) -> list[str]:
+        """The questions and blocking findings in some outputs, each once."""
+        return list(dict.fromkeys([q for _, _, o in outs for q in o["questions"]] + [said(f) for _, _, o in outs for f in blockers(o)]))
+
+    def shown(self, s: dict, scope: Scope) -> list[str]:
+        """What a human step puts to the developer: what's open in every step before it, and in the steps inside them."""
+        before = ancestors(s["id"], {k: needs(v) for k, v in scope.steps.items()})
+        return self.open_items([x for n in scope.steps if n in before and "human" not in scope.steps[n] for x in self.rec.outputs(scope.prefix + n)])
+
+    def diff(self, base: str, head: str) -> str:
+        return (git(self.wt, "diff", "--stat", base, head, *NOT_RUNS) + "\n\n" + git(self.wt, "diff", base, head, *NOT_RUNS)).strip()[:8000]
+
+    # Starting and stopping.
+
+    def tidy(self) -> None:
+        """An interrupted agent step's leftovers go to a stash. Otherwise uncommitted changes are the developer's."""
+        dirty = git(self.wt, "status", "--porcelain", *NOT_RUNS)
+        broken = [p for p, a in self.rec.dangling() if a != "human"]
+        if broken and dirty:
+            git(self.wt, "stash", "push", "-u", "-q", "-m", f"jungle: leftovers of {', '.join(broken)}", *NOT_RUNS)
+            print(f"{', '.join(broken)} was interrupted; its leftovers are in `git stash list`, in {self.wt}")
+        elif dirty:
+            commit(self.wt, "the developer's changes", bot=False)
+
+    def stop(self, e: Stop) -> dict:
+        """Commits the last attempt as it was, unchecked, so what the developer changes after it is theirs alone."""
+        base = git(self.wt, "rev-parse", "HEAD")
+        commit(self.wt, f"{e.path or 'run'}: the last attempt, as the run stopped")
+        self.rec.add(stop=e.path, reason=str(e), base=base, head=git(self.wt, "rev-parse", "HEAD"))
+        commit(self.wt, f"stopped: {first_line(str(e))}"[:72], self.rec.dir.relative_to(self.wt).as_posix())
+        self.push()
+        return self.result("stopped", str(e))
+
+    def finish(self) -> dict:
+        self.push()
+        return self.result("done", "", pr=self.open_pr())
+
+    def result(self, status: str, reason: str, **extra) -> dict:
+        return {"status": status, "reason": reason, "change": self.change, "branch": self.branch, "worktree": self.wt,
+                "usd": round(self.rec.spent(), 4), "open": self.open_items(self.rec.outputs()), **extra}
+
+    def push(self) -> None:
+        if "origin" not in git(self.wt, "remote").split():
+            return
+        p = subprocess.run(["git", "push", "-q", "-u", "origin", self.branch], cwd=self.wt, capture_output=True, text=True)
+        if p.returncode:
+            print(f"couldn't push {self.branch}: {p.stderr.strip()}")
+
+    def open_pr(self) -> str | None:
+        if not shutil.which("gh") or "origin" not in git(self.wt, "remote").split():
+            return None
+        if git_ok(self.wt, "ls-remote", "--exit-code", "origin", self.branch) and \
+                subprocess.run(["gh", "pr", "view", self.branch], cwd=self.wt, capture_output=True).returncode == 0:
+            return None  # it has one already
+        intent = Path(self.wt, "changes", self.change, "intent.md").read_text()
+        still = self.open_items(self.rec.outputs())
+        body = (f"Change `{self.change}`, run with jungle-code's `{self.rec.workflow}` workflow. The change folder is `changes/{self.change}/`.\n\n"
+                + ("**Still open:**\n" + "\n".join(f"- {x}" for x in still) + "\n\n" if still else "")
+                + f"**Cost:** ${self.rec.spent():.2f} over {sum(1 for x in self.rec.lines if x.get('usd'))} agent runs.")
+        p = subprocess.run(["gh", "pr", "create", "--head", self.branch, "--title", f"{self.change}: {first_line(intent)}",
+                            "--body", body], cwd=self.wt, capture_output=True, text=True)
+        return (p.stdout or p.stderr).strip()
+
+
+def resolve(repo: str, arg: str) -> tuple[str, str | None]:
+    """(change ID, task): an existing change's ID, or a task of a few words, which starts a change named after it."""
+    if re.fullmatch(r"[\w.-]+", arg):
+        branch = f"jungle/{arg}"
+        if Path(repo, "changes", arg).is_dir() or git_ok(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}") or fetch(repo, branch):
+            return arg, None
+        raise SystemExit(f"no change {arg!r} here. To start one, describe the task in a few words: jungle run \"add a slugify function\"")
+    return re.sub(r"[^a-z0-9]+", "-", arg.lower()).strip("-")[:40].strip("-") or "change", arg
+
+
+def fetch(repo: str, branch: str) -> bool:
+    """Brings origin's copy of the branch here, if there's an origin and it has one."""
+    return "origin" in git(repo, "remote").split() and git_ok(repo, "fetch", "-q", "origin", f"+{branch}:refs/remotes/origin/{branch}")
+
+
+def worktree(repo: str, change: str, task: str | None) -> str:
+    """The change's worktree, on branch jungle/<id>: found, made, or brought up to date with origin's."""
+    branch = f"jungle/{change}"
+    remote = fetch(repo, branch)
+    git(repo, "worktree", "prune")  # forget worktrees whose folders were deleted by hand
+    found = [b.split("\n")[0].removeprefix("worktree ") for b in git(repo, "worktree", "list", "--porcelain").split("\n\n")
+             if f"branch refs/heads/{branch}" in b]
+    local = git_ok(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}")
+    if task and (local or remote):
+        raise SystemExit(f"change {change} exists already; continue it with `jungle run {change}`")
+    wt = Path(found[0]) if found else WORKTREES / Path(repo).name / change
+    if not wt.exists():
+        if local or remote:
+            git(repo, "worktree", "add", "-q", *([] if local else ["-b", branch]), str(wt), branch if local else f"origin/{branch}")
+        else:
+            git(repo, "worktree", "add", "-q", "-b", branch, str(wt))
+            src, dst = Path(repo, "changes", change), Path(wt, "changes", change)
+            if src.is_dir():  # the intent may not be committed yet
+                shutil.copytree(src, dst, dirs_exist_ok=True)
+            if task:
+                dst.mkdir(parents=True, exist_ok=True)
+                (dst / "intent.md").write_text(task.strip() + "\n")
+            commit(wt, f"{change}: the intent", bot=False)
+    if remote and not git_ok(wt, "merge", "--ff-only", "-q", f"origin/{branch}"):
+        raise SystemExit(f"{branch} here and on origin have diverged; reconcile them in {wt}, then run again")
+    if not Path(wt, "changes", change, "intent.md").is_file():
+        raise SystemExit(f"changes/{change}/intent.md is missing in {wt}")
+    exclude(wt, f"/{OUT}/")
+    return str(wt)
+
+
+@contextmanager
+def lock(wt: str, change: str):
+    """One run per change: a lock on a file in git's common directory, held until the process ends, however it ends."""
+    p = Path(wt, git(wt, "rev-parse", "--git-common-dir"), "jungle", f"{change}.lock")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a+") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            f.seek(0)
+            raise SystemExit(f"change {change} is already running, as process {f.read().strip() or '?'}") from None
+        f.truncate(0)
+        f.write(str(os.getpid()))
+        f.flush()
+        yield
+
+
+def awake() -> None:
+    """Keeps the laptop awake until this process ends. Closing the lid still sleeps it."""
+    me = str(os.getpid())
+    cmd = (["caffeinate", "-i", "-w", me] if shutil.which("caffeinate") else
+           ["systemd-inhibit", "--what=idle:sleep", "--why=jungle run", "tail", f"--pid={me}", "-f", "/dev/null"]
+           if shutil.which("systemd-inhibit") else None)
+    if cmd:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def run(cwd: str, arg: str, workflow: str | None = None, no_chat: bool = False, models: dict | None = None,
+        chat: bool | None = None) -> dict:
+    """`jungle run`: start or continue a change in the git repo at `cwd`."""
+    repo = git(cwd, "rev-parse", "--show-toplevel")
+    change, task = resolve(repo, arg)
+    if not (WORKFLOWS / f"{workflow}.yaml").is_file() and workflow:
+        raise SystemExit(f"no workflow {workflow!r} in workflows/")
+    wt = worktree(repo, change, task)
+    chat = sys.stdin.isatty() and sys.stdout.isatty() if chat is None else chat
+    with lock(wt, change):
+        awake()
+        return asyncio.run(Runner(wt, change, workflow, chat, no_chat, models or {}).go())
+
+
+def cost(cwd: str, change: str | None = None, by: str = "change") -> list[tuple[str, int, float]]:
+    """(key, agent runs, dollars) from the run records on HEAD, origin's HEAD and every jungle/* branch, most first.
+    A line seen on two branches is one attempt, so it counts once."""
+    repo = git(cwd, "rev-parse", "--show-toplevel")
+    refs = ["HEAD", *git(repo, "for-each-ref", "--format=%(refname)", "refs/heads/jungle/", "refs/remotes/origin/jungle/",
+                         "refs/remotes/origin/HEAD").split()]
+    seen, rows = set(), {}
+    for ref in refs:
+        for f in git(repo, "ls-tree", "-r", "--name-only", ref, "--", "changes").splitlines():
+            if not re.fullmatch(r"changes/[^/]+/runs/[^/]+\.jsonl", f):
+                continue
+            workflow = None
+            for text in git(repo, "show", f"{ref}:{f}").splitlines():
+                x = json.loads(text)
+                workflow = x["workflow"] if "run" in x else workflow
+                if "usd" not in x or text in seen or change not in (None, x.get("change")):
+                    continue
+                seen.add(text)
+                key = str({"change": x.get("change"), "agent": x["agent"], "model": x.get("model"), "step": x["step"], "workflow": workflow}[by])
+                n, usd = rows.get(key, (0, 0.0))
+                rows[key] = (n + 1, usd + x["usd"])
+    return sorted(((k, n, round(u, 4)) for k, (n, u) in rows.items()), key=lambda r: -r[2])

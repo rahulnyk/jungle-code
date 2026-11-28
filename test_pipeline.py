@@ -1,12 +1,18 @@
-"""Offline tests: fake roles stand in for the model, so the gates and loop run for real at no cost."""
+"""Offline tests of the runner: a fake adapter stands in for the model, and everything else runs for real."""
 import asyncio
+import json
+import os
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 import pipeline
 import roles
@@ -15,90 +21,311 @@ from roles import RoleResult, in_scope, path_guard
 TEST_CMD = f"{shlex.quote(sys.executable)} -m pytest -q -p no:cacheprovider"
 CALC_TEST = "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 5\n"
 CALC_SRC = "def add(a, b):\n    return a + b\n"
+RED = {"files": {"tests/test_calc.py": CALC_TEST}}
+GREEN = {"files": {"src/calc.py": CALC_SRC}}
+OK = {}
+
+
+def blocker(issue):
+    return {"output": {"status": "done", "summary": "found a bug", "findings": [{"severity": "blocker", "issue": issue}]}}
 
 
 @pytest.fixture
-def repo(tmp_path):
+def repo(tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "WORKTREES", tmp_path / "worktrees")
     r = tmp_path / "repo"
     (r / "src").mkdir(parents=True)
     (r / "tests").mkdir()
+    (r / ".jungle").mkdir()
     (r / "pytest.ini").write_text("[pytest]\npythonpath = src\n")
     (r / ".gitignore").write_text("__pycache__/\n")
-    for cmd in (["init", "-q", "-b", "main"], ["add", "-A"],
-                ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]):
+    (r / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\n")
+    for cmd in (["init", "-q", "-b", "main"], ["config", "user.name", "dev"], ["config", "user.email", "dev@x"],
+                ["add", "-A"], ["commit", "-qm", "init"]):
         subprocess.run(["git", *cmd], cwd=r, check=True)
     return r
 
 
+@pytest.fixture
+def workflows(tmp_path, monkeypatch):
+    """Write test workflows next to a copy of tdd.yaml."""
+    d = tmp_path / "workflows"
+    d.mkdir()
+    shutil.copy(pipeline.WORKFLOWS / "tdd.yaml", d)
+    monkeypatch.setattr(pipeline, "WORKFLOWS", d)
+    return lambda name, steps: (d / f"{name}.yaml").write_text(yaml.safe_dump({"name": name, "steps": steps}))
+
+
 def fake(script):
-    """script[name] = list of actions, one per call: a dict of files to write, or the role's output."""
+    """script[agent] = one action per call: files to write, the step output to write (None for none), or an
+    exception to raise after writing the files."""
     calls = []
 
-    async def run(name, prompt, cwd, writable=None, model=None):
-        calls.append(name)
-        action = script[name].pop(0)
-        if name == "reviewer":
-            return RoleResult(action, 0.1, "s")
-        for rel, text in action.items():
+    async def run(name, prompt, cwd, model=None, resume=None):
+        calls.append(SimpleNamespace(name=name, prompt=prompt, resume=resume))
+        act = script[name].pop(0)
+        for rel, text in act.get("files", {}).items():
             (Path(cwd) / rel).parent.mkdir(parents=True, exist_ok=True)
             (Path(cwd) / rel).write_text(text)
-        return RoleResult("done", 0.5, "s")
+        if "raise" in act:  # the process dies partway through the step
+            raise act["raise"]
+        out = act.get("output", {"status": "done", "summary": f"{name} did it"})
+        if out is not None:
+            Path(cwd, re.search(r"Finish by writing (\S+), in YAML", prompt).group(1)).write_text(yaml.safe_dump(out))
+        return RoleResult("ok", 0.1 if name == "reviewer" else 0.5, f"s-{name}")
 
     return run, calls
 
 
-def build(repo, tmp_path, run):
+def go(repo, run, arg="add numbers", **kw):
     with patch.object(roles, "run_role", run):
-        return asyncio.run(pipeline.build(repo, "add numbers", test_cmd=TEST_CMD, work_dir=tmp_path / "work"))
+        return pipeline.run(str(repo), arg, chat=kw.pop("chat", False), **kw)
 
 
-def test_happy_path(repo, tmp_path):
-    run, calls = fake({"dev_red": [{"tests/test_calc.py": CALC_TEST}],
-                       "dev_green": [{"src/calc.py": CALC_SRC}],
-                       "reviewer": [{"summary": "ok", "findings": [{"severity": "minor", "issue": "nit"}]}]})
-    out = build(repo, tmp_path, run)
-    assert out["status"] == "ready" and out["rounds"] == 1
-    assert calls == ["dev_red", "dev_green", "reviewer"]
-    log = pipeline.git(out["worktree"], "log", "--format=%s", "main..HEAD").splitlines()
-    assert log == ["feat: add numbers (round 1)", "test: add numbers"]
-    assert out["cost_usd"] == {"dev_red": 0.5, "dev_green": 0.5, "reviewer": 0.1}
+def log(out):
+    return pipeline.git(out["worktree"], "log", "--format=%an: %s", "main..HEAD").splitlines()
 
 
-def test_red_phase_cannot_touch_src(repo, tmp_path):
-    run, _ = fake({"dev_red": [{"tests/test_calc.py": CALC_TEST, "src/calc.py": CALC_SRC}]})
-    with pytest.raises(pipeline.GateError, match="outside"):
-        build(repo, tmp_path, run)
+def record(out):
+    return [json.loads(t) for f in sorted(Path(out["worktree"], "changes", out["change"], "runs").glob("*.jsonl"))
+            for t in f.read_text().splitlines()]
 
 
-def test_red_tests_must_fail(repo, tmp_path):
-    run, _ = fake({"dev_red": [{"tests/test_ok.py": "def test_ok():\n    assert True\n"}]})
-    with pytest.raises(pipeline.GateError, match="already pass"):
-        build(repo, tmp_path, run)
+def test_happy_path(repo):
+    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    out = go(repo, run)
+    assert out["status"] == "done" and out["change"] == "add-numbers" and out["usd"] == 1.1
+    assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer"]
+    assert log(out) == ["agent-harness: review: reviewer did it", "agent-harness: green: dev_green did it",
+                        "agent-harness: red: dev_red did it", "dev: add-numbers: the intent"]
+    red, review = calls[0].prompt, calls[2].prompt
+    assert "add numbers" in red and "`jungle gate --only tests --expect fail`" in red and "Finish by writing .jungle/out/red.dev_red.yaml" in red
+    assert "- red (dev_red): dev_red did it" in review and "- green (dev_green): dev_green did it" in review
+    lines = [x for x in record(out) if "usd" in x]
+    assert [(x["step"], x["round"], x["cause"], x["session"]) for x in lines] == [
+        ("red", 1, "first", "s-dev_red"), ("green", 1, "first", "s-dev_green"), ("review", 1, "first", "s-reviewer")]
+    assert record(out)[0] == {"run": record(out)[0]["run"], "change": "add-numbers", "workflow": "tdd", "jungle": pipeline.SHA}
 
 
-def test_green_phase_cannot_edit_tests(repo, tmp_path):
-    run, _ = fake({"dev_red": [{"tests/test_calc.py": CALC_TEST}],
-                   "dev_green": [{"tests/test_calc.py": "def test_add():\n    pass\n"}]})
-    with pytest.raises(pipeline.GateError, match="outside"):
-        build(repo, tmp_path, run)
+def test_red_cannot_touch_src(repo):
+    bad = {"files": {"tests/test_calc.py": CALC_TEST, "src/calc.py": CALC_SRC}}
+    run, calls = fake({"dev_red": [dict(bad) for _ in range(3)]})
+    out = go(repo, run)
+    assert out["status"] == "stopped" and "red still fails after 3 rounds: files outside ['tests']" in out["reason"]
+    assert "This is round 2 of 3." in calls[1].prompt and "outside" in calls[1].prompt and calls[1].resume == "s-dev_red"
+    assert "- round 1: done, files outside" in calls[2].prompt
 
 
-def test_review_blocker_triggers_another_round(repo, tmp_path):
-    blocker = {"summary": "bug", "findings": [{"severity": "blocker", "issue": "no type check"}]}
-    run, calls = fake({"dev_red": [{"tests/test_calc.py": CALC_TEST}],
-                       "dev_green": [{"src/calc.py": CALC_SRC}, {"src/calc.py": CALC_SRC + "# checked\n"}],
-                       "reviewer": [blocker, {"summary": "ok", "findings": []}]})
-    out = build(repo, tmp_path, run)
-    assert out["status"] == "ready" and out["rounds"] == 2
-    assert calls == ["dev_red", "dev_green", "reviewer", "dev_green", "reviewer"]
+def test_red_tests_must_fail_and_a_rerun_can_fix_it(repo):
+    run, calls = fake({"dev_red": [{"files": {"tests/test_ok.py": "def test_ok():\n    assert True\n"}}, RED],
+                       "dev_green": [GREEN], "reviewer": [OK]})
+    out = go(repo, run)
+    assert out["status"] == "done" and "the tests pass, so they don't test the change" in calls[1].prompt
 
 
-def test_gives_up_after_max_rounds(repo, tmp_path):
-    broken = {"src/calc.py": "def add(a, b):\n    return 0\n"}
-    run, _ = fake({"dev_red": [{"tests/test_calc.py": CALC_TEST}],
-                   "dev_green": [dict(broken) for _ in range(pipeline.MAX_ROUNDS)]})
-    out = build(repo, tmp_path, run)
-    assert out["status"] == "needs_human" and "Tests still fail" in out["last_feedback"]
+def test_green_cannot_edit_tests(repo):
+    weak = {"files": {"tests/test_calc.py": "def test_add():\n    pass\n"}}
+    run, _ = fake({"dev_red": [RED], "dev_green": [dict(weak) for _ in range(3)]})
+    out = go(repo, run)
+    assert out["status"] == "stopped" and "green still fails" in out["reason"] and "outside" in out["reason"]
+
+
+def test_review_blocker_sends_green_back(repo):
+    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN, {"files": {"src/calc.py": CALC_SRC + "# checked\n"}}],
+                       "reviewer": [blocker("no type check"), OK]})
+    out = go(repo, run)
+    assert out["status"] == "done" and out["open"] == []
+    assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer", "dev_green", "reviewer"]
+    assert "review sent this back" in calls[3].prompt and "no type check" in calls[3].prompt and calls[3].resume == "s-dev_green"
+    assert "You've run before" in calls[4].prompt  # review again, because green ran again
+
+
+def test_open_findings_travel_forward_after_the_last_round(repo):
+    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN] * 3, "reviewer": [blocker("still wrong")] * 3})
+    out = go(repo, run)
+    assert out["status"] == "done" and out["open"] == ["[blocker] still wrong"]
+    assert [c.name for c in calls].count("dev_green") == 3
+
+
+def test_a_stop_then_the_developers_fix(repo):
+    broken = {"files": {"src/calc.py": "def add(a, b):\n    return 0\n"}}
+    run, calls = fake({"dev_red": [RED], "dev_green": [dict(broken) for _ in range(3)], "reviewer": [OK]})
+    out = go(repo, run)
+    assert out["status"] == "stopped" and "green still fails after 3 rounds: the tests fail" in out["reason"]
+    Path(out["worktree"], "src/calc.py").write_text(CALC_SRC)  # the developer fixes it by hand
+    out = go(repo, run, "add-numbers")
+    assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 3  # the fix passed the check
+    assert "dev: green: the developer fixed it" in log(out) and "agent-harness: green: the last attempt, as the run stopped" in log(out)
+
+
+def test_a_stop_then_a_failing_fix_gets_fresh_rounds(repo):
+    broken = {"files": {"src/calc.py": "def add(a, b):\n    return 0\n"}}
+    run, calls = fake({"dev_red": [RED], "dev_green": [dict(broken)] * 3 + [GREEN], "reviewer": [OK]})
+    go(repo, run)
+    out = go(repo, run, "add-numbers")
+    assert out["status"] == "done" and "This is round 1 of 3." in calls[4].prompt and "The run stopped here" in calls[4].prompt
+
+
+def test_missing_output_is_a_failed_attempt(repo):
+    run, calls = fake({"dev_red": [{**RED, "output": None}, RED], "dev_green": [GREEN], "reviewer": [OK]})
+    assert go(repo, run)["status"] == "done"
+    assert "no readable step output at .jungle/out/red.dev_red.yaml" in calls[1].prompt
+
+
+def test_needs_input_stops_the_run(repo):
+    run, calls = fake({"dev_red": [{"output": {"status": "needs_input", "summary": "can't reach the staging DB"}}, RED],
+                       "dev_green": [GREEN], "reviewer": [OK]})
+    out = go(repo, run)
+    assert out["status"] == "stopped" and "can't reach the staging DB" in out["reason"]
+    again = go(repo, run, "add-numbers")
+    assert again["status"] == "done", (again["reason"], [x for x in record(again) if "stop" in x or "step" in x])  # the developer sorted it out
+
+
+def test_an_interrupted_step_runs_again_and_its_leftovers_are_stashed(repo):
+    run, calls = fake({"dev_red": [RED], "dev_green": [{"files": {"src/junk.py": "half\n"}, "raise": KeyboardInterrupt()}, GREEN],
+                       "reviewer": [OK]})
+    with pytest.raises(KeyboardInterrupt):
+        go(repo, run)
+    out = go(repo, run, "add-numbers")
+    assert out["status"] == "done" and not Path(out["worktree"], "src/junk.py").exists()
+    assert "leftovers of green" in pipeline.git(out["worktree"], "stash", "list")
+    assert [x.get("started") for x in record(out) if "started" in x].count("green") == 2
+
+
+def test_budget_stops_the_run(repo):
+    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nbudget_usd: {{change: 0.6}}\n")
+    pipeline.commit(repo, "budget", bot=False)
+    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    out = go(repo, run)
+    assert out["status"] == "stopped" and "spent $1.00 of its $0.6 budget" in out["reason"] and len(calls) == 2
+
+
+def test_one_run_per_change(repo):
+    with pipeline.lock(str(repo), "x"):
+        with pytest.raises(SystemExit, match=f"already running, as process {os.getpid()}"):
+            with pipeline.lock(str(repo), "x"):
+                pass
+    with pipeline.lock(str(repo), "x"):  # released when the first run ended, however it ended
+        pass
+
+
+def test_a_change_keeps_its_workflow(repo, workflows):
+    workflows("spec", SPEC)
+    run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    go(repo, run)
+    with pytest.raises(SystemExit, match="runs the tdd workflow"):
+        go(repo, run, "add-numbers", workflow="spec")
+    with pytest.raises(SystemExit, match="no change 'nope'"):
+        go(repo, run, "nope")
+
+
+SPEC = [{"id": "prd", "agent": "dev_green"},
+        {"id": "critique", "agent": "reviewer", "needs": ["prd"], "back_to": "prd"},
+        {"id": "review", "human": "Read prd.md and answer its open questions.", "needs": ["critique"], "back_to": "prd"}]
+PRD = {"files": {"changes/add-numbers/prd.md": "# PRD\n\n## Open questions\n- Q1: ints only? Proposed: yes\n"},
+       "output": {"status": "done", "summary": "wrote the PRD", "questions": ["Q1: ints only? Proposed: yes"]}}
+FOLDED = {"output": {"status": "done", "summary": "folded in the answers"}}
+
+
+def test_a_human_session_resumes_the_writer_and_loops_once(repo, workflows):
+    workflows("spec", SPEC)
+    run, calls = fake({"dev_green": [PRD, FOLDED], "reviewer": [OK, OK]})
+    sessions = []
+
+    def chat(name, prompt, cwd, model=None, resume=None):
+        sessions.append((name, resume, prompt))
+        Path(cwd, "changes/add-numbers/prd.md").write_text("# PRD\n\nInts only, as the developer said.\n")
+        return 0
+
+    with patch.object(roles, "interactive", chat):
+        out = go(repo, run, workflow="spec", chat=True)
+    assert out["status"] == "done"
+    assert [(n, r) for n, r, _ in sessions] == [("dev_green", "s-dev_green")] and "Q1: ints only?" in sessions[0][2]
+    assert [c.name for c in calls] == ["dev_green", "reviewer", "dev_green", "reviewer"]
+    assert "The developer has reviewed your work" in calls[2].prompt and "Ints only" in calls[2].prompt
+    assert calls[2].resume == "s-dev_green" and "dev: review: the developer's review" in log(out)
+
+
+def test_no_terminal_stops_at_a_human_step_then_no_chat_takes_hand_edits(repo, workflows):
+    workflows("spec", SPEC)
+    run, calls = fake({"dev_green": [PRD, FOLDED], "reviewer": [OK, OK]})
+    out = go(repo, run, workflow="spec")
+    assert out["status"] == "stopped" and "review is waiting for the developer" in out["reason"]
+    assert go(repo, run, "add-numbers")["status"] == "stopped"  # still no terminal
+    Path(out["worktree"], "changes/add-numbers/prd.md").write_text("# PRD\n\nInts only.\n")
+    out = go(repo, run, "add-numbers", no_chat=True)
+    assert out["status"] == "done" and [c.name for c in calls] == ["dev_green", "reviewer", "dev_green", "reviewer"]
+    assert "Ints only." in calls[2].prompt
+
+
+def test_no_chat_without_edits_approves(repo, workflows):
+    workflows("spec", SPEC)
+    run, calls = fake({"dev_green": [PRD], "reviewer": [OK]})
+    go(repo, run, workflow="spec")
+    out = go(repo, run, "add-numbers", no_chat=True)
+    assert out["status"] == "done" and len(calls) == 2 and out["open"] == ["Q1: ints only? Proposed: yes"]
+
+
+def test_agents_side_by_side_merge_their_findings(repo, workflows):
+    workflows("pair", [{"id": "prd", "agent": "dev_green"},
+                       {"id": "critique", "agent": ["reviewer", "dev_red"], "needs": ["prd"], "back_to": "prd"}])
+    run, calls = fake({"dev_green": [OK, OK], "reviewer": [OK, OK], "dev_red": [blocker("no error path"), OK]})
+    out = go(repo, run, workflow="pair")
+    assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 2
+    second = next(c for c in calls[2:] if c.name == "dev_green").prompt
+    assert "no error path" in second and "agent: dev_red" in second
+
+
+PLAN = """# Plan
+
+## Pieces of work
+
+### W2: subtract
+after: W1
+- AC-2: sub(3, 2) is 1
+
+### W1: add
+- AC-1: add(2, 3) is 5
+"""
+
+
+def test_for_each_runs_pieces_in_after_order_with_the_ac_check(repo, workflows):
+    workflows("build", [{"id": "plan", "agent": "dev_green"}, {"id": "build", "workflow": "tdd", "needs": ["plan"], "for_each": "plan.md"}])
+    add_test = "def test_ac_1_add():\n    from calc import add\n    assert add(2, 3) == 5\n"
+    sub_test = "from calc import sub\n\ndef test_ac_2_sub():\n    assert sub(3, 2) == 1\n"  # fails at collection
+    run, calls = fake({
+        "dev_green": [{"files": {"changes/add-numbers/plan.md": PLAN}}, GREEN,
+                      {"files": {"src/calc.py": CALC_SRC + "\ndef sub(a, b):\n    return a - b\n"}}],
+        "dev_red": [{"files": {"tests/test_add.py": "def test_add():\n    from calc import add\n    assert add(2, 3) == 5\n"}},
+                    {"files": {"tests/test_add.py": add_test}}, {"files": {"tests/test_sub.py": sub_test}}],
+        "reviewer": [OK, OK]})
+    out = go(repo, run, workflow="build")
+    assert out["status"] == "done", out["reason"]
+    reds = [c.prompt for c in calls if c.name == "dev_red"]
+    assert "Your piece of work is W1" in reds[0] and "No test is named with AC-1" in reds[1] and "Your piece of work is W2" in reds[2]
+    assert "- plan (dev_green): dev_green did it" in reds[0]
+    assert [x["step"] for x in record(out) if "usd" in x][-3:] == ["build/W2/red", "build/W2/green", "build/W2/review"]
+
+
+def test_items(tmp_path):
+    p = tmp_path / "plan.md"
+    p.write_text(PLAN)
+    assert [(i, a) for i, _, a in pipeline.items(p)] == [("W1", []), ("W2", ["W1"])]
+    assert pipeline.items(p)[1][1].startswith("### W2: subtract\nafter: W1")
+    p.write_text("### W1: a\n**After:** W2\n### W2: b\nafter: W1\n")
+    with pytest.raises(pipeline.Stop, match="cycle"):
+        pipeline.items(p)
+    p.write_text("### W1: a\nafter: W9\n")
+    with pytest.raises(pipeline.Stop, match="W9"):
+        pipeline.items(p)
+
+
+def test_cost(repo):
+    run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    go(repo, run)
+    assert pipeline.cost(str(repo)) == [("add-numbers", 3, 1.1)]
+    assert pipeline.cost(str(repo), by="agent") == [("dev_red", 1, 0.5), ("dev_green", 1, 0.5), ("reviewer", 1, 0.1)]
+    assert pipeline.cost(str(repo), by="workflow") == [("tdd", 3, 1.1)]
 
 
 def test_in_scope():
@@ -107,13 +334,106 @@ def test_in_scope():
 
 
 def test_path_guard(tmp_path):
-    guard = path_guard(str(tmp_path), ["tests"])["PreToolUse"][0].hooks[0]
+    guard = path_guard(str(tmp_path), [".jungle/out"])["PreToolUse"][0].hooks[0]
 
     def decide(path):
         out = asyncio.run(guard({"tool_input": {"file_path": path}, "hook_event_name": "PreToolUse"}, None, None))
         return out.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
 
-    assert decide(str(tmp_path / "tests" / "t.py")) == "allow"
-    assert decide("tests/t.py") == "allow"
+    assert decide(str(tmp_path / ".jungle/out/review.reviewer.yaml")) == "allow"
+    assert decide(".jungle/out/r.yaml") == "allow"
     assert decide(str(tmp_path / "src" / "a.py")) == "deny"
-    assert decide(str(tmp_path / "tests" / ".." / ".." / "escape.py")) == "deny"
+    assert decide(str(tmp_path / ".jungle" / "out" / ".." / ".." / "escape.py")) == "deny"
+
+
+WEAK = {"files": {"tests/test_calc.py": "def test_add():\n    pass\n"}}
+
+
+def test_after_a_stop_the_check_sees_the_last_attempt_too(repo):
+    run, calls = fake({"dev_red": [RED], "dev_green": [dict(WEAK)] * 3 + [{"files": {**GREEN["files"], "tests/test_calc.py": CALC_TEST}}],
+                       "reviewer": [OK]})
+    assert go(repo, run)["status"] == "stopped"
+    out = go(repo, run, "add-numbers")  # the developer changed nothing: the weakened test still fails the scope
+    assert out["status"] == "done" and Path(out["worktree"], "tests/test_calc.py").read_text() == CALC_TEST
+    assert "files outside ['src']" in calls[4].prompt and "Your last attempt is in commit" in calls[4].prompt
+
+
+def test_after_a_stop_a_fix_the_developer_committed_counts(repo):
+    run, calls = fake({"dev_red": [{"files": {"src/calc.py": CALC_SRC}}] * 3, "dev_green": [GREEN], "reviewer": [OK]})
+    out = go(repo, run)
+    wt = out["worktree"]
+    pipeline.git(wt, "rm", "-q", "src/calc.py")
+    Path(wt, "tests").mkdir(exist_ok=True)  # git doesn't keep an empty folder
+    Path(wt, "tests/test_calc.py").write_text(CALC_TEST)
+    pipeline.commit(wt, "my tests", bot=False)
+    assert go(repo, run, "add-numbers")["status"] == "done" and [c.name for c in calls].count("dev_red") == 3
+
+
+def test_after_a_stop_the_developers_fix_outside_the_scope_is_theirs(repo):
+    wrong = "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 6\n"
+    run, calls = fake({"dev_red": [{"files": {"tests/test_calc.py": wrong}}], "dev_green": [GREEN] * 3, "reviewer": [OK]})
+    out = go(repo, run)
+    assert "green still fails after 3 rounds: the tests fail" in out["reason"]
+    Path(out["worktree"], "tests/test_calc.py").write_text(CALC_TEST)  # the developer fixes red's test, by hand
+    out = go(repo, run, "add-numbers")
+    assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 3
+
+
+def test_a_budget_stop_then_the_developers_fix(repo):
+    broken = {"files": {"src/calc.py": "def add(a, b):\n    return 0\n"}}
+    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nbudget_usd: {{change: 1.4}}\n")
+    pipeline.commit(repo, "budget", bot=False)
+    run, calls = fake({"dev_red": [RED], "dev_green": [dict(broken)] * 2, "reviewer": [OK]})
+    out = go(repo, run)
+    assert "budget" in out["reason"]
+    wt = out["worktree"]
+    Path(wt, ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\n")
+    Path(wt, "src/calc.py").write_text(CALC_SRC)
+    assert go(repo, run, "add-numbers")["status"] == "done" and [c.name for c in calls].count("dev_green") == 2
+
+
+def test_a_read_agent_that_writes_fails_and_its_files_are_stashed(repo):
+    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [{"files": {"src/x.py": "x"}}, OK]})
+    out = go(repo, run)
+    assert out["status"] == "done" and "is read-only but changed files" in calls[3].prompt
+    assert "what reviewer wrote at review" in pipeline.git(out["worktree"], "stash", "list")
+
+
+def test_an_error_result_still_counts_its_cost(repo):
+    run, _ = fake({"dev_red": [RED, RED], "dev_green": [GREEN], "reviewer": [OK]})
+
+    async def over_budget_once(name, prompt, cwd, model=None, resume=None):
+        r = await run(name, prompt, cwd, model, resume)
+        if name == "dev_red" and not resume:
+            r.error = "dev_red failed: subtype=error_max_budget_usd"
+        return r
+
+    out = go(repo, over_budget_once)
+    assert out["status"] == "done" and out["usd"] == 1.6
+    first = next(x for x in record(out) if x.get("step") == "red")
+    assert first["status"] == "failed" and first["usd"] == 0.5 and first["session"] == "s-dev_red"
+
+
+def test_a_session_that_fails_to_open_is_not_an_approval(repo, workflows):
+    workflows("spec", SPEC)
+    run, _ = fake({"dev_green": [PRD], "reviewer": [OK]})
+    with patch.object(roles, "interactive", lambda *a: 1):
+        out = go(repo, run, workflow="spec", chat=True)
+    assert out["status"] == "stopped" and "ended with an error (exit 1)" in out["reason"]
+
+
+def test_a_human_step_shows_whats_open_inside_a_workflow_step(repo, workflows):
+    workflows("wrap", [{"id": "plan", "agent": "dev_green"}, {"id": "build", "workflow": "tdd", "needs": ["plan"]},
+                       {"id": "approve", "human": "Check it.", "needs": ["build"], "back_to": "plan"}])
+    run, _ = fake({"dev_green": [OK, GREEN] + [GREEN] * 2, "dev_red": [RED], "reviewer": [blocker("no overflow check")] * 3})
+    out = go(repo, run, workflow="wrap")
+    started = [x for x in record(out) if x.get("started") == "approve"]
+    assert out["status"] == "stopped" and started[0]["shown"] == ["[blocker] no overflow check"]
+
+
+def test_record_files_are_numbered_in_order(repo):
+    run, _ = fake({"dev_red": [{"output": {"status": "needs_input", "summary": "no access"}}, RED], "dev_green": [GREEN], "reviewer": [OK]})
+    go(repo, run)
+    out = go(repo, run, "add-numbers")
+    names = sorted(p.name for p in Path(out["worktree"], "changes/add-numbers/runs").glob("*.jsonl"))
+    assert [n[:5] for n in names] == ["0001-", "0002-"]

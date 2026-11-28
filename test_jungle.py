@@ -1,6 +1,9 @@
 """`jungle check` on the shipped files and on broken ones, and `jungle gate`."""
 import subprocess
+import sys
 import textwrap
+
+import pytest
 
 import jungle
 import pipeline
@@ -20,7 +23,7 @@ def test_shipped_files_pass(capsys):
 
 def test_agents_load_as_before():
     r = roles.load_agent("reviewer")
-    assert (r.model, r.tools, r.output, r.budget_usd, r.max_turns) == ("claude-sonnet-5-5", "read", "findings", 1, 30)
+    assert (r.model, r.tools, r.budget_usd, r.max_turns) == ("claude-sonnet-5-5", "read", 1, 30)
     assert r.prompt.startswith("You are a code reviewer.")
     assert roles.load_agent("dev_green").tools == "write"
 
@@ -32,13 +35,12 @@ def test_bad_agent(tmp_path):
         description: x
         model: claude-haiku-5-5
         tools: wrte
-        output: verdict
         skills: [no-such-skill]
         ---
         Do it.
         """)
     errs = jungle.check_agent(a)
-    assert len(errs) == 4 and "file name" in errs[0] and "tools" in errs[1] and "output" in errs[2] and "no-such-skill" in errs[3]
+    assert len(errs) == 3 and "file name" in errs[0] and "tools" in errs[1] and "no-such-skill" in errs[2]
     write(a, "---\nname: helper\nmodle: x\n---\nDo it.\n")
     assert "'modle'" in jungle.check_agent(a)[0]
     write(a, "Just a prompt.\n")
@@ -63,12 +65,13 @@ def test_bad_workflow(tmp_path):
     for expected in ["no agent 'ghost'",
                      "no template 'nope.md'",
                      "needs 'specs', which isn't a step",
-                     "use `for_each` or a list of agents, not both",
+                     "`for_each` goes on a workflow step",
                      "step both: needs exactly one of agent, run, workflow, human",
                      "unknown field(s) for a run step: ['template']",
                      "no workflow 'nowhere'",
                      "back_to must name a step it needs",
-                     "step empty: `human` must say what the developer does"]:
+                     "step empty: `human` must say what the developer does",
+                     "step empty: a human step needs `back_to`"]:
         assert expected in errs, expected
 
 
@@ -156,3 +159,60 @@ def test_skills_replace_a_leftover_copy_but_not_the_repos_own(repo):
     with pipeline.skills(repo, ["jungle-design"]):
         assert (own / "SKILL.md").read_text() == "the repo's own\n"
     assert own.exists()
+
+
+def test_gate_red_check_for_a_pieces_acceptance_criteria(repo):
+    pipeline.exclude(repo, "/.jungle/out/")  # as the runner does in a change's worktree
+    (repo / ".jungle/out").mkdir(parents=True)
+    (repo / ".jungle/out/item.md").write_text("### W1: add\n- AC-1: adds\n- AC-2: adds negatives\n")
+    one = "def test_ac_1_adds():\n    from calc import add\n    assert add(2, 3) == 5\n"
+    (repo / "tests/test_calc.py").write_text(one)
+    ok, report = jungle.gate(str(repo), ["tests"], "fail", TEST_CMD)
+    assert not ok and report.startswith("No test is named with AC-2.")
+    (repo / "tests/test_calc.py").write_text(one + "\ndef test_ac_2_negatives():\n    assert -1 + -1 == -2\n")
+    ok, report = jungle.gate(str(repo), ["tests"], "fail", TEST_CMD)
+    assert not ok and report.startswith("The tests for AC-2 don't fail.")
+    (repo / "tests/test_calc.py").write_text("from calc import add\n\n" + one.replace("    from calc import add\n", "")
+                                             + "\ndef test_ac_2_negatives():\n    assert add(-1, -1) == -2\n")
+    assert jungle.gate(str(repo), ["tests"], "fail", TEST_CMD) == (True, "ok")  # an import error fails the whole file
+
+
+def test_gate_reads_the_repos_paths_and_test_command(repo):
+    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\npaths: {{tests: spec}}\n")
+    (repo / "pytest.ini").write_text("[pytest]\npythonpath = src\ntestpaths = spec\n")
+    pipeline.commit(str(repo), "this repo keeps its tests in spec/")
+    (repo / "spec").mkdir()
+    (repo / "spec/test_calc.py").write_text(CALC_TEST)
+    assert jungle.gate(str(repo), ["tests"], "fail") == (True, "ok")
+    pipeline.commit(str(repo), "red")
+    ok, report = jungle.gate(str(repo), ["tests"], "fail")
+    assert not ok and "nothing changed under ['spec']" in report
+
+
+def test_run_and_cost_commands(repo, monkeypatch, capsys):
+    import test_pipeline
+    monkeypatch.chdir(repo)
+    run, _ = test_pipeline.fake({"dev_red": [test_pipeline.RED], "dev_green": [test_pipeline.GREEN], "reviewer": [{}]})
+    monkeypatch.setattr(roles, "run_role", run)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert jungle.main(["run", "add numbers", "--model", "dev_green=claude-sonnet-5-5"]) == 0
+    assert "done: jungle/add-numbers" in capsys.readouterr().out
+    assert jungle.main(["cost", "--by", "model"]) == 0
+    assert "claude-sonnet-5-5" in capsys.readouterr().out
+    assert jungle.main(["run", "x y", "--model", "ghost=m"]) == 1
+
+
+def test_gate_red_needs_the_new_tests_in_the_failure(repo):
+    (repo / "tests/test_calc.py").write_text(CALC_TEST)
+    ok, report = jungle.gate(str(repo), ["tests"], "fail", f"{sys.executable} -m no_such_runner")
+    assert not ok and "not in the new tests" in report
+
+
+def test_cost_from_a_subdirectory_and_a_one_word_task(repo):
+    import test_pipeline
+    run, _ = test_pipeline.fake({"dev_red": [test_pipeline.RED], "dev_green": [test_pipeline.GREEN], "reviewer": [{}]})
+    test_pipeline.go(repo, run)
+    pipeline.git(repo, "merge", "-q", "--ff-only", "jungle/add-numbers")
+    assert pipeline.cost(str(repo / "src")) == [("add-numbers", 3, 1.1)]
+    with pytest.raises(SystemExit, match="describe the task in a few words"):
+        pipeline.resolve(str(repo), "refactor")
