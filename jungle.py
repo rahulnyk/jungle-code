@@ -189,15 +189,22 @@ def gate(cwd: str, only: list[str], expect: str, test_cmd: str | None = None) ->
     """A step's check: what changed is all under `only`, and the tests pass or fail as expected. `only` and the
     test command come from the repo's config (`paths`, `test_cmd`). With --expect fail, each AC-n of the piece
     in .jungle/out/item.md must also have a test named with it, and that test must fail."""
-    cfg = pipeline.config(cwd)
-    only = [cfg["paths"].get(d, d) for d in only]
+    only = [pipeline.config(cwd, "HEAD")["paths"].get(d, d) for d in only]
     try:
-        files = pipeline.gate_scope(cwd, only)
+        files, aside = pipeline.gate_scope(cwd, only)
     except pipeline.GateError as e:
         return False, str(e)
+    # after gate_scope: a config the developer didn't say yes to is stashed by now
+    passed, report = tests(cwd, only, expect, files, test_cmd or pipeline.config(cwd)["test_cmd"])
+    return passed, report + (f"\n{pipeline.ASIDE} {', '.join(aside)}. They're in `git stash list`; the worktree has "
+                             "the committed versions." if aside else "")
+
+
+def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: str) -> tuple[bool, str]:
     if expect == "fail" and not files:
         return False, f"nothing changed under {only}, so there are no new tests"
-    passed, out = pipeline.sh(test_cmd or cfg["test_cmd"], cwd)
+    rc, out = pipeline.sh(test_cmd, cwd)
+    passed = not rc
     if passed != (expect == "pass"):
         return False, ("the tests pass, so they don't test the change" if passed else "the tests fail") + f":\n{out}"
     if expect == "fail" and not any(f in out for f in files):  # ponytail: as for AC-n below, the run names what failed
@@ -286,7 +293,11 @@ def main(argv: list[str] | None = None) -> int:
               f"${sum(r[2] for r in rows):>8.2f}", sep="\n")
         return 0
     if a.cmd == "gate":
-        ok, report = gate(".", a.only, a.expect, a.test_cmd)
+        try:
+            ok, report = gate(".", a.only, a.expect, a.test_cmd)
+        except Exception as e:  # on the first check after a stop, a failure may leave the developer's changes unsettled
+            print(f"jungle gate failed: {e}")
+            return pipeline.UNSETTLED if os.environ.get("JUNGLE_STOP") else 1
         print(report)
         return 0 if ok else 1
     files = a.files or [Path(os.path.relpath(p)) for p in [*sorted(roles.AGENTS.glob("*.md")), *sorted(WORKFLOWS.glob("*.y*ml"))]]
@@ -304,7 +315,9 @@ def run(a) -> int:
     load_env()
     out = pipeline.run(".", a.change, a.workflow, a.no_chat, models)
     print(f"{out['status']}: {out['reason'] or out['branch']}", f"worktree: {out['worktree']}", f"spent: ${out['usd']:.2f}",
-          *([f"PR: {out['pr']}"] if out.get("pr") else []), *(["still open:", *(f"- {x}" for x in out["open"])] if out["open"] else []),
+          *([f"PR: {out['pr']}"] if out.get("pr") else []),
+          *(["set aside, untested and uncommitted, in `git stash list` (`git stash apply <sha>` brings one back):",
+             *(f"- {x}" for x in out["aside"])] if out.get("aside") else []), *(["still open:", *(f"- {x}" for x in out["open"])] if out["open"] else []),
           sep="\n")
     return 0 if out["status"] == "done" else 2
 

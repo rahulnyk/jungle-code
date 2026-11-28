@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -31,7 +32,11 @@ NOT_RUNS = ["--", ".", ":(exclude)changes/*/runs/*"]  # every path but the run r
 STATUSES = ("done", "failed", "needs_input")
 BLOCKING = ("blocker", "major")
 FRESH = ("first", "need", "human", "developer")  # a rerun for one of these starts the step's round count again
-BOT = ["-c", "user.name=agent-harness", "-c", "user.email=agent-harness@localhost"]
+BOT_NAME = "agent-harness"
+ASIDE = "Set aside, untested and uncommitted: the developer's own changes to"
+STASHED = "jungle: your changes to"
+UNSETTLED = 3  # a check's exit code: it couldn't put the developer's changes where they belong, so nothing is committed
+BOT = ["-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_NAME}@localhost"]
 OUTPUT = """Don't stop to ask anyone anything. Put each question for the developer in your document's *Open questions* \
 section, with your proposed answer, and carry on: the developer answers them together later. Stop only if you can't \
 go on at all, for example without access to a system you need, and then say so with `status: needs_input`.
@@ -61,7 +66,20 @@ class Stop(Exception):
 
 
 def git(cwd, *args) -> str:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=cwd, capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def git_paths(cwd, cmd: str, *args) -> list[str]:
+    """The file names a git listing prints, exactly as they are, however git would quote them."""
+    out = subprocess.run(["git", cmd, "-z", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout
+    return [n for n in out.split("\0") if n]
+
+
+def uncommitted(cwd) -> list[str]:
+    """Every file changed since HEAD, staged or not, new ones included, but not the run record."""
+    return git_paths(cwd, "diff", "--name-only", "--no-renames", "HEAD", *NOT_RUNS) + \
+        git_paths(cwd, "ls-files", "-o", "--exclude-standard", *NOT_RUNS)
 
 
 def git_ok(cwd, *args) -> bool:
@@ -101,15 +119,53 @@ def skills(cwd, names: list[str]):
             shutil.rmtree(d, ignore_errors=True)
 
 
-def gate_scope(cwd, allowed: list[str]) -> list[str]:
-    """The files the step changed, which must all be under `allowed`. They're the changes since $JUNGLE_BASE, or HEAD.
-    After a stop, files the developer changed in commits after $JUNGLE_STOP count as changed but are never outside."""
+def gate_scope(cwd, allowed: list[str]) -> tuple[list[str], list[str]]:
+    """The files the step changed, which must all be under `allowed`, and the files it set aside. The step's change is
+    everything since $JUNGLE_BASE, or HEAD. Outside `allowed`, a file counts against the step if it has an uncommitted
+    change, or if the stopped attempt ($JUNGLE_BASE..$JUNGLE_HEAD) changed it and no one has committed to it since. On the first check after a stop ($JUNGLE_STOP), what's uncommitted is the
+    developer's, so they're asked about each such file: yes makes it part of the change, tested, and committed as
+    theirs. Their changes to every other file go to a `git stash`, untested and uncommitted, and the step goes on
+    with the committed versions."""
+    base, head = os.environ.get("JUNGLE_BASE", "HEAD"), os.environ.get("JUNGLE_HEAD", "HEAD")
+    last = lambda f: git(cwd, "--literal-pathspecs", "log", "-1", "--format=%an", f"{base}..HEAD", "--", f)  # noqa: E731
+    attempt = git_paths(cwd, "diff", "--no-renames", "--name-only", base, head, *NOT_RUNS)  # the stopped attempt
+    yes, no = [], []
+    if os.environ.get("JUNGLE_STOP"):
+        outside = [f for f in uncommitted(cwd) if not roles.in_scope(f, allowed)]
+        try:
+            for f in outside:
+                also = " The agent's last attempt changed it too." if last(f) == BOT_NAME else ""
+                if ask(f"You changed {f}, outside {', '.join(allowed)}.{also} Commit it as your own change?"):
+                    yes.append(f)
+        except (KeyboardInterrupt, EOFError):  # no answer is no, for this file and the rest
+            pass
+        if no := [f for f in outside if f not in yes]:
+            git(cwd, "--literal-pathspecs", "stash", "push", "-u", "-q", "-m", f"{STASHED} {', '.join(no)}, set aside", "--", *no)
+    dirty = uncommitted(cwd)
     git(cwd, "add", "-A")
-    files = git(cwd, "diff", "--cached", "--name-only", os.environ.get("JUNGLE_BASE", "HEAD"), *NOT_RUNS).splitlines()
-    theirs = git(cwd, "diff", "--name-only", os.environ["JUNGLE_STOP"], "HEAD", *NOT_RUNS).splitlines() if os.environ.get("JUNGLE_STOP") else []
-    if bad := [f for f in files if f not in theirs and not roles.in_scope(f, allowed)]:
-        raise GateError(f"files outside {allowed}: {bad}")
-    return files
+    files = git_paths(cwd, "diff", "--cached", "--no-renames", "--name-only", base, *NOT_RUNS)
+    bad = [f for f in files if not roles.in_scope(f, allowed) and f not in yes and  # an agent's change, committed or not
+           (f in dirty or f in attempt and last(f) == BOT_NAME)]
+    note = f"\n{ASIDE} {', '.join(no)}. They're in `git stash list`; the worktree has the committed versions." if no else ""
+    if bad:
+        raise GateError(f"files outside {allowed}: {bad}{note}")
+    return files, no
+
+
+def ask(question: str) -> bool:
+    """Yes or no from the developer's terminal. No terminal is no."""
+    if not sys.stdin.isatty():
+        return False
+    sigint = signal.signal(signal.SIGINT, signal.default_int_handler)  # the runner ignores it while the gate runs
+    try:
+        with open("/dev/tty", "r+") as t:
+            t.write(f"{question} [y/N] ")
+            t.flush()
+            return t.readline().strip().lower() in ("y", "yes")
+    except OSError:
+        return False
+    finally:
+        signal.signal(signal.SIGINT, sigint)
 
 
 def commit(cwd, msg: str, *paths: str, bot: bool = True) -> None:
@@ -120,22 +176,28 @@ def commit(cwd, msg: str, *paths: str, bot: bool = True) -> None:
         git(cwd, *(BOT if bot else []), "commit", "-qm", msg, *only)
 
 
-def config(repo) -> dict:
-    """jungle.yaml, with the target repo's .jungle/config.yaml over it. Maps merge one level deep."""
+def config(repo, rev: str | None = None) -> dict:
+    """jungle.yaml, with the target repo's .jungle/config.yaml over it, as it is on disk or at commit `rev`. Maps
+    merge one level deep."""
     cfg = yaml.safe_load((ROOT / "jungle.yaml").read_text())
     p = Path(repo, ".jungle", "config.yaml")
-    for k, v in ((yaml.safe_load(p.read_text()) or {}) if p.is_file() else {}).items():
+    if rev:
+        r = subprocess.run(["git", "show", f"{rev}:.jungle/config.yaml"], cwd=repo, capture_output=True, text=True)
+        text = r.stdout if r.returncode == 0 else ""
+    else:
+        text = p.read_text() if p.is_file() else ""
+    for k, v in (yaml.safe_load(text) or {}).items():
         cfg[k] = {**cfg[k], **v} if isinstance(v, dict) and isinstance(cfg.get(k), dict) else v
     return cfg
 
 
-def sh(cmd: str, cwd, env: dict | None = None) -> tuple[bool, str]:
+def sh(cmd: str, cwd, env: dict | None = None) -> tuple[int, str]:
     """Runs a command in the target repo's environment rather than jungle's virtualenv: a `run` step, a `check`, tests."""
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | (env or {})
     mine = str(Path(sys.executable).parent)  # still on PATH, last, so `jungle gate` is found
     env["PATH"] = os.pathsep.join([p for p in env.get("PATH", "").split(os.pathsep) if p != mine] + [mine])
     p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, env=env)
-    return p.returncode == 0, (p.stdout + p.stderr)[-4000:].strip()
+    return p.returncode, (p.stdout + p.stderr)[-4000:].strip()
 
 
 def order(deps: dict) -> list:
@@ -322,12 +384,13 @@ class Runner:
     def __init__(self, wt: str, change: str, workflow: str | None, chat: bool, no_chat: bool, models: dict):
         self.wt, self.change, self.branch = wt, change, f"jungle/{change}"
         self.rec = Record(wt, change, workflow)
-        self.wf, self.cfg = load_workflow(self.rec.workflow), config(wt)
-        self.rounds, self.budget = self.cfg["rounds"], self.cfg["budget_usd"]["change"]
+        self.wf = load_workflow(self.rec.workflow)
         self.chat, self.no_chat, self.models = chat and not no_chat, no_chat, models
 
     async def go(self) -> dict:
         self.tidy()
+        self.cfg = config(self.wt, "HEAD")  # the committed settings: an uncommitted change isn't the run's
+        self.rounds, self.budget = self.cfg["rounds"], self.cfg["budget_usd"]["change"]
         while True:
             try:
                 action = self.walk(self.wf)[1]
@@ -375,7 +438,7 @@ class Runner:
         for a in names(s):
             seq, last = self.rec.last(path, a)
             if last is None:
-                todo[a] = "first"
+                todo[a] = "developer" if self.rec.stop_for(path) else "first"  # e.g. a budget stop before it ran
             elif seq < scope.inputs:
                 todo[a] = "need"
             elif not ok(last) and self.rec.stop_for(path) and not self.rec.counted(path, a):
@@ -404,8 +467,10 @@ class Runner:
 
     async def attempt(self, s: dict, path: str, scope: Scope, todo: dict) -> None:
         if (spent := self.rec.spent()) >= self.budget:
-            raise Stop(f"the change has spent ${spent:.2f} of its ${self.budget} budget; raise budget_usd.change "
+            raise Stop(f"the change has spent ${spent:.2f} of its ${self.budget} budget; commit a higher budget_usd.change "
                        "in .jungle/config.yaml to go on", path)
+        if self.stopped() and "developer" not in todo.values():  # no check-first to ask: what's uncommitted is theirs
+            commit(self.wt, "the developer's changes", bot=False)
         item = Path(self.wt, OUT, "item.md")  # the piece, for the agent and for `jungle gate`'s AC check
         item.parent.mkdir(parents=True, exist_ok=True)
         item.write_text(scope.item[1] + "\n") if scope.item else item.unlink(missing_ok=True)
@@ -420,22 +485,30 @@ class Runner:
     async def one(self, s: dict, path: str, scope: Scope, a: str, cause: str) -> bool:
         """One attempt of one agent, or of a `run` step's command (agent `run`), recorded and checked."""
         stop = self.rec.stop_for(path)
-        env = {"JUNGLE_BASE": stop["base"], "JUNGLE_STOP": stop["head"]} if stop else {}
+        env = {"JUNGLE_BASE": stop["base"], "JUNGLE_HEAD": stop["head"]} if stop else {}
         rnd, report = 1 if cause in FRESH else self.rec.rounds(path, a) + 1, None
-        if cause == "developer":  # try the developer's fix first, with whatever they left uncommitted as theirs
+        if cause == "developer":  # the developer's fix, checked first while what's uncommitted is still plainly theirs
+            ran = self.rec.last(path, a)[1] is not None  # if not, the check passing doesn't mean its work is done
+            sigint = signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl-C at the gate's question means no, not stop
+            try:
+                rc, report = sh(s["check"], self.wt, env | {"JUNGLE_STOP": "1"}) if s.get("check") else (1, None)
+            finally:
+                signal.signal(signal.SIGINT, sigint)
+            if rc == UNSETTLED:
+                raise Stop(f"{path}'s check couldn't set your changes aside, so nothing was committed: {report}", path)
             commit(self.wt, f"{path}: the developer's fix", bot=False)
-            if s.get("check"):
-                passed, report = sh(s["check"], self.wt, env)
-                if passed:
-                    self.rec.add(step=path, agent=a, round=1, cause=cause, status="done", by="developer",
-                                 output=output("done", "the developer fixed it"), check={"ok": True, "report": report})
-                    return True
+            if not rc and ran:
+                self.rec.add(step=path, agent=a, round=1, cause=cause, status="done", by="developer",
+                             output=output("done", "the developer fixed it"), check={"ok": True, "report": report})
+                return True
+            report = report if rc else None
         before = git(self.wt, "status", "--porcelain", *NOT_RUNS)
         self.rec.add(started=path, agent=a, round=rnd, cause=cause, head=git(self.wt, "rev-parse", "HEAD"))
         t0, r, model = time.time(), None, None
         if a == "run":
-            passed, tail = sh(s["run"], self.wt)
-            files = [f[3:] for f in git(self.wt, "status", "--porcelain", *NOT_RUNS).splitlines()]
+            rc, tail = sh(s["run"], self.wt)
+            passed = not rc
+            files = uncommitted(self.wt)
             o = output("done", tail[-1500:] or f"`{s['run']}` passed", files=files) if passed else \
                 output("failed", tail[-1500:], files=files, findings=[{"severity": "blocker", "issue": f"`{s['run']}` failed", "fix": tail[-1500:]}])
         else:
@@ -454,8 +527,8 @@ class Runner:
                 o = output("failed", f"{a} is read-only but changed files; they're in `git stash list`")
         check = None
         if o["status"] == "done" and s.get("check"):
-            passed, rep = sh(s["check"], self.wt, env)
-            check = {"ok": passed, "report": rep}
+            rc, rep = sh(s["check"], self.wt, env)
+            check = {"ok": not rc, "report": rep}
         self.rec.add(step=path, agent=a, round=rnd, cause=cause, status=o["status"], output=o, check=check,
                      session=r.session_id if r else self.rec.session(path, a), change=self.change,
                      **({"harness": "claude", "model": model, "config": SHA, "tokens": r.tokens if r else {}} if a != "run" else {}),
@@ -527,8 +600,9 @@ class Runner:
                          "Fold their changes into the rest of the document where they affect it, keep what they decided, and write your step output.")
         elif cause == "developer":
             stop = self.rec.stop_for(path)
-            lines.append(f"The run stopped here ({stop['reason']}). Your last attempt is in commit {stop['head'][:8]}. "
-                         f"Since then the developer has changed:\n\n{self.diff(stop['head'], 'HEAD') or 'nothing'}\n\nKeep their changes.")
+            lines.append(f"The run stopped here ({stop['reason']}). "
+                         + (f"Your last attempt is in commit {stop['head'][:8]}. " if stop["head"] != stop["base"] else "")
+                         + f"Since then the developer has changed:\n\n{self.diff(stop['head'], 'HEAD') or 'nothing'}\n\nKeep their changes.")
             if report:
                 lines.append(f"The check still fails:\n{report}")
         elif cause == "check":
@@ -576,23 +650,37 @@ class Runner:
     # Starting and stopping.
 
     def tidy(self) -> None:
-        """An interrupted agent step's leftovers go to a stash. Otherwise uncommitted changes are the developer's."""
+        """An interrupted agent step's leftovers go to a stash. Otherwise uncommitted changes are the developer's: they
+        stay uncommitted if the run stopped at a step, whose check asks about them first, and are committed if not."""
         dirty = git(self.wt, "status", "--porcelain", *NOT_RUNS)
         broken = [p for p, a in self.rec.dangling() if a != "human"]
         if broken and dirty:
             git(self.wt, "stash", "push", "-u", "-q", "-m", f"jungle: leftovers of {', '.join(broken)}", *NOT_RUNS)
             print(f"{', '.join(broken)} was interrupted; its leftovers are in `git stash list`, in {self.wt}")
-        elif dirty:
+        elif dirty and not self.stopped():
             commit(self.wt, "the developer's changes", bot=False)
 
     def stop(self, e: Stop) -> dict:
-        """Commits the last attempt as it was, unchecked, so what the developer changes after it is theirs alone."""
-        base = git(self.wt, "rev-parse", "HEAD")
-        commit(self.wt, f"{e.path or 'run'}: the last attempt, as the run stopped")
-        self.rec.add(stop=e.path, reason=str(e), base=base, head=git(self.wt, "rev-parse", "HEAD"))
+        """Commits the last attempt as it was, unchecked, so what the developer changes after it is theirs alone. If
+        nothing ran since the run last stopped here, there's no attempt: what's uncommitted is the developer's."""
+        if (prev := self.stopped()) and prev["stop"] == e.path:
+            base, head = prev["base"], prev["head"]
+        elif prev:
+            base = head = git(self.wt, "rev-parse", "HEAD")
+        else:
+            base = git(self.wt, "rev-parse", "HEAD")
+            commit(self.wt, f"{e.path or 'run'}: the last attempt, as the run stopped")
+            head = git(self.wt, "rev-parse", "HEAD")
+        self.rec.add(stop=e.path, reason=str(e), base=base, head=head)
         commit(self.wt, f"stopped: {first_line(str(e))}"[:72], self.rec.dir.relative_to(self.wt).as_posix())
         self.push()
         return self.result("stopped", str(e))
+
+    def stopped(self) -> dict | None:
+        """The latest stop, if it was at a step and nothing has run since."""
+        i, x = next(((i, x) for i, x in reversed(list(enumerate(self.rec.lines))) if "stop" in x), (0, None))
+        idle = x and x["stop"] and not any("started" in y or "step" in y for y in self.rec.lines[i:])
+        return x if idle else None
 
     def finish(self) -> dict:
         self.push()
@@ -600,7 +688,9 @@ class Runner:
 
     def result(self, status: str, reason: str, **extra) -> dict:
         return {"status": status, "reason": reason, "change": self.change, "branch": self.branch, "worktree": self.wt,
-                "usd": round(self.rec.spent(), 4), "open": self.open_items(self.rec.outputs()), **extra}
+                "usd": round(self.rec.spent(), 4), "open": self.open_items(self.rec.outputs()),
+                "aside": [x for x in git(self.wt, "stash", "list", "--format=%h %s").splitlines() if f"On {self.branch}: {STASHED}" in x],
+                **extra}
 
     def push(self) -> None:
         if "origin" not in git(self.wt, "remote").split():
@@ -664,6 +754,9 @@ def worktree(repo: str, change: str, task: str | None) -> str:
                 (dst / "intent.md").write_text(task.strip() + "\n")
             commit(wt, f"{change}: the intent", bot=False)
     if remote and not git_ok(wt, "merge", "--ff-only", "-q", f"origin/{branch}"):
+        if git_ok(wt, "merge-base", "--is-ancestor", "HEAD", f"origin/{branch}"):
+            raise SystemExit(f"origin has new commits on {branch}, but uncommitted changes in {wt} are in the way:\n"
+                             f"{git(wt, 'status', '--short')}\nRun `git stash push -u` there, run again, then `git stash pop`")
         raise SystemExit(f"{branch} here and on origin have diverged; reconcile them in {wt}, then run again")
     if not Path(wt, "changes", change, "intent.md").is_file():
         raise SystemExit(f"changes/{change}/intent.md is missing in {wt}")

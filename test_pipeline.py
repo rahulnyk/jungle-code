@@ -369,14 +369,22 @@ def test_after_a_stop_a_fix_the_developer_committed_counts(repo):
     assert go(repo, run, "add-numbers")["status"] == "done" and [c.name for c in calls].count("dev_red") == 3
 
 
-def test_after_a_stop_the_developers_fix_outside_the_scope_is_theirs(repo):
+def test_after_a_stop_the_developers_file_outside_the_scope_is_set_aside_with_no_one_to_ask(repo):
     wrong = "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 6\n"
-    run, calls = fake({"dev_red": [{"files": {"tests/test_calc.py": wrong}}], "dev_green": [GREEN] * 3, "reviewer": [OK]})
+    run, calls = fake({"dev_red": [{"files": {"tests/test_calc.py": wrong}}], "dev_green": [GREEN] * 6, "reviewer": [OK]})
     out = go(repo, run)
     assert "green still fails after 3 rounds: the tests fail" in out["reason"]
-    Path(out["worktree"], "tests/test_calc.py").write_text(CALC_TEST)  # the developer fixes red's test, by hand
+    wt = out["worktree"]
+    Path(wt, "tests/test_calc.py").write_text(CALC_TEST)  # the developer fixes red's test by hand, and isn't asked
+    out = go(repo, run, "add-numbers")  # so the run tests green against red's test as committed, and it still fails
+    assert "green still fails after 3 rounds: the tests fail" in out["reason"]
+    assert [x.split(" ", 1)[1] for x in out["aside"]] == ["On jungle/add-numbers: jungle: your changes to tests/test_calc.py, set aside"]
+    assert "the developer's own changes to tests/test_calc.py. They're in `git stash list`" in calls[4].prompt
+    assert Path(wt, "tests/test_calc.py").read_text() == wrong  # the committed version
+    pipeline.git(wt, "stash", "pop", "-q")  # the developer brings it back, and commits it
+    pipeline.commit(wt, "my fix to red's test", bot=False)
     out = go(repo, run, "add-numbers")
-    assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 3
+    assert out["status"] == "done" and out["aside"] == [] and [c.name for c in calls].count("dev_green") == 6
 
 
 def test_a_budget_stop_then_the_developers_fix(repo):
@@ -387,9 +395,32 @@ def test_a_budget_stop_then_the_developers_fix(repo):
     out = go(repo, run)
     assert "budget" in out["reason"]
     wt = out["worktree"]
-    Path(wt, ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\n")
     Path(wt, "src/calc.py").write_text(CALC_SRC)
-    assert go(repo, run, "add-numbers")["status"] == "done" and [c.name for c in calls].count("dev_green") == 2
+    Path(wt, ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\n")
+    out = go(repo, run, "add-numbers")  # an uncommitted budget isn't the run's: it stops again, and commits nothing
+    assert "commit a higher budget_usd.change" in out["reason"]
+    assert sorted(pipeline.uncommitted(wt)) == [".jungle/config.yaml", "src/calc.py"]
+    first, again = [x for x in record(out) if "stop" in x]
+    assert (again["base"], again["head"]) == (first["base"], first["head"])  # the check still sees green's last attempt
+    pipeline.commit(wt, "more budget", ".jungle/config.yaml", bot=False)
+    out = go(repo, run, "add-numbers")
+    assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 2 and out["aside"] == []
+
+
+def test_a_budget_stop_before_a_step_ran_then_the_developers_fix(repo):
+    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nbudget_usd: {{change: 0.4}}\n")
+    pipeline.commit(repo, "budget", bot=False)
+    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    out = go(repo, run)
+    assert "budget" in out["reason"] and [c.name for c in calls] == ["dev_red"]
+    wt = out["worktree"]
+    Path(wt, ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\n")
+    pipeline.commit(wt, "more budget", bot=False)
+    Path(wt, "src").mkdir(exist_ok=True)  # git doesn't keep an empty folder
+    Path(wt, "src/calc.py").write_text(CALC_SRC)  # the developer writes green themselves; green still runs once
+    out = go(repo, run, "add-numbers")
+    assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 1
+    assert "Your last attempt" not in calls[1].prompt and "Since then the developer has changed" in calls[1].prompt
 
 
 def test_a_read_agent_that_writes_fails_and_its_files_are_stashed(repo):
@@ -437,3 +468,22 @@ def test_record_files_are_numbered_in_order(repo):
     out = go(repo, run, "add-numbers")
     names = sorted(p.name for p in Path(out["worktree"], "changes/add-numbers/runs").glob("*.jsonl"))
     assert [n[:5] for n in names] == ["0001-", "0002-"]
+
+
+def test_a_stop_counts_as_over_once_a_step_has_a_result_since(repo):
+    r = pipeline.Runner.__new__(pipeline.Runner)
+    r.rec = SimpleNamespace(lines=[{"run": "x"}, {"stop": "green"}])
+    assert r.stopped() == {"stop": "green"}
+    r.rec.lines.append({"step": "green", "agent": "dev_green", "status": "done", "by": "developer"})
+    assert r.stopped() is None
+
+
+def test_a_check_that_cant_set_the_developers_changes_aside_stops_with_nothing_committed(repo, workflows):
+    workflows("settle", [{"id": "green", "agent": "dev_green", "check": '[ -z "$JUNGLE_STOP" ] || exit 3; exit 1'}])
+    run, calls = fake({"dev_green": [GREEN] * 3})
+    out = go(repo, run, workflow="settle")
+    assert "green still fails after 3 rounds" in out["reason"]
+    Path(out["worktree"], "notes.md").write_text("mine\n")
+    out = go(repo, run, "add-numbers")
+    assert "green's check couldn't set your changes aside, so nothing was committed" in out["reason"]
+    assert pipeline.uncommitted(out["worktree"]) == ["notes.md"] and len(calls) == 3
