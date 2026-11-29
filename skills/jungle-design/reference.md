@@ -7,7 +7,7 @@ uv run jungle check                      # every agent and workflow
 uv run jungle check workflows/tdd.yaml   # one file; a workflow also prints its step graph
 ```
 
-Before creating anything, list what exists (`agents/`, `workflows/`, `templates/`, `skills/`, `skills.lock`) and reuse it. A new agent is the last resort.
+Before creating anything, list what exists (`agents/`, `workflows/`, `templates/`, `skills/`) and reuse it. A new agent is the last resort.
 
 ## Agents: `agents/<name>.md`
 
@@ -35,7 +35,7 @@ You are a code reviewer. ...
 | `effort` | no | the harness's reasoning effort: `low` · `medium` · `high` · `xhigh` · `max` |
 | `budget_usd` | no, 1 | the most one attempt may spend |
 | `max_turns` | no, 30 | the most turns one attempt may take |
-| `skills` | no, [] | skill names; each must be in `skills/` or `skills.lock` |
+| `skills` | no, [] | skill names; each must be in `skills/` |
 
 Unknown fields are errors, so a typo can't silently do nothing. Keep the prompt short and specific: what the agent is, what it may touch, and what it finishes with. The target repo's `AGENTS.md` (or `CLAUDE.md`) supplies the repo's conventions, and the runner adds the rest to every prompt (see *What every step is told* below), so don't repeat either here.
 
@@ -76,7 +76,7 @@ Any step can also have these:
 | `needs` | the IDs of steps that must be done first. When a step runs again, every step that needs it runs again too. |
 | `check` | a command run after the step, such as `jungle gate --only tests --expect fail`. A non-zero exit runs the step again, with the command's output as the failure report. |
 | `back_to` | a step this one needs, directly or further back, with one agent. Blocker or major findings in this step's output, or the developer's changes at a human step, send the work back there. Every human step has one. Not on a `workflow` step. |
-| `for_each` | a file in the change folder that lists items, such as the pieces of work in `plan.md`. Only on a `workflow` step: the workflow runs once per item, one after another, in the order the items' `after:` lines set. |
+| `for_each` | a file in the change folder that lists items, such as the pieces of work in `plan.md`. Only on a `workflow` step: the workflow runs once per item, one after another, in file order. |
 
 An agent step can also take `template` (a file under `templates/` for the agent to fill in), `skills` (on top of the agent's own) and `model` (overriding the agent's).
 
@@ -103,11 +103,10 @@ The runner builds each agent's prompt from: the change folder and its intent; fo
 
 ### Items for `for_each`
 
-An item is a heading that starts with its ID, a capital letter or letters and a number. Its text runs to the next heading of the same level. An `after:` line lists the items it waits on; otherwise items run in file order.
+An item is a heading that starts with its ID, a capital letter or letters and a number. Its text runs to the next heading of the same level. Items run in file order, so write them in the order they should be built.
 
 ```markdown
 ### W2: partial refunds
-after: W1
 - AC-3: a partial refund settles in the original currency
 ```
 
@@ -121,7 +120,9 @@ Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must ne
   3. review: reviewer  [back to green]
 ```
 
-`jungle gate --only <dir>... --expect pass|fail [--test-cmd …]` is the check for code steps. It fails if the step changed files outside `--only` (the run record doesn't count), or if the test suite didn't end as expected. `--only tests` means the repo's `paths.tests`, and the test command defaults to its `test_cmd`. With `--expect fail`, the step must have changed something, the failing run must name the new test files (so a broken test command doesn't pass), and every `AC-n` in `.jungle/out/item.md` needs a test named with it (`test_ac_3_…`, `AC-3 …`) that fails. After a stop, the runner sets `JUNGLE_BASE`, so the check sees the step's whole change, the last attempt included. Only an agent's changes count against `--only`: an uncommitted file, or one the stopped attempt (up to `JUNGLE_HEAD`) changed that no one has committed to since. The developer's commits are theirs. A check never prompts. `paths` comes from the committed config, and the run's budget and rounds do too.
+`jungle gate --only <dir>... --expect pass|fail [--test-cmd …]` is the check for code steps. It fails if the step changed files outside `--only` (the run record doesn't count), or if the test suite didn't end as expected. `--only tests` means the repo's `paths.tests`, and the test command defaults to its `test_cmd`. With `--expect fail`, the step must have changed something, and the failing run must name the new test files (so a broken test command doesn't pass). Passing, it prints the test run. After a stop, the runner sets `JUNGLE_BASE`, so the check sees the step's whole change, the last attempt included. Only an agent's changes count against `--only`: an uncommitted file, or one the stopped attempt (up to `JUNGLE_HEAD`) changed that no one has committed to since. The developer's commits are theirs. A check never prompts. `paths` comes from the committed config, and the run's budget and rounds do too.
+
+A workflow's own check scripts live beside it. The runner sets `$JUNGLE_ENGINE`, jungle-code's folder, for every `run` and `check`, so the `tdd` example's red check is `python3 "$JUNGLE_ENGINE/workflows/tdd_red.py"`: `jungle gate --only tests --expect fail`, then every `AC-n` in `.jungle/out/item.md` (the piece of work) needs a test named with it (`test_ac_3_…`, `AC-3 …`) among the files the step changed, and that test must fail. A pack's scripts are under `$JUNGLE_PACK`, and a repo's are in the repo.
 
 ## Config: `jungle.yaml` and `.jungle/config.yaml`
 
@@ -140,13 +141,7 @@ A template is the skeleton of the document an agent step writes, with its headin
 
 ## Skills
 
-A skill is an Agent Skills folder with a `SKILL.md`. It's either our own, in `skills/<name>/`, or pinned from another repo in `skills.lock`:
-
-```yaml
-tdd: {git: github.com/mattpocock/skills, path: skills/engineering/tdd, rev: 3f2a1c9}
-```
-
-The lock is the allowlist: an agent or step can name only skills that are in it or in `skills/`.
+A skill is an Agent Skills folder with a `SKILL.md`, in `skills/<name>/`. To use someone else's skill, vendor it: copy the folder, note the upstream repo and commit in its `SKILL.md` or beside it, and review it as a PR. The commit is the pin. An agent or step can name only skills in `skills/`.
 
 ## Eval cases: `evals/<agent>/<case>.yaml`
 
@@ -170,4 +165,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle check` doesn't check documents' sections yet, so eval cases use plain commands such as `grep`. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. Model tiers (`fast` · `balanced` · `deep`) aren't resolved, so use an exact model ID. `jungle check` rejects the `harness` and `mcp` fields. Of a repo's `.jungle/`, only `config.yaml` is read; its `agents/`, `workflows/` and `skills.lock` aren't yet. `skills.lock` is going away: to use someone else's skill, vendor its folder into `skills/` (ARCHITECTURE.md §6).
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle check` doesn't check documents' sections yet, so eval cases use plain commands such as `grep`. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. Model tiers (`fast` · `balanced` · `deep`) aren't resolved, so use an exact model ID. `jungle check` rejects the `harness` and `mcp` fields. Of a repo's `.jungle/`, only `config.yaml` is read; its `agents/` and `workflows/` aren't yet.

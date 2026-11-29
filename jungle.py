@@ -11,7 +11,6 @@ workflow's step graph. The formats are in skills/jungle-design/reference.md.
 """
 import argparse
 import os
-import re
 import sys
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -22,22 +21,21 @@ import pipeline
 import roles
 
 ROOT = Path(__file__).parent
-WORKFLOWS, TEMPLATES, SKILLS, SKILLS_LOCK = ROOT / "workflows", ROOT / "templates", ROOT / "skills", ROOT / "skills.lock"
+WORKFLOWS, TEMPLATES, SKILLS = ROOT / "workflows", ROOT / "templates", ROOT / "skills"
 STEP_TYPES = ("agent", "run", "workflow", "human")
 FIELDS = {"id", *STEP_TYPES, "needs", "check", "back_to", "for_each"}
 AGENT_FIELDS = {"template", "skills", "model"}  # what an agent step's agent is given
 
 
 def skill_names() -> set[str]:
-    locked = set(yaml.safe_load(SKILLS_LOCK.read_text()) or {}) if SKILLS_LOCK.exists() else set()
-    return locked | {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
+    return {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
 
 
 def missing_skills(where: str, skills) -> list[str]:
     if not isinstance(skills, list):
         return [f"{where}: `skills` must be a list"]
     known = list(skill_names())  # a list, so an unhashable name is an error line, not a crash
-    return [f"{where}: skill {s!r} isn't in skills/ or skills.lock" for s in skills if s not in known]
+    return [f"{where}: skill {s!r} isn't in skills/" for s in skills if s not in known]
 
 
 def check_agent(path: Path) -> list[str]:
@@ -187,8 +185,7 @@ def check_workflow(path: Path) -> tuple[list[str], list[str]]:
 
 def gate(cwd: str, only: list[str], expect: str, test_cmd: str | None = None) -> tuple[bool, str]:
     """A step's check: what changed is all under `only`, and the tests pass or fail as expected. `only` and the
-    test command come from the repo's config (`paths`, `test_cmd`). With --expect fail, each AC-n of the piece
-    in .jungle/out/item.md must also have a test named with it, and that test must fail."""
+    test command come from the repo's config (`paths`, `test_cmd`). Passing, the report is the test run."""
     only = [pipeline.config(cwd, "HEAD")["paths"].get(d, d) for d in only]
     try:
         files = pipeline.gate_scope(cwd, only)
@@ -204,28 +201,9 @@ def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: st
     passed = not rc
     if passed != (expect == "pass"):
         return False, ("the tests pass, so they don't test the change" if passed else "the tests fail") + f":\n{out}"
-    if expect == "fail" and not any(f in out for f in files):  # ponytail: as for AC-n below, the run names what failed
+    if expect == "fail" and not any(f in out for f in files):  # ponytail: assumes the run names the files that failed
         return False, f"the test run failed, but not in the new tests ({', '.join(files)}); is the test command right?\n{out}"
-    return untested(cwd, only, out) if expect == "fail" else (True, "ok")
-
-
-def untested(cwd: str, dirs: list[str], out: str) -> tuple[bool, str]:
-    """The red check for a piece: every AC-n it names has a test named with it, and that test fails."""
-    item = Path(cwd, roles.OUT, "item.md")
-    ids = list(dict.fromkeys(re.findall(r"\bAC-(\d+)\b", item.read_text()))) if item.is_file() else []
-    named = lambda n, s: re.search(rf"(?<![a-z])ac[-_ ]?0*{n}(?!\d)", s, re.I)  # noqa: E731  AC-3, ac_3, test_ac_03
-    tests = {p.relative_to(cwd).as_posix(): p.read_text(errors="ignore") for d in dirs for p in Path(cwd, d).rglob("*")
-             if p.is_file() and "__pycache__" not in p.parts}
-    missing = [f"AC-{n}" for n in ids if not any(named(n, t) for t in tests.values())]
-    # ponytail: a test fails if the run prints its name, or prints its file bare (`ERROR tests/x.py`, an import error);
-    # `path::test` and `path:12:` are other tests. Exact for pytest, which prints only failures; run each AC on its
-    # own if a runner prints passing tests too.
-    failing = lambda n: named(n, out) or any(named(n, t) and re.search(re.escape(f) + "(?!:)", out) for f, t in tests.items())  # noqa: E731
-    passing = [f"AC-{n}" for n in ids if f"AC-{n}" not in missing and not failing(n)]
-    if not missing and not passing:
-        return True, "ok"
-    return False, " ".join([*([f"No test is named with {', '.join(missing)}."] if missing else []),
-                            *([f"The tests for {', '.join(passing)} don't fail."] if passing else [])]) + f"\n{out}"
+    return True, out
 
 
 def load_env() -> None:

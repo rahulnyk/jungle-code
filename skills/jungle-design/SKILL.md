@@ -9,7 +9,7 @@ You add to jungle-code's library: agents in `agents/`, workflows in `workflows/`
 ## Procedure
 
 1. **Interview the person briefly.** Ask only what you can't find out yourself: what goes in, what should come out, who reads it, and what a good result looks like. Ask once, a few questions at a time. If nobody is there to answer, as in a headless run, skip the interview and list your assumptions in your summary.
-2. **List what exists, and reuse before creating.** Read `agents/`, `workflows/`, `templates/`, `skills/` and `skills.lock`. Pick the first of these that does the job:
+2. **List what exists, and reuse before creating.** Read `agents/`, `workflows/`, `templates/` and `skills/`. Pick the first of these that does the job:
    1. an existing workflow, as it is or with a step added;
    2. an existing agent, given a different `template`, `skills` or `model` on a step;
    3. a new template for an existing agent;

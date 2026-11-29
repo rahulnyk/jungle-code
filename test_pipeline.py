@@ -99,7 +99,7 @@ def test_happy_path(repo):
     assert log(out) == ["agent-harness: review: reviewer did it", "agent-harness: green: dev_green did it",
                         "agent-harness: red: dev_red did it", "dev: add-numbers: the intent"]
     red, review = calls[0].prompt, calls[2].prompt
-    assert "add numbers" in red and "`jungle gate --only tests --expect fail`" in red and "Finish by writing .jungle/out/red.dev_red.yaml" in red
+    assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/workflows/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.yaml" in red
     assert "- red (dev_red): dev_red did it" in review and "- green (dev_green): dev_green did it" in review
     lines = [x for x in record(out) if "usd" in x]
     assert [(x["step"], x["round"], x["cause"], x["session"]) for x in lines] == [
@@ -280,16 +280,15 @@ PLAN = """# Plan
 
 ## Pieces of work
 
-### W2: subtract
-after: W1
-- AC-2: sub(3, 2) is 1
-
 ### W1: add
 - AC-1: add(2, 3) is 5
+
+### W2: subtract
+- AC-2: sub(3, 2) is 1
 """
 
 
-def test_for_each_runs_pieces_in_after_order_with_the_ac_check(repo, workflows):
+def test_for_each_runs_pieces_in_file_order_with_the_ac_check(repo, workflows):
     workflows("build", [{"id": "plan", "agent": "dev_green"}, {"id": "build", "workflow": "tdd", "needs": ["plan"], "for_each": "plan.md"}])
     add_test = "def test_ac_1_add():\n    from calc import add\n    assert add(2, 3) == 5\n"
     sub_test = "from calc import sub\n\ndef test_ac_2_sub():\n    assert sub(3, 2) == 1\n"  # fails at collection
@@ -310,14 +309,8 @@ def test_for_each_runs_pieces_in_after_order_with_the_ac_check(repo, workflows):
 def test_items(tmp_path):
     p = tmp_path / "plan.md"
     p.write_text(PLAN)
-    assert [(i, a) for i, _, a in pipeline.items(p)] == [("W1", []), ("W2", ["W1"])]
-    assert pipeline.items(p)[1][1].startswith("### W2: subtract\nafter: W1")
-    p.write_text("### W1: a\n**After:** W2\n### W2: b\nafter: W1\n")
-    with pytest.raises(pipeline.Stop, match="cycle"):
-        pipeline.items(p)
-    p.write_text("### W1: a\nafter: W9\n")
-    with pytest.raises(pipeline.Stop, match="W9"):
-        pipeline.items(p)
+    assert [i for i, _ in pipeline.items(p)] == ["W1", "W2"]
+    assert pipeline.items(p)[1][1] == "### W2: subtract\n- AC-2: sub(3, 2) is 1"
 
 
 def test_cost(repo):
