@@ -75,6 +75,27 @@ def test_bad_workflow(tmp_path):
         assert expected in errs, expected
 
 
+def test_check_a_document_against_its_template(tmp_path, capsys):
+    t = write(tmp_path / "plan.md", """
+        # Plan <!-- 15 words -->
+        ## Pieces of work
+        One heading per piece.
+        ```yaml
+        # a comment in a code block, not a heading
+        ```
+        ## Open questions <!-- 3 words -->
+        """)
+    d = write(tmp_path / "doc.md", "# Plan: refunds\n## Pieces of work\n### W1: a\n## Open questions\none two three four\n")
+    assert jungle.main(["check", str(d), "--template", str(t)]) == 1
+    assert capsys.readouterr().out == f"{d}: `Open questions` has 4 words, over the template's cap of 3\n"
+    write(d, "# Plan: refunds\n## Pieces of work\n### W1: a <!-- a comment isn't counted -->\nmore words here, and still more\n## Open questions\nnone\n")
+    assert jungle.main(["check", str(d), "--template", str(t)]) == 1
+    assert "it has 16 words, over the template's cap of 15" in capsys.readouterr().out
+    write(d, "# Plan\n## Open questions\nnone\n")
+    assert jungle.main(["check", str(d), "--template", str(t)]) == 1
+    assert "it has no `## Pieces of work` section" in capsys.readouterr().out
+
+
 def test_cycle(tmp_path):
     w = write(tmp_path / "w.yaml", """
         name: w

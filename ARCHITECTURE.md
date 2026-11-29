@@ -207,7 +207,7 @@ You are a critic. ...
 |---|---|---|---|
 | `designer` | Tha | Writes agents, workflows and templates on request, reusing what exists first (`jungle design`) | ✅ |
 | `reviewer` | Rikki-Tikki-Tavi | Reviews a code change for bugs | ✅ |
-| `critic` | Mang | Critiques documents against the rubric its step's `template` gives it: stage checks, spec and plan review, standards, the eval judge | Phase 1 |
+| `critic` | Mang | Critiques documents against the rubric its step's `template` gives it: stage checks, spec and plan review, standards, the eval judge | ✅ |
 | `librarian` | Baloo | Writes each change's `knowledge.md`; seeds, compiles and tidies the wiki (§10) | Phase 2 |
 | `coach` | Kotick | Learns from run records; proposes changes to agents, skills, workflows, tiers and `AGENTS.md`, with eval tables (§11) | Phase 3 |
 
@@ -282,7 +282,7 @@ Four rules keep adapters small:
 |---|---|
 | The step output exists and is valid | the step runs again |
 | The step's `check`, such as `jungle gate --only src --expect pass`: only an agent's changes inside the scope, and the tests end as expected | the step runs again; after the last round, the run stops |
-| A document's sections and word caps, from its template: `jungle check <doc> --template t` (Phase 1). It's how change documents and wiki pages stay short. | the writer runs again |
+| A document's sections and word caps, from its template: `jungle check <doc> --template t`, run by the runner after every writer's step with a template. It's how change documents and wiki pages stay short. | the writer runs again |
 | Blocker or major findings | `back_to` the writer; after the last round they travel forward |
 | The change budget | the run stops |
 
@@ -378,7 +378,7 @@ checks:
 
 ```
 jungle run <id | "task"> [--workflow w]   # start or continue a change; at a human step, opens the session
-jungle check [<file> ...] [--template t]  # agents and workflows; documents and wiki pages against a template (Phase 1)
+jungle check [<file> ...] [--template t]  # agents and workflows; documents and wiki pages against a template
 jungle gate --only <dir> --expect pass|fail   # a code step's check: scope and tests
 jungle cost [<id>] [--by …]
 jungle design "<what you want>"            # the designer, interactively
@@ -397,8 +397,8 @@ Each phase is small, and its "done when" tests the substrate on real use.
 ### Phase 1: finish the substrate
 - ✅ The lookup order: repo `.jungle/` → `$JUNGLE_PACK` → engine, for agents, workflows, templates and skills.
 - ✅ Tiers, and moving up a tier on a failed check. Dev agents default to `balanced`.
-- The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
-- The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
+- ✅ The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
+- ✅ The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
 - ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, drop `after:` from `for_each` items, and drop `skills.lock`.
 - **Done when** the designer writes a writer → critic → human workflow into a target repo's `.jungle/`, and it runs end to end on a real intent.
 

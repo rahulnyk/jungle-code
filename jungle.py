@@ -3,6 +3,7 @@
     jungle run <id | "task"> [--workflow tdd] [--no-chat]   # start or continue a change, from its repo
     jungle cost [<id>] [--by agent|model|step|workflow]     # what changes cost, from their run records
     jungle check [file ...]                  # no files: every agent and workflow this repo can use
+    jungle check <doc> --template t          # a document's sections and word caps, from its template
     jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
     jungle design "<what you want>"          # opens the designer in your harness, in the repo you're in
 
@@ -249,6 +250,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check", help="validate agent and workflow files")
     c.add_argument("files", nargs="*", type=Path, help="default: every agent and workflow this repo can use")
+    c.add_argument("--template", help="check the files as documents against this template")
     g = sub.add_parser("gate", help="check what a step changed, and whether the tests pass or fail")
     g.add_argument("--only", nargs="+", required=True, metavar="DIR", help="the only directories the step may change")
     g.add_argument("--expect", choices=["pass", "fail"], required=True, help="how the test suite should end")
@@ -277,6 +279,13 @@ def main(argv: list[str] | None = None) -> int:
         ok, report = gate(".", a.only, a.expect, a.test_cmd)
         print(report)
         return 0 if ok else 1
+    if a.template:
+        if not (t := roles.find(".", "templates", a.template) or (Path(a.template) if Path(a.template).is_file() else None)):
+            print(f"no template {a.template!r} in any templates/")
+            return 1
+        errs = [f"{f}: {e}" for f in a.files for e in pipeline.doc_errors(f, t)]
+        print(*errs or ["ok"], sep="\n")
+        return 1 if errs else 0
     return 0 if check(a.files or [Path(shown(p)) for p in visible(".")]) else 1
 
 
