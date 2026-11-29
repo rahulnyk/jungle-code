@@ -4,22 +4,19 @@ An autonomous coding harness built on the Claude Agent SDK: workflows of agents 
 
 ## The pack
 
+Jungle Code is a substrate: a small engine, five core agents, and formats for everything else. An org's own agents and workflows are written by the designer, on request.
+
 | Character | Role | Status |
 |---|---|---|
-| **Akela**, the pack leader | Supervisor: the workflow runner, with its checks, loops, run record and ledger (`jungle run`, `pipeline.py`) | ✅ Phase 1 |
-| **Mowgli**, the man-cub | Developer: `dev_red` writes failing tests, `dev_green` makes them pass | ✅ v0.1 |
-| **Rikki-Tikki-Tavi**, the mongoose | Reviewer: hunts bugs (`reviewer`) | ✅ v0.1 |
-| **Raksha**, Mother Wolf | Product manager: turns an intent into the PRD, checked against the wiki and the code (`prd_writer`) | planned |
-| **Bagheera**, the panther | Team lead: writes the plan, design included (`planner`) | planned |
-| **Hathi**, the elephant | Architect: keeps the Law of the Jungle; checks plans that change the dependency graph (`architect`) | planned |
-| **Kaa**, the python | Security: probes every hole (`security`) | planned |
-| **Baloo**, the bear | Librarian: seeds the wiki, compiles merged changes into the team's wiki batch, and tidies it (`librarian`) | planned |
-| **Chil**, the kite | Triage: scouts incoming intents | planned |
-| **Tha**, First of the Elephants, who made the Jungle | Designer: creates agents, workflows and templates, reusing existing ones first (`designer`, `jungle design`) | ✅ Phase 1 |
-| **Mang**, the bat | Spec reviewer: checks requirements, plan and tasks against each other before build (`spec_reviewer`) | planned |
-| **Kotick**, the White Seal | Coach: learns from runs; proposes changes to prompts, skills, models and workflows, plus new evals and new agents (`coach`) | planned |
+| **Akela**, the pack leader | The workflow runner: checks, loops, state in git, the ledger (`jungle run`, `pipeline.py`) | ✅ |
+| **Tha**, First of the Elephants, who made the Jungle | Designer: writes agents, workflows and templates, reusing what exists first (`designer`, `jungle design`) | ✅ |
+| **Rikki-Tikki-Tavi**, the mongoose | Reviewer: hunts bugs in a code change (`reviewer`) | ✅ |
+| **Mang**, the bat | Critic: checks documents against the rubric its step gives it (`critic`) | Phase 1 |
+| **Baloo**, the bear | Librarian: keeps the wiki, from each change's `knowledge.md` to the team's batch (`librarian`) | Phase 2 |
+| **Kotick**, the White Seal | Coach: learns from runs and proposes better agents, with eval tables (`coach`) | Phase 3 |
+| **Mowgli**, the man-cub | The example `tdd` workflow: `dev_red` writes failing tests, `dev_green` makes them pass | ✅ |
 
-The wiki is *The Law of the Jungle*. In code, roles keep their functional names (`dev_red`, `reviewer`, …) so they're obvious at 3am. The target architecture, from intent to wiki, is in [ARCHITECTURE.md](ARCHITECTURE.md). [DESIGN.md](DESIGN.md) holds the earlier decisions it builds on.
+Raksha, Bagheera, Hathi, Kaa and Chil wait in [IDEAS.md](IDEAS.md) for a team that needs them. The wiki is *The Law of the Jungle*. In code, agents keep functional names (`dev_red`, `reviewer`, …) so they're obvious at 3am. The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **`jungle run "<task>"`** starts a change named after the task and runs `workflows/tdd.yaml` on it: `dev_red` (writes failing tests) → `dev_green` (makes them pass) → `reviewer`. If the reviewer finds a blocker, the change goes back to `dev_green`, for at most 3 runs of green. Every check is run by code, not by trusting the agent:
 
@@ -41,8 +38,8 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows), `gate` (a step's scope and test check) and `design` |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
 | `skills/jungle-design/reference.md` | Every file format, for people and the `designer` |
-| `ARCHITECTURE.md` | Where the pack is heading: workflows, agents, skills, harness adapters, cost, evals, learning and the wiki |
-| `DESIGN.md` | Earlier decisions: PRD drafting, escapes and the wiki |
+| `ARCHITECTURE.md` | The substrate: workflows, agents, skills, adapters, cost, the wiki, the learning loop, evals, and the build plan |
+| `IDEAS.md` | Agents and workflows for the designer to build when a team needs them |
 | `test_pipeline.py` | Offline tests of the runner: a fake adapter replaces the model, and everything else runs for real |
 | `test_jungle.py` | `jungle check` on the shipped files and on broken ones, `jungle gate`, and the CLI |
 
@@ -90,11 +87,10 @@ Defaults are in each agent's frontmatter in `agents/`. Another harness, such as 
 
 ## Roadmap
 
-- ✅ **Phase 0:** agents as files, and the `jungle` CLI with `jungle check`
-- **Phase 1:** the designer (`jungle design`), and two TDD workflows inspired by OpenSpec and spec-kit, run end to end
-- **Phase 2:** evals for every agent, and the coach
-- **Phase 3:** MCP servers, the preflight and the credentials file
-- **Phase 4:** the wiki: seed, compile, tidy
-- **Phase 5:** Codex and Gemini adapters, then CI
+- ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
+- **Phase 1:** finish the substrate: the pack lookup, model tiers, the `critic` and the document check
+- **Phase 2:** the wiki and the `librarian`
+- **Phase 3:** evals and the `coach`
+- **Phase 4:** the Codex adapter and MCP servers, then Gemini
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) §16.
+See [ARCHITECTURE.md](ARCHITECTURE.md) §15.
