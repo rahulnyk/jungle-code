@@ -23,8 +23,8 @@ import yaml
 
 import roles
 
-ROOT = Path(__file__).parent
-SKILLS, WORKFLOWS, TEMPLATES = ROOT / "skills", ROOT / "workflows", ROOT / "templates"
+ROOT = roles.ENGINE
+TIERS = ("fast", "balanced", "deep")  # an agent's `model` is one of these, or an exact model ID
 WORKTREES = Path.home() / ".jungle" / "worktrees"
 OUT = roles.OUT
 NOT_RUNS = ["--", ".", ":(exclude)changes/*/runs/*"]  # every path but the run record
@@ -103,12 +103,12 @@ def skills(cwd, names: list[str]):
             dst = Path(cwd, roles.SKILLS_DIR, name)
             if git(cwd, "ls-files", "--", dst.relative_to(cwd).as_posix()):
                 continue  # the repo's own skill of that name wins
-            if not (SKILLS / name).is_dir():
-                raise FileNotFoundError(f"skill {name!r} isn't in skills/")
+            if not (src := roles.find(cwd, "skills", name)):
+                raise FileNotFoundError(f"skill {name!r} isn't in .jungle/skills/, $JUNGLE_PACK/skills/ or jungle-code's skills/")
             exclude(cwd, f"/{roles.SKILLS_DIR}/{name}/")
             shutil.rmtree(dst, ignore_errors=True)  # a copy left by a run that was killed
             copied.append(dst)
-            shutil.copytree(SKILLS / name, dst)
+            shutil.copytree(src, dst)
         yield
     finally:
         for d in copied:
@@ -198,8 +198,18 @@ def items(path: Path) -> list[tuple[str, str]]:
             for i, m in enumerate(heads)]
 
 
-def load_workflow(name: str) -> dict:
-    return yaml.safe_load((WORKFLOWS / f"{name}.yaml").read_text())
+def load_workflow(name: str, repo) -> dict:
+    if not (p := roles.find(repo, "workflows", f"{name}.yaml")):
+        raise SystemExit(f"no workflow {name!r} in .jungle/workflows/, $JUNGLE_PACK/workflows/ or jungle-code's workflows/; "
+                         "a repo's own must be committed")
+    return yaml.safe_load(p.read_text())
+
+
+def model(cfg: dict, m: str, up: int = 0) -> str:
+    """The model ID for `m`: a tier, moved `up` tiers (as far as the top one), or an exact ID, which stays as it is."""
+    if m not in TIERS:
+        return m
+    return cfg["tiers"][cfg["harness"]][TIERS[min(TIERS.index(m) + up, len(TIERS) - 1)]]
 
 
 def needs(s: dict) -> list[str]:
@@ -338,7 +348,7 @@ class Runner:
     def __init__(self, wt: str, change: str, workflow: str | None, chat: bool, no_chat: bool, models: dict):
         self.wt, self.change, self.branch = wt, change, f"jungle/{change}"
         self.rec = Record(wt, change, workflow)
-        self.wf = load_workflow(self.rec.workflow)
+        self.wf = load_workflow(self.rec.workflow, wt)
         self.chat, self.no_chat, self.models = chat and not no_chat, no_chat, models
 
     async def go(self) -> dict:
@@ -372,7 +382,7 @@ class Runner:
 
     def workflow_step(self, s: dict, path: str, scope: Scope) -> tuple[int, tuple | None]:
         """Runs the workflow a step calls, inline, or once per item of its for_each file, in file order."""
-        child, stamps = load_workflow(s["workflow"]), {}
+        child, stamps = load_workflow(s["workflow"], self.wt), {}
         pieces = items(Path(self.wt, "changes", self.change, s["for_each"])) if "for_each" in s else [(None, None)]
         for iid, text in pieces:
             stamp, action = self.walk(child, f"{path}/{iid}/" if iid else f"{path}/", (iid, text) if iid else scope.item,
@@ -426,7 +436,7 @@ class Runner:
         item = Path(self.wt, OUT, "item.md")  # the piece, for the agent and for `jungle gate`'s AC check
         item.parent.mkdir(parents=True, exist_ok=True)
         item.write_text(scope.item[1] + "\n") if scope.item else item.unlink(missing_ok=True)
-        with skills(self.wt, [*s.get("skills", []), *(k for a in todo if a != "run" for k in roles.load_agent(a).skills)]):
+        with skills(self.wt, [*s.get("skills", []), *(k for a in todo if a != "run" for k in roles.load_agent(a, self.wt).skills)]):
             oks = await asyncio.gather(*(self.one(s, path, scope, a, cause) for a, cause in todo.items()))
         summary = first_line(self.merged(path)["summary"]) or "done"
         if all(oks):
@@ -449,7 +459,7 @@ class Runner:
                 return True
         before = git(self.wt, "status", "--porcelain", *NOT_RUNS)
         self.rec.add(started=path, agent=a, round=rnd, cause=cause, head=git(self.wt, "rev-parse", "HEAD"))
-        t0, r, model = time.time(), None, None
+        t0, r, used = time.time(), None, None
         if a == "run":
             rc, tail = sh(s["run"], self.wt)
             passed = not rc
@@ -457,13 +467,15 @@ class Runner:
             o = output("done", tail[-1500:] or f"`{s['run']}` passed", files=files) if passed else \
                 output("failed", tail[-1500:], files=files, findings=[{"severity": "blocker", "issue": f"`{s['run']}` failed", "fix": tail[-1500:]}])
         else:
-            role = roles.load_agent(a)
-            model = self.models.get(a) or s.get("model") or role.model
+            role = roles.load_agent(a, self.wt)
+            # Each failed round since the step last started afresh moves a tier up one.
+            up = 0 if cause in FRESH else sum(not ok(x) for x in self.rec.counted(path, a))
+            used = model(self.cfg, self.models.get(a) or s.get("model") or role.model, up)
             out = Path(self.wt, OUT, f"{path.replace('/', '.')}.{a}.yaml")
             out.unlink(missing_ok=True)
             prompt = self.prompt(s, path, scope, a, rnd, cause, out, report)
             try:
-                r = await roles.run_role(a, prompt, self.wt, model, self.rec.session(path, a))
+                r = await roles.run_role(a, prompt, self.wt, used, self.rec.session(path, a))
                 o = output("failed", r.error) if r.error else read_output(out)
             except Exception as e:  # the harness failed before it could report
                 o = output("failed", f"{a} didn't finish: {e}")
@@ -476,7 +488,7 @@ class Runner:
             check = {"ok": not rc, "report": rep}
         self.rec.add(step=path, agent=a, round=rnd, cause=cause, status=o["status"], output=o, check=check,
                      session=r.session_id if r else self.rec.session(path, a), change=self.change,
-                     **({"harness": "claude", "model": model, "config": SHA, "tokens": r.tokens if r else {}} if a != "run" else {}),
+                     **({"harness": self.cfg["harness"], "model": used, "config": SHA, "tokens": r.tokens if r else {}} if a != "run" else {}),
                      usd=round(r.cost_usd, 4) if r else 0, secs=round(time.time() - t0, 1))
         return ok(self.rec.lines[-1])
 
@@ -497,8 +509,8 @@ class Runner:
                 raise Stop(self.waiting(path))
         rc = 0
         if self.chat:
-            model = self.models.get(bagent) or b.get("model")
-            rc = roles.interactive(bagent, self.human_prompt(s, shown), self.wt, model, self.rec.session(bpath, bagent))
+            m = model(self.cfg, self.models.get(bagent) or b.get("model") or roles.load_agent(bagent, self.wt).model)
+            rc = roles.interactive(bagent, self.human_prompt(s, shown), self.wt, m, self.rec.session(bpath, bagent))
             commit(self.wt, f"{path}: the developer's review", bot=False)
         elif not self.no_chat:
             raise Stop(self.waiting(path))
@@ -522,8 +534,8 @@ class Runner:
                       for p in scope.given for st, a, o in self.rec.outputs(p)]:
             parts.append("What the steps before this one did:\n" + "\n".join(before))
         if t := s.get("template"):
-            parts.append(f"Fill in this template and write the result to {folder}/{Path(t).name}:\n\n{(TEMPLATES / t).read_text().strip()}")
-        if sk := [*s.get("skills", []), *roles.load_agent(agent).skills]:
+            parts.append(f"Fill in this template and write the result to {folder}/{Path(t).name}:\n\n{roles.find(self.wt, 'templates', t).read_text().strip()}")
+        if sk := [*s.get("skills", []), *roles.load_agent(agent, self.wt).skills]:
             parts.append(f"Use these skills: {', '.join(dict.fromkeys(sk))}.")
         if c := s.get("check"):
             paths = ", ".join(f"`{k}` is {v}/" for k, v in self.cfg["paths"].items())
@@ -741,8 +753,8 @@ def run(cwd: str, arg: str, workflow: str | None = None, no_chat: bool = False, 
     """`jungle run`: start or continue a change in the git repo at `cwd`."""
     repo = git(cwd, "rev-parse", "--show-toplevel")
     change, task = resolve(repo, arg)
-    if not (WORKFLOWS / f"{workflow}.yaml").is_file() and workflow:
-        raise SystemExit(f"no workflow {workflow!r} in workflows/")
+    if workflow:
+        load_workflow(workflow, repo)
     wt = worktree(repo, change, task)
     chat = sys.stdin.isatty() and sys.stdout.isatty() if chat is None else chat
     with lock(wt, change):

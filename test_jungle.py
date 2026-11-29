@@ -23,7 +23,7 @@ def test_shipped_files_pass(capsys):
 
 def test_agents_load_as_before():
     r = roles.load_agent("reviewer")
-    assert (r.model, r.tools, r.budget_usd, r.max_turns) == ("claude-sonnet-5-5", "read", 1, 30)
+    assert (r.model, r.tools, r.budget_usd, r.max_turns) == ("balanced", "read", 1, 30)
     assert r.prompt.startswith("You are a code reviewer.")
     assert roles.load_agent("dev_green").tools == "write"
 
@@ -86,11 +86,23 @@ def test_cycle(tmp_path):
     assert "cycle" in errs[0] and graph == []
 
 
-def test_workflow_that_calls_itself(tmp_path, monkeypatch):
-    monkeypatch.setattr(jungle, "WORKFLOWS", tmp_path)
-    write(tmp_path / "a.yaml", "name: a\nsteps:\n  - {id: s, workflow: b}\n")
-    write(tmp_path / "b.yaml", "name: b\nsteps:\n  - {id: s, workflow: a}\n")
-    assert "calls itself" in jungle.check_workflow(tmp_path / "a.yaml")[0][0]
+def test_workflow_that_calls_itself(tmp_path):
+    d = tmp_path / ".jungle/workflows"
+    d.mkdir(parents=True)
+    write(d / "a.yaml", "name: a\nsteps:\n  - {id: s, workflow: b}\n")
+    write(d / "b.yaml", "name: b\nsteps:\n  - {id: s, workflow: a}\n")
+    assert "calls itself" in jungle.check_workflow(d / "a.yaml", tmp_path)[0][0]
+
+
+def test_check_looks_names_up_in_the_repo_first(tmp_path, capsys, monkeypatch):
+    (tmp_path / ".jungle/agents").mkdir(parents=True)
+    (tmp_path / ".jungle/workflows").mkdir()
+    write(tmp_path / ".jungle/agents/writer.md", "---\nname: writer\ndescription: x\nmodel: deep\ntools: write\n---\nWrite it.\n")
+    write(tmp_path / ".jungle/workflows/spec.yaml", "name: spec\nsteps:\n  - {id: w, agent: writer}\n  - {id: r, agent: reviewer, needs: [w]}\n")
+    monkeypatch.chdir(tmp_path)
+    assert jungle.main(["check"]) == 0
+    out = capsys.readouterr().out
+    assert ".jungle/workflows/spec.yaml: ok" in out and f"{jungle.ROOT}/workflows/tdd.yaml: ok" in out
 
 
 def test_graph_numbers_steps_that_run_side_by_side(tmp_path):
@@ -124,13 +136,15 @@ def test_gate(repo):
     assert jungle.gate(str(repo), ["src"], "pass", TEST_CMD)[0]
 
 
-def test_design_opens_the_designer_with_its_skill(repo, monkeypatch):
-    monkeypatch.setattr(jungle, "ROOT", repo)
+def test_design_opens_the_designer_in_the_repo_with_its_skill(repo, monkeypatch):
+    monkeypatch.chdir(repo / "src")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     skill = repo / ".claude/skills/jungle-design/SKILL.md"
     seen = []
-    monkeypatch.setattr(roles, "interactive", lambda name, prompt, cwd: seen.append((name, prompt, cwd, skill.is_file())) or 0)
+    monkeypatch.setattr(roles, "interactive", lambda name, prompt, cwd, m: seen.append((name, prompt, cwd, m, skill.is_file())) or 0)
     assert jungle.main(["design", "an agent that triages intents"]) == 0
-    assert seen == [("designer", "an agent that triages intents", str(repo), True)]
+    assert seen == [("designer", "an agent that triages intents", str(repo), "claude-opus-5-5", True)]
     assert not skill.exists()  # copied for the session only
     assert "/.claude/skills/jungle-design/" in (repo / ".git/info/exclude").read_text()
 
@@ -138,7 +152,7 @@ def test_design_opens_the_designer_with_its_skill(repo, monkeypatch):
 def test_interactive_resumes_with_the_agents_prompt(monkeypatch):
     cmds = []
     monkeypatch.setattr(roles.subprocess, "run", lambda cmd, cwd: cmds.append(cmd) or subprocess.CompletedProcess(cmd, 0))
-    assert roles.interactive("dev_green", "Answer the open questions.", "/w", resume="s1") == 0
+    assert roles.interactive("dev_green", "Answer the open questions.", "/w", "claude-opus-5-5", resume="s1") == 0
     cmd = cmds[0]
     assert cmd[:2] == ["claude", "Answer the open questions."]  # before the variadic --allowed-tools
     assert cmd[cmd.index("--resume") + 1] == "s1" and cmd[cmd.index("--model") + 1] == "claude-opus-5-5"

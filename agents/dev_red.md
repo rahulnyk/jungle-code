@@ -1,7 +1,7 @@
 ---
 name: dev_red
 description: Writes failing tests for a task, the red phase of TDD. Changes tests only.
-model: claude-opus-5-5
+model: balanced
 effort: high
 tools: write
 budget_usd: 3

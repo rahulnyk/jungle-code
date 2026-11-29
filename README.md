@@ -34,7 +34,7 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `roles.py` | Reads agent files; `run_role()` and `interactive()` are the only code that calls a model |
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |
 | `workflows/*.yaml` | Steps with bounded loops and pieces of work. `tdd` is red → green → review; `tdd_red.py` is its red check |
-| `jungle.yaml` | Team defaults: rounds, the change budget, the test command and paths. A repo's `.jungle/config.yaml` overrides them |
+| `jungle.yaml` | Team defaults: the harness and its model tiers, rounds, the change budget, the test command and paths. A repo's `.jungle/config.yaml` overrides them |
 | `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows), `gate` (a step's scope and test check) and `design` |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
 | `skills/jungle-design/reference.md` | Every file format, for people and the `designer` |
@@ -49,7 +49,7 @@ Agents only edit files and write their step output. The runner makes the worktre
 uv sync
 uv run pytest -q                    # offline, costs nothing
 uv run jungle check                 # after editing an agent or workflow
-uv run jungle design "<what you want>"   # the designer, in Claude Code, writes an agent, workflow or template
+uv run jungle design "<what you want>"   # the designer, in Claude Code, writes an agent, workflow or template here
 ```
 
 `jungle run` works on the git repo you're in, so install the CLI once to use it from any repo. The install is editable, so it follows this checkout:
@@ -77,18 +77,22 @@ jungle cost --by agent
 
 The output shows the status (`done` or `stopped`, and why), the change's worktree under `~/.jungle/worktrees/`, what it spent, and anything still open. Continue a stopped change with `jungle run <id>`. For any other repo, set `test_cmd` and `paths` in its `.jungle/config.yaml`.
 
+## Your own agents and workflows
+
+Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/` first, then in your org's pack (`$JUNGLE_PACK`), then in jungle-code. `jungle design "<what you want>"`, run in a repo, writes into its `.jungle/`; run in jungle-code or a pack, into theirs. Commit the files before `jungle run` uses them. Without a terminal, the designer runs headless and lists its assumptions.
+
 ## Swapping models
 
 ```bash
-jungle run "..." --model dev_green=claude-sonnet-5-5 --model reviewer=claude-opus-5-5
+jungle run "..." --model dev_green=claude-sonnet-5-5 --model reviewer=deep
 ```
 
-Defaults are in each agent's frontmatter in `agents/`. Another harness, such as Codex, is another adapter: a `run_role()` and an `interactive()` with the same signatures. `pipeline.py` never sees which harness ran a step.
+An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. `tiers` in `jungle.yaml` maps tiers to models per harness. Each failed round of a step moves a tier up one; the run record has the model each attempt used. Another harness, such as Codex, is another adapter: a `run_role()` and an `interactive()` with the same signatures. `pipeline.py` never sees which harness ran a step.
 
 ## Roadmap
 
 - ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
-- **Phase 1:** finish the substrate: the pack lookup, model tiers, the `critic` and the document check
+- **Phase 1:** finish the substrate: ✅ cleanups, ✅ the pack lookup, ✅ model tiers; the `critic` and the document check
 - **Phase 2:** the wiki and the `librarian`
 - **Phase 3:** evals and the `coach`
 - **Phase 4:** the Codex adapter and MCP servers, then Gemini

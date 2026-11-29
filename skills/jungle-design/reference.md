@@ -3,11 +3,21 @@
 The formats of the files that make up the pack, for people and for the `designer` agent. `jungle check` enforces the fields, names and links on this page, so run it after every edit. It doesn't check values such as `model` or `effort`, which the harness rejects at run time.
 
 ```bash
-uv run jungle check                      # every agent and workflow
-uv run jungle check workflows/tdd.yaml   # one file; a workflow also prints its step graph
+jungle check                      # every agent and workflow the repo you're in can use, with its path
+jungle check workflows/tdd.yaml   # one file; a workflow also prints its step graph
 ```
 
-Before creating anything, list what exists (`agents/`, `workflows/`, `templates/`, `skills/`) and reuse it. A new agent is the last resort.
+## Where files live
+
+Agents, workflows, templates and skills are looked up by name in three layers, first match wins:
+
+| Layer | Folder | For |
+|---|---|---|
+| Repo | the target repo's `.jungle/` (`.jungle/agents/`, `.jungle/workflows/`, …), committed | one repo's own, or an override of a pack's or the engine's |
+| Pack | `$JUNGLE_PACK/` (`agents/`, `workflows/`, …) | an org's own |
+| Engine | jungle-code (`agents/`, `workflows/`, …) | the core agents and the `tdd` example |
+
+Write into the layer you're working in: in jungle-code or a pack, its own folders; in any other repo, its `.jungle/`. Before creating anything, list what exists in all three and reuse it: `jungle check` prints every agent and workflow with its path, and templates and skills sit in the same layers. A new agent is the last resort.
 
 ## Agents: `agents/<name>.md`
 
@@ -30,12 +40,12 @@ You are a code reviewer. ...
 |---|---|---|
 | `name` | yes | the file name without `.md`; snake_case, functional (`dev_red`, not `mowgli`) |
 | `description` | yes | one line: what it writes or returns, from what |
-| `model` | yes | an exact model ID; `--model name=…` overrides it per run |
+| `model` | yes | a tier, `fast` · `balanced` · `deep`, or an exact model ID. A step's `model` overrides it, and `--model name=…` overrides both. A tier moves up one for each failed round of the step, and the run record has the model actually used; an exact ID never moves. |
 | `tools` | yes | `read` (Read, Grep, Glob, plus writing its own step output and running `git diff`, `log` and `show`) or `write` (Read, Grep, Glob, Edit, Write, Bash) |
 | `effort` | no | the harness's reasoning effort: `low` · `medium` · `high` · `xhigh` · `max` |
 | `budget_usd` | no, 1 | the most one attempt may spend |
 | `max_turns` | no, 30 | the most turns one attempt may take |
-| `skills` | no, [] | skill names; each must be in `skills/` |
+| `skills` | no, [] | skill names; each must be in a layer's `skills/` |
 
 Unknown fields are errors, so a typo can't silently do nothing. Keep the prompt short and specific: what the agent is, what it may touch, and what it finishes with. The target repo's `AGENTS.md` (or `CLAUDE.md`) supplies the repo's conventions, and the runner adds the rest to every prompt (see *What every step is told* below), so don't repeat either here.
 
@@ -64,9 +74,9 @@ The top level has `name`, `steps` and an optional `description`. Each step has a
 
 | Field | The step |
 |---|---|
-| `agent` | runs an agent in `agents/`. A list, such as `[reviewer, security]`, runs them side by side on the same input and merges their findings. |
+| `agent` | runs an agent. A list, such as `[reviewer, security]`, runs them side by side on the same input and merges their findings. |
 | `run` | runs a shell command |
-| `workflow` | runs another workflow in `workflows/`, which must not lead back to this one |
+| `workflow` | runs another workflow, which must not lead back to this one |
 | `human` | opens an interactive session with the developer, resuming the `back_to` step's session; the text says what it's for |
 
 Any step can also have these:
@@ -78,7 +88,7 @@ Any step can also have these:
 | `back_to` | a step this one needs, directly or further back, with one agent. Blocker or major findings in this step's output, or the developer's changes at a human step, send the work back there. Every human step has one. Not on a `workflow` step. |
 | `for_each` | a file in the change folder that lists items, such as the pieces of work in `plan.md`. Only on a `workflow` step: the workflow runs once per item, one after another, in file order. |
 
-An agent step can also take `template` (a file under `templates/` for the agent to fill in), `skills` (on top of the agent's own) and `model` (overriding the agent's).
+An agent step can also take `template` (a file in a layer's `templates/` for the agent to fill in), `skills` (on top of the agent's own) and `model` (a tier or an ID, overriding the agent's).
 
 `rounds` in config caps a loop. Each run of a step is a round, whether its check failed, its output failed or a `back_to` sent it back. A rerun only because a step it needs ran again starts a fresh count, and so does the developer stepping in. After the last round, open findings travel forward, and a failing check stops the run for the developer.
 
@@ -130,6 +140,8 @@ A workflow's own check scripts live beside it. The runner sets `$JUNGLE_ENGINE`,
 
 | Key | Default | Meaning |
 |---|---|---|
+| `harness` | `claude` | the adapter that runs agents |
+| `tiers` | `{claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-5, deep: claude-opus-5-5}}` | the model ID for each tier, per harness |
 | `rounds` | 3 | how often a step runs before the developer steps in |
 | `budget_usd` | `{change: 40}` | a change's run stops once its record has spent this |
 | `test_cmd` | `python -m pytest -q --continue-on-collection-errors` | what `jungle gate` runs. A test file that fails to import mustn't stop the others from running, or the `AC-n` check can't see them fail. |
@@ -141,7 +153,7 @@ A template is the skeleton of the document an agent step writes, with its headin
 
 ## Skills
 
-A skill is an Agent Skills folder with a `SKILL.md`, in `skills/<name>/`. To use someone else's skill, vendor it: copy the folder, note the upstream repo and commit in its `SKILL.md` or beside it, and review it as a PR. The commit is the pin. An agent or step can name only skills in `skills/`.
+A skill is an Agent Skills folder with a `SKILL.md`, in a layer's `skills/<name>/`. To use someone else's skill, vendor it: copy the folder, note the upstream repo and commit in its `SKILL.md` or beside it, and review it as a PR. The commit is the pin. An agent or step can name only skills in a layer's `skills/`.
 
 ## Eval cases: `evals/<agent>/<case>.yaml`
 
@@ -165,4 +177,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle check` doesn't check documents' sections yet, so eval cases use plain commands such as `grep`. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. Model tiers (`fast` · `balanced` · `deep`) aren't resolved, so use an exact model ID. `jungle check` rejects the `harness` and `mcp` fields. Of a repo's `.jungle/`, only `config.yaml` is read; its `agents/` and `workflows/` aren't yet.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle check` doesn't check documents' sections yet, so eval cases use plain commands such as `grep`. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
