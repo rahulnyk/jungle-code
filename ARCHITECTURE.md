@@ -33,6 +33,51 @@ Three layers, first match wins:
 
 Today agents, workflows and templates come only from jungle-code. The lookup through the repo and the pack is Phase 1.
 
+The parts, and what passes between them:
+
+```mermaid
+flowchart TD
+    dev(["Developer"])
+    sched(["cron or CI"])
+
+    subgraph engine["jungle-code · the engine"]
+        runner["Runner and CLI · Akela<br>checks · state · ledger · adapters<br>looks up agents and workflows:<br>repo → pack → engine"]
+        core["Core agents and workflows<br>designer · critic · reviewer<br>librarian · coach<br>wiki page templates"]
+    end
+
+    subgraph pack["Org pack · $JUNGLE_PACK"]
+        packfiles["The org's agents · workflows<br>templates · skills · evals"]
+    end
+
+    subgraph laptop["Laptop or CI machine"]
+        harness["Coding harness<br>Claude Code · Codex · Gemini CLI<br>with its own logins"]
+        cache[("~/.jungle<br>worktrees · wiki clone")]
+    end
+
+    mcp(["MCP servers<br>Jira · Confluence · …"])
+
+    subgraph target["Target repo"]
+        dotjungle[".jungle/<br>config · overrides"]
+        change["changes/‹id›/<br>intent · documents<br>knowledge.md · runs/"]
+        code["Code · AGENTS.md"]
+    end
+
+    subgraph wiki["Wiki repo · the Law of the Jungle"]
+        pages["OKF pages<br>service · feature · decision<br>lesson · concept"]
+        standards["standards/<br>owned by the council"]
+    end
+
+    dev -->|"jungle run<br>human steps"| runner
+    sched -->|"wiki-compile<br>improve"| runner
+    core -->|"designer writes<br>agents and workflows"| packfiles
+    runner -->|"each step,<br>via an adapter"| harness
+    harness -->|"tools, via<br>its login"| mcp
+    cache -.->|"read by<br>every step"| harness
+    harness -->|"works in<br>a worktree"| change
+    change -->|"librarian: knowledge.md<br>→ batch PR"| pages
+    change -->|"coach: run records<br>→ PR with eval table"| packfiles
+```
+
 | Part | What it is | Borrowed from |
 |---|---|---|
 | **Workflows** | YAML: steps with bounded loops and fan-out | GitHub Actions' `needs`; Archon's rule for new fields; OpenSpec's change folders |
