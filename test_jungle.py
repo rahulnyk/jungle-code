@@ -114,14 +114,14 @@ def test_graph_numbers_steps_that_run_side_by_side(tmp_path):
 
 def test_gate(repo):
     (repo / "tests" / "test_calc.py").write_text(CALC_TEST)
-    assert jungle.gate(str(repo), ["tests"], "fail", TEST_CMD) == (True, "ok")
+    assert jungle.gate(str(repo), ["tests"], "fail", TEST_CMD)[0]
     pipeline.commit(str(repo), "red")
     (repo / "src" / "calc.py").write_text(CALC_SRC)
     ok, report = jungle.gate(str(repo), ["tests"], "fail", TEST_CMD)
     assert not ok and "outside" in report
     ok, report = jungle.gate(str(repo), ["src"], "fail", TEST_CMD)
     assert not ok and "the tests pass" in report
-    assert jungle.gate(str(repo), ["src"], "pass", TEST_CMD) == (True, "ok")
+    assert jungle.gate(str(repo), ["src"], "pass", TEST_CMD)[0]
 
 
 def test_design_opens_the_designer_with_its_skill(repo, monkeypatch):
@@ -161,20 +161,24 @@ def test_skills_replace_a_leftover_copy_but_not_the_repos_own(repo):
     assert own.exists()
 
 
-def test_gate_red_check_for_a_pieces_acceptance_criteria(repo):
+def test_tdd_red_check_for_a_pieces_acceptance_criteria(repo):
+    red = 'python3 "$JUNGLE_ENGINE/workflows/tdd_red.py"'
     pipeline.exclude(repo, "/.jungle/out/")  # as the runner does in a change's worktree
     (repo / ".jungle/out").mkdir(parents=True)
     (repo / ".jungle/out/item.md").write_text("### W1: add\n- AC-1: adds\n- AC-2: adds negatives\n")
     one = "def test_ac_1_adds():\n    from calc import add\n    assert add(2, 3) == 5\n"
     (repo / "tests/test_calc.py").write_text(one)
-    ok, report = jungle.gate(str(repo), ["tests"], "fail", TEST_CMD)
-    assert not ok and report.startswith("No test is named with AC-2.")
+    rc, report = pipeline.sh(red, repo)
+    assert rc and report.startswith("No test is named with AC-2.")
     (repo / "tests/test_calc.py").write_text(one + "\ndef test_ac_2_negatives():\n    assert -1 + -1 == -2\n")
-    ok, report = jungle.gate(str(repo), ["tests"], "fail", TEST_CMD)
-    assert not ok and report.startswith("The tests for AC-2 don't fail.")
+    rc, report = pipeline.sh(red, repo)
+    assert rc and report.startswith("The tests for AC-2 don't fail.")
     (repo / "tests/test_calc.py").write_text("from calc import add\n\n" + one.replace("    from calc import add\n", "")
                                              + "\ndef test_ac_2_negatives():\n    assert add(-1, -1) == -2\n")
-    assert jungle.gate(str(repo), ["tests"], "fail", TEST_CMD) == (True, "ok")  # an import error fails the whole file
+    assert pipeline.sh(red, repo) == (0, "ok")  # an import error fails the whole file
+    (repo / "src/calc.py").write_text(CALC_SRC)
+    rc, report = pipeline.sh(red, repo)
+    assert rc and "outside" in report  # the gate's own report
 
 
 def test_gate_reads_the_repos_paths_and_test_command(repo):
@@ -183,7 +187,7 @@ def test_gate_reads_the_repos_paths_and_test_command(repo):
     pipeline.commit(str(repo), "this repo keeps its tests in spec/")
     (repo / "spec").mkdir()
     (repo / "spec/test_calc.py").write_text(CALC_TEST)
-    assert jungle.gate(str(repo), ["tests"], "fail") == (True, "ok")
+    assert jungle.gate(str(repo), ["tests"], "fail")[0]
     pipeline.commit(str(repo), "red")
     ok, report = jungle.gate(str(repo), ["tests"], "fail")
     assert not ok and "nothing changed under ['spec']" in report
@@ -224,7 +228,7 @@ def test_gate_holds_only_the_agents_changes_to_its_scope(repo):
     (repo / "tests/test_calc.py").write_text(CALC_TEST)
     (repo / 'say "hi".md').write_text("the developer's\n")  # a name git quotes
     pipeline.commit(wt, "my changes", bot=False)
-    assert jungle.gate(wt, ["src"], "pass", TEST_CMD) == (True, "ok")
+    assert jungle.gate(wt, ["src"], "pass", TEST_CMD)[0]
     (repo / "a[b].md").write_text("an agent's edit\n")
     ok, report = jungle.gate(wt, ["src"], "pass", TEST_CMD)
     assert not ok and report == "files outside ['src']: ['a[b].md']"

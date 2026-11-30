@@ -20,7 +20,7 @@ Raksha, Bagheera, Hathi, Kaa and Chil wait in [IDEAS.md](IDEAS.md) for a team th
 
 **`jungle run "<task>"`** starts a change named after the task and runs `workflows/tdd.yaml` on it: `dev_red` (writes failing tests) → `dev_green` (makes them pass) → `reviewer`. If the reviewer finds a blocker, the change goes back to `dev_green`, for at most 3 runs of green. Every check is run by code, not by trusting the agent:
 
-- **Red** may change only files under `tests/`, and the new tests must fail (`jungle gate --only tests --expect fail`).
+- **Red** may change only files under `tests/`, and the new tests must fail (`jungle gate --only tests --expect fail`). For a piece of work, each `AC-n` needs a failing test named with it (`workflows/tdd_red.py`).
 - **Green** may change only files under `src/`, and the whole suite must pass.
 - **Review** reports findings. Anything rated `major` or `blocker` sends the change back.
 
@@ -33,7 +33,7 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `agents/*.md` | One file per agent: frontmatter (model, effort, tools, budget) and its prompt |
 | `roles.py` | Reads agent files; `run_role()` and `interactive()` are the only code that calls a model |
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |
-| `workflows/*.yaml` | Steps with bounded loops and pieces of work. `tdd` is red → green → review |
+| `workflows/*.yaml` | Steps with bounded loops and pieces of work. `tdd` is red → green → review; `tdd_red.py` is its red check |
 | `jungle.yaml` | Team defaults: rounds, the change budget, the test command and paths. A repo's `.jungle/config.yaml` overrides them |
 | `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows), `gate` (a step's scope and test check) and `design` |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |

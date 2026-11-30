@@ -138,7 +138,7 @@ name: tdd
 steps:
   - id: red
     agent: dev_red
-    check: jungle gate --only tests --expect fail
+    check: python3 "$JUNGLE_ENGINE/workflows/tdd_red.py"   # jungle gate, then the AC-n check
   - id: green
     agent: dev_green
     needs: [red]
@@ -399,7 +399,7 @@ Each phase is small, and its "done when" tests the substrate on real use.
 - Tiers, and moving up a tier on a failed check. Dev agents default to `balanced`.
 - The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
 - The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
-- Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, and drop `after:` from `for_each` items.
+- ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, drop `after:` from `for_each` items, and drop `skills.lock`.
 - **Done when** the designer writes a writer → critic → human workflow into a target repo's `.jungle/`, and it runs end to end on a real intent.
 
 ### Phase 2: the wiki and the librarian

@@ -16,7 +16,7 @@ import sys
 import time
 from collections import namedtuple
 from contextlib import contextmanager
-from graphlib import CycleError, TopologicalSorter
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 import yaml
@@ -103,7 +103,7 @@ def skills(cwd, names: list[str]):
             dst = Path(cwd, roles.SKILLS_DIR, name)
             if git(cwd, "ls-files", "--", dst.relative_to(cwd).as_posix()):
                 continue  # the repo's own skill of that name wins
-            if not (SKILLS / name).is_dir():  # ponytail: pinned skills from skills.lock come with Phase 1 item 4
+            if not (SKILLS / name).is_dir():
                 raise FileNotFoundError(f"skill {name!r} isn't in skills/")
             exclude(cwd, f"/{roles.SKILLS_DIR}/{name}/")
             shutil.rmtree(dst, ignore_errors=True)  # a copy left by a run that was killed
@@ -154,8 +154,9 @@ def config(repo, rev: str | None = None) -> dict:
 
 
 def sh(cmd: str, cwd, env: dict | None = None) -> tuple[int, str]:
-    """Runs a command in the target repo's environment rather than jungle's virtualenv: a `run` step, a `check`, tests."""
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | (env or {})
+    """Runs a command in the target repo's environment rather than jungle's virtualenv: a `run` step, a `check`, tests.
+    $JUNGLE_ENGINE names jungle-code's folder, for the scripts that come with its workflows."""
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | {"JUNGLE_ENGINE": str(ROOT)} | (env or {})
     mine = str(Path(sys.executable).parent)  # still on PATH, last, so `jungle gate` is found
     env["PATH"] = os.pathsep.join([p for p in env.get("PATH", "").split(os.pathsep) if p != mine] + [mine])
     p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, env=env)
@@ -186,24 +187,15 @@ def ancestors(sid: str, deps: dict) -> set[str]:
 ITEM = re.compile(r"^(#+)[ \t]+([A-Z]+\d+)\b.*$", re.M)
 
 
-def items(path: Path) -> list[tuple[str, str, list[str]]]:
-    """The pieces of work in a for_each file, in `after:` order: (id, text, after). A piece is a heading that starts
-    with its ID, such as `### W2: refunds`, and runs to the next heading of its level. An `after: W1` line orders it."""
+def items(path: Path) -> list[tuple[str, str]]:
+    """The pieces of work in a for_each file, in file order: (id, text). A piece is a heading that starts with its
+    ID, such as `### W2: refunds`, and runs to the next heading of its level."""
     if not path.is_file():
         raise Stop(f"{path.name} isn't in the change folder, so there's nothing to run for each item")
-    text, found = path.read_text(), {}
+    text = path.read_text()
     heads = list(ITEM.finditer(text))
-    for i, m in enumerate(heads):
-        end = next((n.start() for n in heads[i + 1:] if len(n.group(1)) <= len(m.group(1))), len(text))
-        body = text[m.start():end].strip()
-        after = re.search(r"^\W*after\W*:(.*)$", body, re.M | re.I)
-        found[m.group(2)] = (m.group(2), body, re.findall(r"[A-Z]+\d+", after.group(1)) if after else [])
-    if bad := sorted({a for _, _, af in found.values() for a in af} - set(found)):
-        raise Stop(f"{path.name}: `after:` names {bad}, which aren't items")
-    try:
-        return [found[i] for i in order({i: f[2] for i, f in found.items()})]
-    except CycleError as e:
-        raise Stop(f"{path.name}: items wait on each other in a cycle: {' → '.join(e.args[1])}") from e
+    return [(m.group(2), text[m.start():next((n.start() for n in heads[i + 1:] if len(n.group(1)) <= len(m.group(1))), len(text))].strip())
+            for i, m in enumerate(heads)]
 
 
 def load_workflow(name: str) -> dict:
@@ -379,12 +371,12 @@ class Runner:
         return max(stamps.values(), default=inputs), None
 
     def workflow_step(self, s: dict, path: str, scope: Scope) -> tuple[int, tuple | None]:
-        """Runs the workflow a step calls, inline, or once per item of its for_each file, in `after:` order."""
+        """Runs the workflow a step calls, inline, or once per item of its for_each file, in file order."""
         child, stamps = load_workflow(s["workflow"]), {}
-        pieces = items(Path(self.wt, "changes", self.change, s["for_each"])) if "for_each" in s else [(None, None, [])]
-        for iid, text, after in pieces:
+        pieces = items(Path(self.wt, "changes", self.change, s["for_each"])) if "for_each" in s else [(None, None)]
+        for iid, text in pieces:
             stamp, action = self.walk(child, f"{path}/{iid}/" if iid else f"{path}/", (iid, text) if iid else scope.item,
-                                      max([scope.inputs, *(stamps[a] for a in after)]), scope.given)
+                                      scope.inputs, scope.given)
             if action:
                 return -1, action
             stamps[iid] = stamp
@@ -535,6 +527,7 @@ class Runner:
             parts.append(f"Use these skills: {', '.join(dict.fromkeys(sk))}.")
         if c := s.get("check"):
             paths = ", ".join(f"`{k}` is {v}/" for k, v in self.cfg["paths"].items())
+            c = c.replace("$JUNGLE_ENGINE", str(ROOT))  # so the agent can run it too
             parts.append(f"When you finish, the runner checks your work with `{c}`. In this repo {paths}, and the tests run with `{self.cfg['test_cmd']}`.")
         parts.append(OUTPUT.format(out=Path(out).relative_to(self.wt)))
         if cause != "first":

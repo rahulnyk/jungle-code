@@ -3,7 +3,7 @@ description: One piece of work, red → green → review. `jungle run "<task>"` 
 steps:
   - id: red
     agent: dev_red
-    check: jungle gate --only tests --expect fail
+    check: python3 "$JUNGLE_ENGINE/workflows/tdd_red.py"   # jungle gate, then the AC-n check
   - id: green
     agent: dev_green
     needs: [red]
