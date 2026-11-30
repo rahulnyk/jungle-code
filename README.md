@@ -33,7 +33,7 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `agents/*.md` | One file per agent: frontmatter (model, effort, tools, budget) and its prompt |
 | `roles.py` | Reads agent files; `run_role()` and `interactive()` are the only code that calls a model |
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |
-| `jungle_pack/` | The example pack: `dev_red` and `dev_green`, and the `tdd` workflow (red → green → review) with `tdd_red.py`, its red check. It's the pack unless `$JUNGLE_PACK` names your org's |
+| `jungle_pack/` | The example pack: `dev_red` and `dev_green`, and the `tdd` workflow (red → green → review) with `tdd_red.py`, its red check. It's the pack unless a repo's config names your org's |
 | `jungle.yaml` | Team defaults: the harness and its model tiers, rounds, the change budget, the test command and paths. A repo's `.jungle/config.yaml` overrides them |
 | `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check) and `design` |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
@@ -80,7 +80,7 @@ The output shows the status (`done` or `stopped`, and why), the change's worktre
 
 ## Your own agents and workflows
 
-Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/` first, then in the pack, then in jungle-code. The pack is your org's, named by `$JUNGLE_PACK`, or the example pack in `jungle_pack/`. `jungle design "<what you want>"` tells the designer where to write: into the pack when you run it in jungle-code or in the pack's own checkout, and into the repo's `.jungle/` anywhere else. To work on a pack in its own checkout, set `JUNGLE_PACK` to that checkout first, or its own agents and workflows aren't found there. Commit the files before `jungle run` uses them. Without a terminal, the designer runs headless and lists its assumptions.
+Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/` first, then in the pack, then in jungle-code. The pack is your org's, named by `pack:` in the repo's `.jungle/config.yaml` (a path from the repo's root, or a git URL, cloned once into `~/.jungle/packs/`), or else the example pack in `jungle_pack/`. `$JUNGLE_PACK` overrides it, to try a local pack. `jungle design "<what you want>"` tells the designer where to write: into the pack when you run it in jungle-code or in the pack's own checkout, and into the repo's `.jungle/` anywhere else. A pack's own checkout has `pack: .` in its `.jungle/config.yaml`. Commit the files before `jungle run` uses them. Without a terminal, the designer runs headless and lists its assumptions.
 
 ## Swapping models
 
