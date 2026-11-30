@@ -96,7 +96,7 @@ An agent step can also take `template` (a file in a layer's `templates/` for the
 
 ### The step output
 
-Every step returns the same record, which an agent writes to `.jungle/out/<step>.<agent>.yaml`. The runner tells it the exact path. A missing or invalid file is a failed attempt.
+Every step returns the same record, which an agent writes to `.jungle/out/<step>.<agent>.yaml`. The runner tells it the exact path. A missing or invalid file is a failed attempt. The runner keeps each step's record, with agents side by side merged into one, as `.jungle/out/<step path>.yaml`.
 
 ```yaml
 status: done        # or failed, or needs_input: only when it can't go on at all
@@ -114,13 +114,13 @@ Agents don't stop to ask questions. They put each one in their document's *Open 
 Steps share two things, and nothing else:
 
 1. **Files in git.** The main channel. A writer leaves `changes/<id>/spec.md`, and the steps after it read it. Code is files too.
-2. **The step output.** The runner uses `findings` (blocker and major ones go `back_to`) and `questions` (shown at the next human step), and tells each later agent the `summary` and `files` of the steps it needs.
+2. **The step output.** The runner uses `findings` (blocker and major ones go `back_to`) and `questions` (shown at the next human step), and tells each later agent the whole record of each step it needs.
 
-`data` is a loose map with no schema. Whoever writes it documents its keys in its own file: an agent in its prompt, a script in its header. Today it's kept in the run record, but no later step is given it yet (see *Not yet*), so pass what a later step needs in a file, or in the `summary`.
+`data` is a loose map with no schema. Whoever writes it documents its keys in its own file: an agent in its prompt, a script in its header. Later agents get it in their prompt, and scripts in `$JUNGLE_IN`.
 
 ### What every step is told
 
-The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the summary and files of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if `wiki` is set; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
+The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the record of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if `wiki` is set; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
 
 ### Items for `for_each`
 
@@ -167,19 +167,18 @@ The contract every script can rely on:
 
 What the runner gives it:
 
-| Variable or file | What it is | |
-|---|---|---|
-| `JUNGLE_CHANGE` | the change's ID | ✅ |
-| `JUNGLE_CHANGE_DIR` | `changes/<id>`, with `intent.md` and the documents the steps wrote | ✅ |
-| `JUNGLE_STEP` | the step's path, such as `spec`, or `build/W1/red` inside a `for_each` | ✅ |
-| `JUNGLE_WORKFLOW_DIR` | the running workflow's folder, for the files shipped beside it | ✅ |
-| `.jungle/out/item.md` | the piece of work, when a `for_each` runs one | ✅ |
-| `JUNGLE_BASE`, `JUNGLE_HEAD` | after a stop: the commit before the stopped step, and its last attempt | ✅ |
-| `JUNGLE_IN` | `.jungle/out/`, with the record of each step before it, as `<step path>.yaml` | not yet |
-| `JUNGLE_OUT` | where it may write its own step output, whose `findings` and `data` then count as an agent's | not yet |
-| `JUNGLE_BASE`, always | the commit before the step, on every run, not only after a stop | not yet |
+| Variable or file | What it is |
+|---|---|
+| `JUNGLE_CHANGE` | the change's ID |
+| `JUNGLE_CHANGE_DIR` | `changes/<id>`, with `intent.md` and the documents the steps wrote |
+| `JUNGLE_STEP` | the step's path, such as `spec`, or `build/W1/red` inside a `for_each` |
+| `JUNGLE_WORKFLOW_DIR` | the running workflow's folder, for the files shipped beside it |
+| `JUNGLE_IN` | `.jungle/out/`, with the record of each step before it as `<step path>.yaml`, in JSON (which is YAML too), and `item.md`, the piece of work when a `for_each` runs one |
+| `JUNGLE_OUT` | where it may write its own step output. Its `findings` and `data` count as an agent's would, and for a `run` step it is the step's record. |
+| `JUNGLE_BASE` | the commit before the step; after a stop, the commit before the stopped step |
+| `JUNGLE_HEAD` | after a stop: the stopped attempt's last commit |
 
-Until `JUNGLE_OUT` exists, a failed `run` step's report becomes one blocker finding, and the step runs again like any other.
+A failed `run` step with a `back_to` sends its findings there, or its report as one blocker if it wrote no record. Without a `back_to`, it stops the run, because running a command again won't change its result.
 
 ## Config: `jungle.yaml` and `.jungle/config.yaml`
 
@@ -241,4 +240,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` doesn't exist yet, so `wiki` must be a folder, and a pack cloned from a git URL stays as it was cloned: pull it yourself. The rest of the step contract (ARCHITECTURE.md §4) and run records in a side ref (§13) are designed but not built: today a later step is given only the `summary` and `files` of the steps it needs, and run records are committed to the change. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` doesn't exist yet, so `wiki` must be a folder, and a pack cloned from a git URL stays as it was cloned: pull it yourself. Run records in a side ref (ARCHITECTURE.md §13) are designed but not built: today they're committed to the change. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.

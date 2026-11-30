@@ -361,6 +361,38 @@ def test_a_document_is_checked_against_its_template_and_a_critic_gets_a_rubric(r
     assert next(x for x in record(out) if x.get("step") == "show")["output"]["summary"].split() == ["add-numbers", "show", "12"]
 
 
+def test_the_step_contract(repo, workflows):
+    """A step's record reaches later steps in full, in the prompt and in $JUNGLE_IN; a script may write its own to
+    $JUNGLE_OUT; $JUNGLE_BASE is always set."""
+    count = ('test -n "$JUNGLE_BASE" && grep -q \'"pieces": 2\' "$JUNGLE_IN/spec.yaml" && '
+             'printf "status: done\\nsummary: counted\\ndata: {words: 3}\\n" > "$JUNGLE_OUT"')
+    workflows("contract", [{"id": "spec", "agent": "dev_green"},
+                           {"id": "count", "run": count, "needs": ["spec"]},
+                           {"id": "review", "agent": "reviewer", "needs": ["spec", "count"]}])
+    spec = {"files": {"changes/add-numbers/spec.md": "# Spec\n"},
+            "output": {"status": "done", "summary": "wrote it", "questions": ["Q1?"], "data": {"pieces": 2}}}
+    run, calls = fake({"dev_green": [spec], "reviewer": [OK]})
+    out = go(repo, run, workflow="contract")
+    assert out["status"] == "done", out["reason"]
+    assert next(x for x in record(out) if x.get("step") == "count")["output"]["data"] == {"words": 3}
+    assert "- count (run): counted\n  data: {\"words\": 3}" in calls[1].prompt
+    assert '- spec (dev_green): wrote it\n  questions: ["Q1?"]\n  data: {"pieces": 2}' in calls[1].prompt
+
+
+def test_a_failed_run_step_goes_back_to_its_writer_or_stops(repo, workflows):
+    workflows("lint", [{"id": "spec", "agent": "dev_green"},
+                       {"id": "lint", "run": "test -f changes/fix-it/ok.md", "needs": ["spec"], "back_to": "spec"}])
+    run, calls = fake({"dev_green": [OK, {"files": {"changes/fix-it/ok.md": "ok\n"}}]})
+    out = go(repo, run, "fix it", workflow="lint")
+    assert out["status"] == "done" and [c.name for c in calls] == ["dev_green", "dev_green"]
+    assert "lint sent this back" in calls[1].prompt and "`test -f changes/fix-it/ok.md` failed" in calls[1].prompt
+    workflows("strict", [{"id": "spec", "agent": "dev_green"}, {"id": "lint", "run": "false", "needs": ["spec"]}])
+    run, calls = fake({"dev_green": [OK]})
+    out = go(repo, run, "stop it", workflow="strict")
+    assert out["status"] == "stopped" and out["reason"].startswith("lint failed")
+    assert len([x for x in record(out) if x.get("step") == "lint"]) == 1  # not run again
+
+
 def test_lookup_is_repo_then_pack_then_engine(tmp_path, monkeypatch):
     pack, repo = tmp_path / "pack", tmp_path / "repo"
     (pack / "agents").mkdir(parents=True)

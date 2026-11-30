@@ -16,6 +16,9 @@ CHANGE_DIR = Path(os.environ["JUNGLE_CHANGE_DIR"])  # changes/<id>: intent.md an
 STEP = os.environ["JUNGLE_STEP"]                    # the step being checked, such as `spec` or `build/W1/red`
 HERE = Path(os.environ["JUNGLE_WORKFLOW_DIR"])      # this workflow's folder, for files shipped beside it
 ITEM = Path(".jungle/out/item.md")                  # the piece of work, when a `for_each` runs one; else missing
+IN = Path(os.environ["JUNGLE_IN"])                  # the record of each step before it, as <step path>.yaml, in JSON
+OUT = Path(os.environ["JUNGLE_OUT"])                # where it may write its own record, to pass on findings or data
+BASE = os.environ["JUNGLE_BASE"]                    # the commit before the step: `git diff BASE` is what it changed
 
 
 def problems() -> list[str]:
@@ -26,6 +29,8 @@ def problems() -> list[str]:
     #   if "src/" not in spec:
     #       found.append("spec.md names no file under src/; say which files the change touches")
     # To run the tests or hold a step to its paths, call `jungle gate` rather than doing it here.
+    # To pass findings or data on, write a record (JSON is YAML too) as well as exiting:
+    #   OUT.write_text(json.dumps({"status": "done", "summary": "...", "data": {"pieces": 3}}))
     return found
 
 

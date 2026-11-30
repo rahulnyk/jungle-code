@@ -456,6 +456,8 @@ class Runner:
                 todo[a] = "developer"  # the run stopped here, and running it again means the developer has stepped in
             elif last["status"] == "needs_input":
                 raise Stop(f"{path} needs something it can't get itself: {last['output']['summary']}", path)
+            elif not ok(last) and a == "run":  # running it again won't change its result; a back_to has had its rounds
+                raise Stop(f"{path} failed: {first_line(why(last))}", path)
             elif not ok(last):
                 if self.rec.rounds(path, a) >= self.rounds:
                     raise Stop(f"{path} still fails after {self.rounds} rounds: {first_line(why(last))}", path)
@@ -480,8 +482,8 @@ class Runner:
         if (spent := self.rec.spent()) >= self.budget:
             raise Stop(f"the change has spent ${spent:.2f} of its ${self.budget} budget; commit a higher budget_usd.change "
                        "in .jungle/config.yaml to go on", path)
+        self.keep()
         item = Path(self.wt, OUT, "item.md")  # the piece, for the agent and for `jungle gate`'s AC check
-        item.parent.mkdir(parents=True, exist_ok=True)
         item.write_text(scope.item[1] + "\n") if scope.item else item.unlink(missing_ok=True)
         with skills(self.wt, [*s.get("skills", []), *(k for a in todo if a != "run" for k in roles.load_agent(a, self.wt).skills)]):
             oks = await asyncio.gather(*(self.one(s, path, scope, a, cause) for a, cause in todo.items()))
@@ -493,33 +495,38 @@ class Runner:
 
     async def one(self, s: dict, path: str, scope: Scope, a: str, cause: str) -> bool:
         """One attempt of one agent, or of a `run` step's command (agent `run`), recorded and checked."""
-        stop = self.rec.stop_for(path)
+        stop, head = self.rec.stop_for(path), git(self.wt, "rev-parse", "HEAD")
         env = {"JUNGLE_CHANGE": self.change, "JUNGLE_CHANGE_DIR": f"changes/{self.change}", "JUNGLE_STEP": path,
-               "JUNGLE_WORKFLOW_DIR": str(scope.home), **({"JUNGLE_BASE": stop["base"], "JUNGLE_HEAD": stop["head"]} if stop else {})}
+               "JUNGLE_WORKFLOW_DIR": str(scope.home), "JUNGLE_IN": f"{OUT}/", "JUNGLE_BASE": stop["base"] if stop else head,
+               **({"JUNGLE_HEAD": stop["head"]} if stop else {})}
+        mine = lambda kind: Path(self.wt, OUT, f"{path.replace('/', '.')}.{kind}.yaml")  # noqa: E731
         rnd, report = 1 if cause in FRESH else self.rec.rounds(path, a) + 1, None
         # The developer has stepped in, and tidy() committed their changes as theirs: check them first. A step that
         # never ran isn't done just because its check passes.
         if cause == "developer" and s.get("check") and self.rec.last(path, a)[1]:
-            rc, report = sh(s["check"], self.wt, env)
+            rc, report, _ = self.script(s["check"], env, mine(f"{a}.check"))
             if not rc:
                 self.rec.add(step=path, agent=a, round=1, cause=cause, status="done", by="developer",
                              output=output("done", "the developer fixed it"), check={"ok": True, "report": report})
                 return True
         before = git(self.wt, "status", "--porcelain", *NOT_RUNS)
-        self.rec.add(started=path, agent=a, round=rnd, cause=cause, head=git(self.wt, "rev-parse", "HEAD"))
+        self.rec.add(started=path, agent=a, round=rnd, cause=cause, head=head)
         t0, r, used = time.time(), None, None
         if a == "run":
-            rc, tail = sh(s["run"], self.wt, env)
-            passed = not rc
+            rc, tail, mo = self.script(s["run"], env, mine("run"))
             files = uncommitted(self.wt)
-            o = output("done", tail[-1500:] or f"`{s['run']}` passed", files=files) if passed else \
-                output("failed", tail[-1500:], files=files, findings=[{"severity": "blocker", "issue": f"`{s['run']}` failed", "fix": tail[-1500:]}])
+            if mo:  # its own record; the exit code still decides whether it passed
+                o = {**mo, "status": "failed" if rc else mo["status"], "files": mo["files"] or files}
+            elif not rc:
+                o = output("done", tail[-1500:] or f"`{s['run']}` passed", files=files)
+            else:
+                o = output("failed", tail[-1500:], files=files, findings=[{"severity": "blocker", "issue": f"`{s['run']}` failed", "fix": tail[-1500:]}])
         else:
             role = roles.load_agent(a, self.wt)
             # Each failed round since the step last started afresh moves a tier up one.
             up = 0 if cause in FRESH else sum(not ok(x) for x in self.rec.counted(path, a))
             used = model(self.cfg, self.models.get(a) or s.get("model") or role.model, up)
-            out = Path(self.wt, OUT, f"{path.replace('/', '.')}.{a}.yaml")
+            out = mine(a)
             out.unlink(missing_ok=True)
             prompt = self.prompt(s, path, scope, a, rnd, cause, out, report)
             try:
@@ -535,13 +542,31 @@ class Runner:
             if errs := doc_errors(Path(self.wt, "changes", self.change, Path(t).name), roles.find(self.wt, "templates", t)):
                 check = {"ok": False, "report": "The document doesn't fit its template: " + "; ".join(errs) + "."}
         if o["status"] == "done" and s.get("check") and not check:
-            rc, rep = sh(s["check"], self.wt, env)
+            rc, rep, mo = self.script(s["check"], env, mine(f"{a}.check"))
             check = {"ok": not rc, "report": rep}
+            if mo:  # a check's findings and data count as the step's own
+                o = {**o, "findings": o["findings"] + mo["findings"], "data": {**o["data"], **mo["data"]}}
         self.rec.add(step=path, agent=a, round=rnd, cause=cause, status=o["status"], output=o, check=check,
                      session=r.session_id if r else self.rec.session(path, a), change=self.change,
                      **({"harness": self.cfg["harness"], "model": used, "config": SHA, "tokens": r.tokens if r else {}} if a != "run" else {}),
                      usd=round(r.cost_usd, 4) if r else 0, secs=round(time.time() - t0, 1))
         return ok(self.rec.lines[-1])
+
+    def script(self, cmd: str, env: dict, out: Path) -> tuple[int, str, dict | None]:
+        """Runs a `run` step's command or a check, with $JUNGLE_OUT where it may write its own record. Returns the exit
+        code, the report and the record, if it wrote one."""
+        out.unlink(missing_ok=True)
+        rc, report = sh(cmd, self.wt, env | {"JUNGLE_OUT": out.relative_to(self.wt).as_posix()})
+        return rc, report, read_output(out) if out.exists() else None
+
+    def keep(self) -> None:
+        """Every step's record, merged, as .jungle/out/<step path>.yaml, for $JUNGLE_IN: JSON, which is YAML too, so a
+        standard-library script can read it. Rebuilt from the run record before each attempt; .jungle/out/ isn't in git."""
+        Path(self.wt, OUT).mkdir(parents=True, exist_ok=True)
+        for p in dict.fromkeys(st for st, _, _ in self.rec.outputs()):
+            f = Path(self.wt, OUT, f"{p}.yaml")
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(self.merged(p), indent=2))
 
     async def human(self, s: dict, path: str, scope: Scope, last: dict | None, started: dict | None) -> None:
         """Opens a session that resumes the back_to step's, and records what the developer changed in it. With no
@@ -581,9 +606,9 @@ class Runner:
         parts = [f"You're working on change {self.change}. Its folder is {folder}/, and its intent ({folder}/intent.md) is:\n\n{intent}"]
         if scope.item:
             parts.append(f"Your piece of work is {scope.item[0]}, also in {OUT}/item.md:\n\n{scope.item[1]}")
-        if before := [f"- {st} ({a}): {o['summary'] or 'no summary'}" + (f"\n  Files: {', '.join(o['files'])}" if o["files"] else "")
-                      for p in scope.given for st, a, o in self.rec.outputs(p)]:
-            parts.append("What the steps before this one did:\n" + "\n".join(before))
+        if before := [f"- {st} ({a}): {o['summary'] or 'no summary'}" + "".join(f"\n  {k}: {json.dumps(o[k])}" for k in
+                      ("files", "findings", "questions", "data") if o[k]) for p in scope.given for st, a, o in self.rec.outputs(p)]:
+            parts.append(f"What the steps before this one did, from their records in {OUT}/<step>.yaml:\n" + "\n".join(before))
         if t := s.get("template"):
             body = roles.find(self.wt, "templates", t).read_text().strip()
             if roles.load_agent(agent, self.wt).tools == "read":
