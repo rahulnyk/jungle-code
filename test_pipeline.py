@@ -90,7 +90,7 @@ def log(out):
 
 
 def record(out):
-    return [json.loads(t) for f in sorted(Path(out["worktree"], "changes", out["change"], "runs").glob("*.jsonl"))
+    return [json.loads(t) for f in sorted(Path(out["worktree"], pipeline.RUNS, out["change"]).glob("*.jsonl"))
             for t in f.read_text().splitlines()]
 
 
@@ -99,8 +99,8 @@ def test_happy_path(repo):
     out = go(repo, run)
     assert out["status"] == "done" and out["change"] == "add-numbers" and out["usd"] == 1.1
     assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer"]
-    assert log(out) == ["agent-harness: review: reviewer did it", "agent-harness: green: dev_green did it",
-                        "agent-harness: red: dev_red did it", "dev: add-numbers: the intent"]
+    assert log(out) == ["agent-harness: green: dev_green did it", "agent-harness: red: dev_red did it",
+                        "dev: add-numbers: the intent"]  # a review changes no files, so it leaves no commit; the record has it
     red, review = calls[0].prompt, calls[2].prompt
     assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/jungle_pack/workflows/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.json" in red
     assert "- red (dev_red): dev_red did it" in review and "- green (dev_green): dev_green did it" in review
@@ -176,7 +176,7 @@ def test_a_stop_then_the_developers_fix(repo):
     Path(out["worktree"], "src/calc.py").write_text(CALC_SRC)  # the developer fixes it by hand
     out = go(repo, run, "add-numbers")
     assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 3  # the fix passed the check
-    assert "dev: green: the developer fixed it" in log(out) and "agent-harness: green: the last attempt, as the run stopped" in log(out)
+    assert "dev: the developer's changes" in log(out) and "agent-harness: green: the last attempt, as the run stopped" in log(out)
 
 
 def test_a_stop_then_a_failing_fix_gets_fresh_rounds(repo):
@@ -573,8 +573,29 @@ def test_record_files_are_numbered_in_order(repo):
     run, _ = fake({"dev_red": [{"output": {"status": "needs_input", "summary": "no access"}}, RED], "dev_green": [GREEN], "reviewer": [OK]})
     go(repo, run)
     out = go(repo, run, "add-numbers")
-    names = sorted(p.name for p in Path(out["worktree"], "changes/add-numbers/runs").glob("*.jsonl"))
+    names = sorted(p.name for p in Path(out["worktree"], pipeline.RUNS, "add-numbers").glob("*.jsonl"))
     assert [n[:5] for n in names] == ["0001-", "0002-"]
+
+
+def test_run_records_ride_beside_the_change_and_continue_on_another_machine(repo, tmp_path, monkeypatch):
+    origin, laptop = tmp_path / "origin.git", tmp_path / "laptop"
+    subprocess.run(["git", "clone", "-q", "--bare", repo, origin], check=True)
+    subprocess.run(["git", "remote", "add", "origin", origin], cwd=repo, check=True)
+    run, _ = fake({"dev_red": [{"output": {"status": "needs_input", "summary": "no access"}}]})
+    assert go(repo, run)["status"] == "stopped"
+    ref = "refs/jungle/runs/add-numbers"
+    assert not [f for f in pipeline.git_paths(origin, "ls-tree", "-r", "--name-only", "jungle/add-numbers") if "runs" in f]
+    assert len(pipeline.git(origin, "ls-tree", "--name-only", ref).split()) == 1  # pushed at the stop, beside the branch
+
+    subprocess.run(["git", "clone", "-q", origin, laptop], check=True)  # another machine: no worktree, no record
+    for kv in (["user.name", "dev"], ["user.email", "dev@x"]):
+        subprocess.run(["git", "config", *kv], cwd=laptop, check=True)
+    monkeypatch.setattr(pipeline, "WORKTREES", tmp_path / "laptop-worktrees")
+    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    out = go(laptop, run, "add-numbers")
+    assert out["status"] == "done" and "The run stopped here (red needs something" in calls[0].prompt  # restored
+    assert len(pipeline.git(origin, "ls-tree", "--name-only", ref).split()) == 2
+    assert pipeline.cost(str(repo)) == [("add-numbers", 4, 1.6)]  # fetched; the first run counts once
 
 
 def test_a_stop_counts_as_over_once_a_step_has_a_result_since(repo):

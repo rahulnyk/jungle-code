@@ -244,4 +244,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` doesn't exist yet, so `wiki` must be a folder, and a pack cloned from a git URL stays as it was cloned: pull it yourself. Run records in a side ref (ARCHITECTURE.md §13) are designed but not built: today they're committed to the change. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` doesn't exist yet, so `wiki` must be a folder, and a pack cloned from a git URL stays as it was cloned: pull it yourself. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
