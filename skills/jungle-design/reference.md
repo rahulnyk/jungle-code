@@ -4,7 +4,7 @@ The formats of the files that make up the pack, for people and for the `designer
 
 ```bash
 jungle check                      # every agent and workflow the repo you're in can use, with its path
-jungle check workflows/tdd.yaml   # one file; a workflow also prints its step graph
+jungle check .jungle/workflows/spec.yaml   # one file; a workflow also prints its step graph
 ```
 
 ## Where files live
@@ -14,10 +14,10 @@ Agents, workflows, templates and skills are looked up by name in three layers, f
 | Layer | Folder | For |
 |---|---|---|
 | Repo | the target repo's `.jungle/` (`.jungle/agents/`, `.jungle/workflows/`, …), committed | one repo's own, or an override of a pack's or the engine's |
-| Pack | `$JUNGLE_PACK/` (`agents/`, `workflows/`, …) | an org's own |
+| Pack | `$JUNGLE_PACK/` (`agents/`, `workflows/`, …); unset, jungle-code's `jungle_pack/`, the example pack | an org's own |
 | Engine | jungle-code (`agents/`, `workflows/`, …) | the core agents and the `tdd` example |
 
-Write into the layer you're working in: in jungle-code or a pack, its own folders; in any other repo, its `.jungle/`. Before creating anything, list what exists in all three and reuse it: `jungle check` prints every agent and workflow with its path, and templates and skills sit in the same layers. A new agent is the last resort.
+`jungle design` tells you which layer to write to: the pack, when it's run in jungle-code or in the pack's own checkout, or else the repo's `.jungle/`. Core agents in jungle-code's own `agents/` change by hand, not through the designer. Before creating anything, list what exists in all three and reuse it: `jungle check` prints every agent and workflow with its path, and templates and skills sit in the same layers. A new agent is the last resort.
 
 ## Agents: `agents/<name>.md`
 
@@ -132,7 +132,7 @@ Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must ne
 
 `jungle gate --only <dir>... --expect pass|fail [--test-cmd …]` is the check for code steps. It fails if the step changed files outside `--only` (the run record doesn't count), or if the test suite didn't end as expected. `--only tests` means the repo's `paths.tests`, and the test command defaults to its `test_cmd`. With `--expect fail`, the step must have changed something, and the failing run must name the new test files (so a broken test command doesn't pass). Passing, it prints the test run. After a stop, the runner sets `JUNGLE_BASE`, so the check sees the step's whole change, the last attempt included. Only an agent's changes count against `--only`: an uncommitted file, or one the stopped attempt (up to `JUNGLE_HEAD`) changed that no one has committed to since. The developer's commits are theirs. A check never prompts. `paths` comes from the committed config, and the run's budget and rounds do too.
 
-A workflow's own check scripts live beside it. The runner sets `$JUNGLE_ENGINE`, jungle-code's folder, for every `run` and `check`, so the `tdd` example's red check is `python3 "$JUNGLE_ENGINE/workflows/tdd_red.py"`: `jungle gate --only tests --expect fail`, then every `AC-n` in `.jungle/out/item.md` (the piece of work) needs a test named with it (`test_ac_3_…`, `AC-3 …`) among the files the step changed, and that test must fail. A pack's scripts are under `$JUNGLE_PACK`, and a repo's are in the repo.
+A workflow's own scripts live beside it, in its folder. The runner sets `$JUNGLE_WORKFLOW_DIR` to that folder for every `run` and `check`, so the example pack's red check is `python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"`: `jungle gate --only tests --expect fail`, then every `AC-n` in `.jungle/out/item.md` (the piece of work) needs a test named with it (`test_ac_3_…`, `AC-3 …`) among the files the step changed, and that test must fail.
 
 ## Config: `jungle.yaml` and `.jungle/config.yaml`
 
@@ -193,4 +193,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` and the wiki's clone don't exist yet, so `wiki` must be a folder. The step contract and the script environment in ARCHITECTURE.md §4, and run records in a side ref (§13), are designed but not built: today a later step is told only the `summary` and `files` of the steps it needs, a script gets only `$JUNGLE_ENGINE`, `$JUNGLE_BASE` and `$JUNGLE_HEAD`, a failed `run` step runs again, and run records are committed to the change. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` and the wiki's clone don't exist yet, so `wiki` must be a folder. The step contract and the script environment in ARCHITECTURE.md §4, and run records in a side ref (§13), are designed but not built: today a later step is told only the `summary` and `files` of the steps it needs, a script gets only `$JUNGLE_WORKFLOW_DIR`, `$JUNGLE_BASE` and `$JUNGLE_HEAD`, a failed `run` step runs again, and run records are committed to the change. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.

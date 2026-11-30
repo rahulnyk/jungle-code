@@ -46,7 +46,7 @@ findings: []        # for a review: {{severity: blocker | major | minor, file, i
 questions: []       # every question still open in your document, or that you'd ask the developer
 data: {{}}            # anything later steps should have"""
 
-Scope = namedtuple("Scope", "steps prefix item inputs given")  # a workflow's steps, as the step being looked at sees them
+Scope = namedtuple("Scope", "steps prefix item inputs given home")  # a workflow's steps, as the step being looked at sees them
 
 
 class GateError(Exception):
@@ -104,7 +104,7 @@ def skills(cwd, names: list[str]):
             if git(cwd, "ls-files", "--", dst.relative_to(cwd).as_posix()):
                 continue  # the repo's own skill of that name wins
             if not (src := roles.find(cwd, "skills", name)):
-                raise FileNotFoundError(f"skill {name!r} isn't in .jungle/skills/, $JUNGLE_PACK/skills/ or jungle-code's skills/")
+                raise FileNotFoundError(f"skill {name!r} isn't in .jungle/skills/, the pack's skills/ or jungle-code's")
             exclude(cwd, f"/{roles.SKILLS_DIR}/{name}/")
             shutil.rmtree(dst, ignore_errors=True)  # a copy left by a run that was killed
             copied.append(dst)
@@ -194,8 +194,8 @@ def doc_errors(doc: Path, template: Path) -> list[str]:
 
 def sh(cmd: str, cwd, env: dict | None = None) -> tuple[int, str]:
     """Runs a command in the target repo's environment rather than jungle's virtualenv: a `run` step, a `check`, tests.
-    $JUNGLE_ENGINE names jungle-code's folder, for the scripts that come with its workflows."""
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | {"JUNGLE_ENGINE": str(ROOT)} | (env or {})
+    The runner's `env` names, in $JUNGLE_WORKFLOW_DIR, the folder of the workflow it's running, for its scripts."""
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | (env or {})
     mine = str(Path(sys.executable).parent)  # still on PATH, last, so `jungle gate` is found
     env["PATH"] = os.pathsep.join([p for p in env.get("PATH", "").split(os.pathsep) if p != mine] + [mine])
     p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, env=env)
@@ -237,11 +237,12 @@ def items(path: Path) -> list[tuple[str, str]]:
             for i, m in enumerate(heads)]
 
 
-def load_workflow(name: str, repo) -> dict:
+def load_workflow(name: str, repo) -> tuple[dict, Path]:
+    """The workflow, and the folder it's in, where its scripts are."""
     if not (p := roles.find(repo, "workflows", f"{name}.yaml")):
-        raise SystemExit(f"no workflow {name!r} in .jungle/workflows/, $JUNGLE_PACK/workflows/ or jungle-code's workflows/; "
+        raise SystemExit(f"no workflow {name!r} in .jungle/workflows/, the pack's workflows/ or jungle-code's; "
                          "a repo's own must be committed")
-    return yaml.safe_load(p.read_text())
+    return yaml.safe_load(p.read_text()), p.parent
 
 
 def model(cfg: dict, m: str, up: int = 0) -> str:
@@ -387,7 +388,7 @@ class Runner:
     def __init__(self, wt: str, change: str, workflow: str | None, chat: bool, no_chat: bool, models: dict):
         self.wt, self.change, self.branch = wt, change, f"jungle/{change}"
         self.rec = Record(wt, change, workflow)
-        self.wf = load_workflow(self.rec.workflow, wt)
+        self.wf, self.home = load_workflow(self.rec.workflow, wt)
         self.chat, self.no_chat, self.models = chat and not no_chat, no_chat, models
 
     async def go(self) -> dict:
@@ -396,7 +397,7 @@ class Runner:
         self.rounds, self.budget = self.cfg["rounds"], self.cfg["budget_usd"]["change"]
         while True:
             try:
-                action = self.walk(self.wf)[1]
+                action = self.walk(self.wf, self.home)[1]
                 if action is None:
                     return self.finish()
                 await (self.human if action[0] == "human" else self.attempt)(*action[1:])
@@ -405,14 +406,14 @@ class Runner:
 
     # What to do next, worked out from the record alone.
 
-    def walk(self, wf: dict, prefix="", item=None, inputs=-1, given=()) -> tuple[int, tuple | None]:
+    def walk(self, wf: dict, home: Path, prefix="", item=None, inputs=-1, given=()) -> tuple[int, tuple | None]:
         """(the place in the record where the workflow was last done, None), or (-1, the next thing to do)."""
         steps = {s["id"]: s for s in wf["steps"]}
         stamps = {}
         for sid in order({k: needs(s) for k, s in steps.items()}):
             s, path = steps[sid], prefix + sid
             scope = Scope(steps, prefix, item, max([inputs, *(stamps[n] for n in needs(s))]),
-                          [prefix + n for n in needs(s)] or list(given))
+                          [prefix + n for n in needs(s)] or list(given), home)
             stamp, action = self.workflow_step(s, path, scope) if "workflow" in s else (self.rec.last(path)[0], self.leaf(s, path, scope))
             if action:
                 return -1, action
@@ -421,10 +422,10 @@ class Runner:
 
     def workflow_step(self, s: dict, path: str, scope: Scope) -> tuple[int, tuple | None]:
         """Runs the workflow a step calls, inline, or once per item of its for_each file, in file order."""
-        child, stamps = load_workflow(s["workflow"], self.wt), {}
+        (child, home), stamps = load_workflow(s["workflow"], self.wt), {}
         pieces = items(Path(self.wt, "changes", self.change, s["for_each"])) if "for_each" in s else [(None, None)]
         for iid, text in pieces:
-            stamp, action = self.walk(child, f"{path}/{iid}/" if iid else f"{path}/", (iid, text) if iid else scope.item,
+            stamp, action = self.walk(child, home, f"{path}/{iid}/" if iid else f"{path}/", (iid, text) if iid else scope.item,
                                       scope.inputs, scope.given)
             if action:
                 return -1, action
@@ -486,7 +487,7 @@ class Runner:
     async def one(self, s: dict, path: str, scope: Scope, a: str, cause: str) -> bool:
         """One attempt of one agent, or of a `run` step's command (agent `run`), recorded and checked."""
         stop = self.rec.stop_for(path)
-        env = {"JUNGLE_BASE": stop["base"], "JUNGLE_HEAD": stop["head"]} if stop else {}
+        env = {"JUNGLE_WORKFLOW_DIR": str(scope.home), **({"JUNGLE_BASE": stop["base"], "JUNGLE_HEAD": stop["head"]} if stop else {})}
         rnd, report = 1 if cause in FRESH else self.rec.rounds(path, a) + 1, None
         # The developer has stepped in, and tidy() committed their changes as theirs: check them first. A step that
         # never ran isn't done just because its check passes.
@@ -500,7 +501,7 @@ class Runner:
         self.rec.add(started=path, agent=a, round=rnd, cause=cause, head=git(self.wt, "rev-parse", "HEAD"))
         t0, r, used = time.time(), None, None
         if a == "run":
-            rc, tail = sh(s["run"], self.wt)
+            rc, tail = sh(s["run"], self.wt, env)
             passed = not rc
             files = uncommitted(self.wt)
             o = output("done", tail[-1500:] or f"`{s['run']}` passed", files=files) if passed else \
@@ -589,7 +590,7 @@ class Runner:
             parts.append(f"Use these skills: {', '.join(dict.fromkeys(sk))}.")
         if c := s.get("check"):
             paths = ", ".join(f"`{k}` is {v}/" for k, v in self.cfg["paths"].items())
-            c = c.replace("$JUNGLE_ENGINE", str(ROOT))  # so the agent can run it too
+            c = c.replace("$JUNGLE_WORKFLOW_DIR", str(scope.home))  # so the agent can run it too
             parts.append(f"When you finish, the runner checks your work with `{c}`. In this repo {paths}, and the tests run with `{self.cfg['test_cmd']}`.")
         parts.append(OUTPUT.format(out=Path(out).relative_to(self.wt)))
         if cause != "first":

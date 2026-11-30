@@ -32,6 +32,7 @@ def blocker(issue):
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "WORKTREES", tmp_path / "worktrees")
+    monkeypatch.delenv("JUNGLE_PACK", raising=False)  # the example pack, with tdd
     r = tmp_path / "repo"
     (r / "src").mkdir(parents=True)
     (r / "tests").mkdir()
@@ -100,7 +101,7 @@ def test_happy_path(repo):
     assert log(out) == ["agent-harness: review: reviewer did it", "agent-harness: green: dev_green did it",
                         "agent-harness: red: dev_red did it", "dev: add-numbers: the intent"]
     red, review = calls[0].prompt, calls[2].prompt
-    assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/workflows/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.yaml" in red
+    assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/jungle_pack/workflows/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.yaml" in red
     assert "- red (dev_red): dev_red did it" in review and "- green (dev_green): dev_green did it" in review
     lines = [x for x in record(out) if "usd" in x]
     assert [(x["step"], x["round"], x["cause"], x["session"]) for x in lines] == [
@@ -346,13 +347,16 @@ def test_lookup_is_repo_then_pack_then_engine(tmp_path, monkeypatch):
     (pack / "agents").mkdir(parents=True)
     (repo / ".jungle/agents").mkdir(parents=True)
     (pack / "agents/reviewer.md").write_text("the pack's\n")
+    monkeypatch.delenv("JUNGLE_PACK", raising=False)
     assert roles.find(repo, "agents", "reviewer.md") == roles.ENGINE / "agents/reviewer.md"
+    assert roles.find(repo, "agents", "dev_red.md") == roles.ENGINE / "jungle_pack/agents/dev_red.md"  # the example pack
     monkeypatch.setenv("JUNGLE_PACK", str(pack))
+    assert roles.find(repo, "agents", "dev_red.md") is None  # an org's pack replaces the example
     assert roles.find(repo, "agents", "reviewer.md") == pack / "agents/reviewer.md"
     (repo / ".jungle/agents/reviewer.md").write_text("the repo's\n")
     assert roles.find(repo, "agents", "reviewer.md") == repo / ".jungle/agents/reviewer.md"
     every = roles.every(repo, "agents", "*.md")
-    assert every["reviewer.md"] == repo / ".jungle/agents/reviewer.md" and every["dev_red.md"] == roles.ENGINE / "agents/dev_red.md"
+    assert every["reviewer.md"] == repo / ".jungle/agents/reviewer.md" and every["critic.md"] == roles.ENGINE / "agents/critic.md"
 
 
 def test_model_tiers():

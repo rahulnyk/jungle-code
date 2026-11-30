@@ -14,13 +14,13 @@ Jungle Code is a substrate: a small engine, five core agents, and formats for ev
 | **Mang**, the bat | Critic: checks documents against the rubric its step gives it (`critic`) | ✅ |
 | **Baloo**, the bear | Librarian: keeps the wiki, from each change's `knowledge.md` to the team's batch (`librarian`) | Phase 2 |
 | **Kotick**, the White Seal | Coach: learns from runs and proposes better agents, with eval tables (`coach`) | Phase 3 |
-| **Mowgli**, the man-cub | The example `tdd` workflow: `dev_red` writes failing tests, `dev_green` makes them pass | ✅ |
+| **Mowgli**, the man-cub | The example pack's `tdd` workflow: `dev_red` writes failing tests, `dev_green` makes them pass | ✅ |
 
 Raksha, Bagheera, Hathi, Kaa and Chil wait in [IDEAS.md](IDEAS.md) for a team that needs them. The wiki is *The Law of the Jungle*. In code, agents keep functional names (`dev_red`, `reviewer`, …) so they're obvious at 3am. The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**`jungle run "<task>"`** starts a change named after the task and runs `workflows/tdd.yaml` on it: `dev_red` (writes failing tests) → `dev_green` (makes them pass) → `reviewer`. If the reviewer finds a blocker, the change goes back to `dev_green`, for at most 3 runs of green. Every check is run by code, not by trusting the agent:
+**`jungle run "<task>"`** starts a change named after the task and runs the example pack's `tdd` workflow on it: `dev_red` (writes failing tests) → `dev_green` (makes them pass) → `reviewer`. If the reviewer finds a blocker, the change goes back to `dev_green`, for at most 3 runs of green. Every check is run by code, not by trusting the agent:
 
-- **Red** may change only files under `tests/`, and the new tests must fail (`jungle gate --only tests --expect fail`). For a piece of work, each `AC-n` needs a failing test named with it (`workflows/tdd_red.py`).
+- **Red** may change only files under `tests/`, and the new tests must fail (`jungle gate --only tests --expect fail`). For a piece of work, each `AC-n` needs a failing test named with it (`jungle_pack/workflows/tdd_red.py`).
 - **Green** may change only files under `src/`, and the whole suite must pass.
 - **Review** reports findings. Anything rated `major` or `blocker` sends the change back.
 
@@ -33,7 +33,7 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `agents/*.md` | One file per agent: frontmatter (model, effort, tools, budget) and its prompt |
 | `roles.py` | Reads agent files; `run_role()` and `interactive()` are the only code that calls a model |
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |
-| `workflows/*.yaml` | Steps with bounded loops and pieces of work. `tdd` is red → green → review; `tdd_red.py` is its red check |
+| `jungle_pack/` | The example pack: `dev_red` and `dev_green`, and the `tdd` workflow (red → green → review) with `tdd_red.py`, its red check. It's the pack unless `$JUNGLE_PACK` names your org's |
 | `jungle.yaml` | Team defaults: the harness and its model tiers, rounds, the change budget, the test command and paths. A repo's `.jungle/config.yaml` overrides them |
 | `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check) and `design` |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
@@ -79,7 +79,7 @@ The output shows the status (`done` or `stopped`, and why), the change's worktre
 
 ## Your own agents and workflows
 
-Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/` first, then in your org's pack (`$JUNGLE_PACK`), then in jungle-code. `jungle design "<what you want>"`, run in a repo, writes into its `.jungle/`; run in jungle-code or a pack, into theirs. Commit the files before `jungle run` uses them. Without a terminal, the designer runs headless and lists its assumptions.
+Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/` first, then in the pack, then in jungle-code. The pack is your org's, named by `$JUNGLE_PACK`, or the example pack in `jungle_pack/`. `jungle design "<what you want>"` tells the designer where to write: into the pack when you run it in jungle-code or in the pack's own checkout, and into the repo's `.jungle/` anywhere else. Commit the files before `jungle run` uses them. Without a terminal, the designer runs headless and lists its assumptions.
 
 ## Swapping models
 

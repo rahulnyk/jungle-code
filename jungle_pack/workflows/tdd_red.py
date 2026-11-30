@@ -1,9 +1,10 @@
 """The tdd example's red check: `jungle gate --only tests --expect fail`, then every AC-n of the piece in
 .jungle/out/item.md has a test named with it (`test_ac_3_…`, `AC-3 …`), and that test fails.
 
-    check: python3 "$JUNGLE_ENGINE/workflows/tdd_red.py"
+    check: python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"
 
-Standard library only, so any python3 runs it. The runner sets $JUNGLE_ENGINE for every `run` and `check`.
+Standard library only, so any python3 runs it. The runner sets $JUNGLE_WORKFLOW_DIR, this file's folder, for every
+`run` and `check` of the workflow.
 """
 import os
 import re
