@@ -93,7 +93,7 @@ An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. 
 ## Roadmap
 
 - ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
-- **Phase 1:** finish the substrate: ✅ cleanups, ✅ the pack lookup, ✅ model tiers, ✅ the `critic` and the document check, ✅ `wiki:` and `repos:`; the step contract for agents and scripts, and run records beside the change (designed in ARCHITECTURE.md §4 and §13)
+- **Phase 1:** finish the substrate: ✅ cleanups, ✅ the pack lookup, ✅ model tiers, ✅ the `critic` and the document check, ✅ `wiki:` and `repos:`, ✅ the example pack. Its "done when" is met: a designed writer → critic → human workflow ran end to end. Still to build: the rest of the step contract, and run records beside the change (designed in ARCHITECTURE.md §4 and §13)
 - **Phase 2:** the wiki and the `librarian`
 - **Phase 3:** evals and the `coach`
 - **Phase 4:** the Codex adapter and MCP servers, then Gemini

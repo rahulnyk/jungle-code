@@ -158,11 +158,12 @@ async def _run(name, prompt, cwd, model, resume) -> RoleResult:
 
 def interactive(name: str, prompt: str, cwd: str, model: str | None = None, resume: str | None = None) -> int:
     """Opens Claude Code's own UI on the agent, for human steps and `jungle design`. Returns its exit code when the
-    developer ends it. If resuming fails, a fresh session opens instead, as for run_role."""
+    developer ends it. A resumed session is forked, so the headless one it came from stays as it was: the writer's
+    next headless run resumes that, without the whole conversation. If resuming fails, a fresh session opens instead."""
     r = load_agent(name, cwd)
     cmd = ["claude", prompt,  # the prompt first: --allowed-tools takes every argument after it
            "--model", model or r.model, "--append-system-prompt", r.prompt, "--setting-sources", "project",
-           *(["--effort", r.effort] if r.effort else []), *(["--resume", resume] if resume else []),
+           *(["--effort", r.effort] if r.effort else []), *(["--resume", resume, "--fork-session"] if resume else []),
            "--allowed-tools", *[t for t in TOOLS[r.tools] if t != "Bash"], "Skill"]  # Bash still asks
     rc = subprocess.run(cmd, cwd=cwd).returncode
     if rc and resume:  # ponytail: a session that won't resume and a session ended with an error look alike here
