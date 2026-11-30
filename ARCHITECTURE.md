@@ -28,10 +28,10 @@ Three layers, first match wins:
 | Layer | Where | Holds |
 |---|---|---|
 | **Repo** | the target repo's `.jungle/` | `config.yaml`, and rare overrides of agents, workflows and templates |
-| **Pack** | `$JUNGLE_PACK`, an org's own repo (Phase 1) | the org's agents, workflows, templates, skills and evals |
+| **Pack** | `$JUNGLE_PACK`, an org's own repo | the org's agents, workflows, templates, skills and evals |
 | **Engine** | jungle-code | the runner, the CLI, the adapters, the core agents and their workflows, and the defaults in `jungle.yaml` |
 
-Today agents, workflows and templates come only from jungle-code. The lookup through the repo and the pack is Phase 1.
+Agents, workflows, templates and skills are looked up by name through the three layers, and `jungle check` uses the same lookup.
 
 The parts, and what passes between them:
 
@@ -193,7 +193,7 @@ One Markdown file per agent, in the shape of a Claude Code subagent:
 ---
 name: critic
 description: Critiques the steps before it against the rubric its step gives it. Read-only.
-model: balanced       # a tier (Phase 1) or an exact model ID
+model: balanced       # a tier or an exact model ID
 tools: read           # read | write
 skills: []
 budget_usd: 1
@@ -231,7 +231,7 @@ A template makes one agent serve many documents: a writer agent can fill a PRD, 
 
 ## 7. Models and cost
 
-**Tiers** (Phase 1) keep agents independent of the harness:
+**Tiers** keep agents independent of the harness:
 
 ```yaml
 # jungle.yaml: team defaults; a repo's .jungle/config.yaml overrides any key
@@ -363,7 +363,7 @@ checks:
 | What | Where |
 |---|---|
 | The engine: runner, CLI, adapters, core agents and workflows, templates, `jungle.yaml` | jungle-code |
-| An org's agents, workflows, templates, skills and evals | the pack, `$JUNGLE_PACK` (Phase 1) |
+| An org's agents, workflows, templates, skills and evals | the pack, `$JUNGLE_PACK` |
 | A repo's conventions for agents | the repo's `AGENTS.md` |
 | A repo's settings and overrides | the repo's `.jungle/` |
 | A change: `intent.md`, its documents, `knowledge.md`, run records | `changes/<id>/` on `jungle/<id>`, merged with the PR |
@@ -395,8 +395,8 @@ Each phase is small, and its "done when" tests the substrate on real use.
 **Done:** Phase 0 (agents as files, `jungle check`, `jungle gate`), the designer and `jungle design`, the workflow runner with `jungle run` and `jungle cost` (PR #5), and the after-stop simplification (PR #6).
 
 ### Phase 1: finish the substrate
-- The lookup order: repo `.jungle/` → `$JUNGLE_PACK` → engine, for agents, workflows, templates and skills.
-- Tiers, and moving up a tier on a failed check. Dev agents default to `balanced`.
+- ✅ The lookup order: repo `.jungle/` → `$JUNGLE_PACK` → engine, for agents, workflows, templates and skills.
+- ✅ Tiers, and moving up a tier on a failed check. Dev agents default to `balanced`.
 - The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
 - The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
 - ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, drop `after:` from `for_each` items, and drop `skills.lock`.

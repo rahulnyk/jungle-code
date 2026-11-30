@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Reviews a change for bugs and reports findings by severity. Read-only.
-model: claude-sonnet-5-5
+model: balanced
 effort: medium
 tools: read
 budget_usd: 1

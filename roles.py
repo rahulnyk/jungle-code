@@ -1,5 +1,6 @@
 """Agents, read from agents/*.md, and the Claude adapter that runs them: run_role() headless, interactive() in Claude Code's UI.
-The only file that talks to a model."""
+The only file that talks to a model. find() looks up agents, workflows, templates and skills."""
+import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 import yaml
 from claude_agent_sdk import ClaudeAgentOptions, HookMatcher, ResultMessage, query
 
-AGENTS = Path(__file__).parent / "agents"
+ENGINE = Path(__file__).parent
 READ = ["Read", "Grep", "Glob"]
 TOOLS = {"read": READ, "write": READ + ["Edit", "Write", "Bash"]}
 SKILLS_DIR = ".claude/skills"  # where Claude Code finds a project's skills
@@ -37,8 +38,31 @@ def read_agent(path: Path) -> Role:
     return Role(**yaml.safe_load(head), prompt=body.strip())  # TypeError names an unknown or missing field
 
 
-def load_agent(name: str) -> Role:
-    return read_agent(AGENTS / f"{name}.md")
+def layers(repo) -> list[Path]:
+    """Where agents, workflows, templates and skills come from, first match wins: the repo's .jungle/, the pack in
+    $JUNGLE_PACK, then jungle-code."""
+    pack = os.environ.get("JUNGLE_PACK")
+    return [Path(repo, ".jungle"), *([Path(pack).expanduser()] if pack else []), ENGINE]
+
+
+def find(repo, kind: str, name: str) -> Path | None:
+    """The first `<layer>/<kind>/<name>` that exists, such as find(repo, "agents", "critic.md")."""
+    return next((p for d in layers(repo) if (p := d / kind / name).exists()), None)
+
+
+def every(repo, kind: str, pattern: str = "*") -> dict[str, Path]:
+    """{name: path} for everything of a kind that `repo` can use, first match wins."""
+    found = {}
+    for d in reversed(layers(repo)):
+        found |= {p.name: p for p in sorted((d / kind).glob(pattern))}
+    return found
+
+
+def load_agent(name: str, repo=".") -> Role:
+    path = find(repo, "agents", f"{name}.md")
+    if path is None:
+        raise FileNotFoundError(f"no agent {name!r} in .jungle/agents/, $JUNGLE_PACK/agents/ or jungle-code's agents/")
+    return read_agent(path)
 
 
 @dataclass
@@ -91,7 +115,7 @@ class _NoResult(RuntimeError):
 
 
 async def _run(name, prompt, cwd, model, resume) -> RoleResult:
-    r = load_agent(name)
+    r = load_agent(name, cwd)
     read = r.tools == "read"
     opts = ClaudeAgentOptions(
         model=model or r.model,
@@ -131,7 +155,7 @@ async def _run(name, prompt, cwd, model, resume) -> RoleResult:
 def interactive(name: str, prompt: str, cwd: str, model: str | None = None, resume: str | None = None) -> int:
     """Opens Claude Code's own UI on the agent, for human steps and `jungle design`. Returns its exit code when the
     developer ends it. If resuming fails, a fresh session opens instead, as for run_role."""
-    r = load_agent(name)
+    r = load_agent(name, cwd)
     cmd = ["claude", prompt,  # the prompt first: --allowed-tools takes every argument after it
            "--model", model or r.model, "--append-system-prompt", r.prompt, "--setting-sources", "project",
            *(["--effort", r.effort] if r.effort else []), *(["--resume", resume] if resume else []),

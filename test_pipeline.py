@@ -4,7 +4,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -47,13 +46,15 @@ def repo(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def workflows(tmp_path, monkeypatch):
-    """Write test workflows next to a copy of tdd.yaml."""
-    d = tmp_path / "workflows"
+def workflows(repo):
+    """Commit test workflows to the repo's .jungle/workflows/; tdd.yaml comes from jungle-code."""
+    d = repo / ".jungle/workflows"
     d.mkdir()
-    shutil.copy(pipeline.WORKFLOWS / "tdd.yaml", d)
-    monkeypatch.setattr(pipeline, "WORKFLOWS", d)
-    return lambda name, steps: (d / f"{name}.yaml").write_text(yaml.safe_dump({"name": name, "steps": steps}))
+
+    def write(name, steps):
+        (d / f"{name}.yaml").write_text(yaml.safe_dump({"name": name, "steps": steps}))
+        pipeline.commit(repo, f"workflow {name}", bot=False)
+    return write
 
 
 def fake(script):
@@ -62,7 +63,7 @@ def fake(script):
     calls = []
 
     async def run(name, prompt, cwd, model=None, resume=None):
-        calls.append(SimpleNamespace(name=name, prompt=prompt, resume=resume))
+        calls.append(SimpleNamespace(name=name, prompt=prompt, resume=resume, model=model))
         act = script[name].pop(0)
         for rel, text in act.get("files", {}).items():
             (Path(cwd) / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -121,6 +122,8 @@ def test_red_tests_must_fail_and_a_rerun_can_fix_it(repo):
                        "dev_green": [GREEN], "reviewer": [OK]})
     out = go(repo, run)
     assert out["status"] == "done" and "the tests pass, so they don't test the change" in calls[1].prompt
+    used = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"]  # balanced, then up a tier
+    assert [c.model for c in calls] == used and [x["model"] for x in record(out) if "usd" in x] == used
 
 
 def test_green_cannot_edit_tests(repo):
@@ -319,6 +322,26 @@ def test_cost(repo):
     assert pipeline.cost(str(repo)) == [("add-numbers", 3, 1.1)]
     assert pipeline.cost(str(repo), by="agent") == [("dev_red", 1, 0.5), ("dev_green", 1, 0.5), ("reviewer", 1, 0.1)]
     assert pipeline.cost(str(repo), by="workflow") == [("tdd", 3, 1.1)]
+
+
+def test_lookup_is_repo_then_pack_then_engine(tmp_path, monkeypatch):
+    pack, repo = tmp_path / "pack", tmp_path / "repo"
+    (pack / "agents").mkdir(parents=True)
+    (repo / ".jungle/agents").mkdir(parents=True)
+    (pack / "agents/reviewer.md").write_text("the pack's\n")
+    assert roles.find(repo, "agents", "reviewer.md") == roles.ENGINE / "agents/reviewer.md"
+    monkeypatch.setenv("JUNGLE_PACK", str(pack))
+    assert roles.find(repo, "agents", "reviewer.md") == pack / "agents/reviewer.md"
+    (repo / ".jungle/agents/reviewer.md").write_text("the repo's\n")
+    assert roles.find(repo, "agents", "reviewer.md") == repo / ".jungle/agents/reviewer.md"
+    every = roles.every(repo, "agents", "*.md")
+    assert every["reviewer.md"] == repo / ".jungle/agents/reviewer.md" and every["dev_red.md"] == roles.ENGINE / "agents/dev_red.md"
+
+
+def test_model_tiers():
+    cfg = pipeline.config(".")
+    assert pipeline.model(cfg, "balanced") == "claude-sonnet-5-5" and pipeline.model(cfg, "balanced", 5) == "claude-opus-5-5"
+    assert pipeline.model(cfg, "claude-haiku-5-5", 1) == "claude-haiku-5-5"  # an exact ID stays as it is
 
 
 def test_in_scope():

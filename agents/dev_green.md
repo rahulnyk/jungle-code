@@ -1,7 +1,7 @@
 ---
 name: dev_green
 description: Makes the failing tests pass, the green phase of TDD. Changes source only.
-model: claude-opus-5-5
+model: balanced
 effort: xhigh
 tools: write
 budget_usd: 10

@@ -2,13 +2,15 @@
 
     jungle run <id | "task"> [--workflow tdd] [--no-chat]   # start or continue a change, from its repo
     jungle cost [<id>] [--by agent|model|step|workflow]     # what changes cost, from their run records
-    jungle check [file ...]                  # no files: every agent and workflow
+    jungle check [file ...]                  # no files: every agent and workflow this repo can use
     jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
-    jungle design "<what you want>"          # opens the designer in your harness, in jungle-code
+    jungle design "<what you want>"          # opens the designer in your harness, in the repo you're in
 
 `check` validates agent files (agents/*.md) and workflow files (workflows/*.yaml), and prints each
-workflow's step graph. The formats are in skills/jungle-design/reference.md.
+workflow's step graph. Names are looked up in the repo's .jungle/, then $JUNGLE_PACK, then jungle-code.
+The formats are in skills/jungle-design/reference.md.
 """
+import asyncio
 import argparse
 import os
 import sys
@@ -21,24 +23,25 @@ import pipeline
 import roles
 
 ROOT = Path(__file__).parent
-WORKFLOWS, TEMPLATES, SKILLS = ROOT / "workflows", ROOT / "templates", ROOT / "skills"
 STEP_TYPES = ("agent", "run", "workflow", "human")
 FIELDS = {"id", *STEP_TYPES, "needs", "check", "back_to", "for_each"}
 AGENT_FIELDS = {"template", "skills", "model"}  # what an agent step's agent is given
 
 
-def skill_names() -> set[str]:
-    return {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
-
-
-def missing_skills(where: str, skills) -> list[str]:
+def missing_skills(where: str, skills, repo) -> list[str]:
     if not isinstance(skills, list):
         return [f"{where}: `skills` must be a list"]
-    known = list(skill_names())  # a list, so an unhashable name is an error line, not a crash
-    return [f"{where}: skill {s!r} isn't in skills/" for s in skills if s not in known]
+    known = [p.parent.name for p in roles.every(repo, "skills", "*/SKILL.md").values()]  # a list: an unhashable name is an error line
+    return [f"{where}: skill {s!r} isn't in any skills/" for s in skills if s not in known]
 
 
-def check_agent(path: Path) -> list[str]:
+def shown(p: Path) -> str:
+    """A path as a person reads it: relative under here, absolute elsewhere, such as jungle-code's own files."""
+    r = os.path.relpath(p)
+    return str(p.resolve()) if r.startswith("..") else r
+
+
+def check_agent(path: Path, repo=".") -> list[str]:
     try:
         a = roles.read_agent(path)
     except (OSError, ValueError, TypeError, yaml.YAMLError) as e:
@@ -50,7 +53,7 @@ def check_agent(path: Path) -> list[str]:
         errs.append(f"tools must be one of {sorted(roles.TOOLS)}, not {a.tools!r}")
     if not a.prompt:
         errs.append("the prompt is empty")
-    return errs + missing_skills("skills", a.skills)
+    return errs + missing_skills("skills", a.skills, repo)
 
 
 def text(v) -> bool:
@@ -77,7 +80,7 @@ def calls(path: Path) -> set[str]:
         return set()
 
 
-def calls_itself(path: Path) -> bool:
+def calls_itself(path: Path, repo) -> bool:
     seen, todo = set(), calls(path)
     while todo:
         name = todo.pop()
@@ -85,11 +88,11 @@ def calls_itself(path: Path) -> bool:
             return True
         if name not in seen:
             seen.add(name)
-            todo |= calls(WORKFLOWS / f"{name}.yaml")
+            todo |= calls(p) if (p := roles.find(repo, "workflows", f"{name}.yaml")) else set()
     return False
 
 
-def check_step(s: dict, where: str) -> list[str]:
+def check_step(s: dict, where: str, repo) -> list[str]:
     types = [t for t in STEP_TYPES if t in s]
     if len(types) != 1:
         return [f"{where}: needs exactly one of {', '.join(STEP_TYPES)}"]
@@ -102,16 +105,16 @@ def check_step(s: dict, where: str) -> list[str]:
         if not names or not all(text(n) for n in names):
             return errs + [f"{where}: `agent` must name an agent, or list agents to run side by side"]
         for n in names:
-            path = roles.AGENTS / f"{n}.md"
-            if not path.is_file():
-                errs.append(f"{where}: no agent {n!r} in agents/")
-            elif check_agent(path):
-                errs.append(f"{where}: agent {n!r} has errors; run jungle check {path.relative_to(ROOT)}")
-        if "template" in s and not (TEMPLATES / str(s["template"])).is_file():
-            errs.append(f"{where}: no template {s['template']!r} in templates/")
-        errs += missing_skills(where, s.get("skills", []))
-    elif t == "workflow" and not (text(s[t]) and (WORKFLOWS / f"{s[t]}.yaml").is_file()):
-        errs.append(f"{where}: no workflow {s[t]!r} in workflows/")
+            path = roles.find(repo, "agents", f"{n}.md")
+            if not path:
+                errs.append(f"{where}: no agent {n!r} in any agents/")
+            elif check_agent(path, repo):
+                errs.append(f"{where}: agent {n!r} has errors; run jungle check {shown(path)}")
+        if "template" in s and not roles.find(repo, "templates", str(s["template"])):
+            errs.append(f"{where}: no template {s['template']!r} in any templates/")
+        errs += missing_skills(where, s.get("skills", []), repo)
+    elif t == "workflow" and not (text(s[t]) and roles.find(repo, "workflows", f"{s[t]}.yaml")):
+        errs.append(f"{where}: no workflow {s[t]!r} in any workflows/")
     elif t in ("run", "human") and not text(s[t]):
         errs.append(f"{where}: `{t}` must say {'the command to run' if t == 'run' else 'what the developer does'}")
     if "for_each" in s and t != "workflow":
@@ -136,7 +139,7 @@ def describe(s: dict) -> str:
     return f"{s['id']}: {line}" + (f"  [{'; '.join(tags)}]" if tags else "")
 
 
-def check_workflow(path: Path) -> tuple[list[str], list[str]]:
+def check_workflow(path: Path, repo=".") -> tuple[list[str], list[str]]:
     """Returns (errors, the step graph as lines). Steps with the same number can run side by side."""
     try:
         wf = yaml.safe_load(path.read_text())
@@ -157,7 +160,7 @@ def check_workflow(path: Path) -> tuple[list[str], list[str]]:
             errs.append(f"step {s['id']}: another step has this id")
         else:
             steps[s["id"]] = s
-            errs += check_step(s, f"step {s['id']}")
+            errs += check_step(s, f"step {s['id']}", repo)
     errs += [f"step {sid}: needs {n!r}, which isn't a step" for sid, s in steps.items() for n in needs(s) if n not in steps]
     deps = {sid: {n for n in needs(s) if n in steps} for sid, s in steps.items()}
     ts = TopologicalSorter(deps)
@@ -170,7 +173,7 @@ def check_workflow(path: Path) -> tuple[list[str], list[str]]:
             errs.append(f"step {sid}: back_to must name a step it needs, directly or further back, not {s['back_to']!r}")
         elif text(s.get("back_to")) and not text(steps[s["back_to"]].get("agent")):
             errs.append(f"step {sid}: back_to must name a step with one agent, whose session can be resumed")
-    if calls_itself(path):
+    if calls_itself(path, repo):
         errs.append("the workflow calls itself, through its own steps or another workflow's")
     if errs:
         return errs, []
@@ -204,6 +207,11 @@ def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: st
     if expect == "fail" and not any(f in out for f in files):  # ponytail: assumes the run names the files that failed
         return False, f"the test run failed, but not in the new tests ({', '.join(files)}); is the test command right?\n{out}"
     return True, out
+
+
+def visible(repo) -> list[Path]:
+    """Every agent and workflow the repo can use."""
+    return [*roles.every(repo, "agents", "*.md").values(), *roles.every(repo, "workflows", "*.y*ml").values()]
 
 
 def load_env() -> None:
@@ -240,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="jungle", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check", help="validate agent and workflow files")
-    c.add_argument("files", nargs="*", type=Path, help="default: every file in agents/ and workflows/")
+    c.add_argument("files", nargs="*", type=Path, help="default: every agent and workflow this repo can use")
     g = sub.add_parser("gate", help="check what a step changed, and whether the tests pass or fail")
     g.add_argument("--only", nargs="+", required=True, metavar="DIR", help="the only directories the step may change")
     g.add_argument("--expect", choices=["pass", "fail"], required=True, help="how the test suite should end")
@@ -257,9 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("request", help="what you want, in a sentence or two")
     a = ap.parse_args(argv)
     if a.cmd == "design":
-        load_env()
-        with pipeline.skills(ROOT, roles.load_agent("designer").skills):
-            return roles.interactive("designer", a.request, str(ROOT))
+        return design(a.request)
     if a.cmd == "run":
         return run(a)
     if a.cmd == "cost":
@@ -271,16 +277,30 @@ def main(argv: list[str] | None = None) -> int:
         ok, report = gate(".", a.only, a.expect, a.test_cmd)
         print(report)
         return 0 if ok else 1
-    files = a.files or [Path(os.path.relpath(p)) for p in [*sorted(roles.AGENTS.glob("*.md")), *sorted(WORKFLOWS.glob("*.y*ml"))]]
-    return 0 if check(files) else 1
+    return 0 if check(a.files or [Path(shown(p)) for p in visible(".")]) else 1
+
+
+def design(request: str) -> int:
+    """The designer, in the repo you're in: interactive in a terminal, headless without one."""
+    load_env()
+    repo = pipeline.git(".", "rev-parse", "--show-toplevel")
+    role = roles.load_agent("designer", repo)
+    m = pipeline.model(pipeline.config(repo), role.model)
+    with pipeline.skills(repo, role.skills):
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            return roles.interactive("designer", request, repo, m)
+        r = asyncio.run(roles.run_role("designer", request, repo, m))
+    print(r.error or r.text, f"spent: ${r.cost_usd:.2f}", sep="\n")
+    return 1 if r.error else 0
 
 
 def run(a) -> int:
+    repo = pipeline.git(".", "rev-parse", "--show-toplevel")
     models = dict(m.split("=", 1) for m in a.model if "=" in m)
-    if bad := [m for m in a.model if "=" not in m] + sorted(set(models) - {p.stem for p in roles.AGENTS.glob("*.md")}):
-        print(f"--model takes AGENT=MODEL for an agent in agents/: {bad}")
+    if bad := [m for m in a.model if "=" not in m] + sorted(set(models) - {Path(n).stem for n in roles.every(repo, "agents", "*.md")}):
+        print(f"--model takes AGENT=MODEL for an agent this repo can use: {bad}")
         return 1
-    if errs := [f"{p.name}: {e}" for p in sorted(WORKFLOWS.glob("*.y*ml")) for e in check_workflow(p)[0]]:
+    if errs := [f"{shown(p)}: {e}" for p in roles.every(repo, "workflows", "*.y*ml").values() for e in check_workflow(p, repo)[0]]:
         print(*errs, "Fix these with `jungle check` first.", sep="\n")
         return 1
     load_env()
