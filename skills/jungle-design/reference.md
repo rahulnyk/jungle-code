@@ -193,4 +193,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` and the wiki's clone don't exist yet, so `wiki` must be a folder. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` and the wiki's clone don't exist yet, so `wiki` must be a folder. The step contract and the script environment in ARCHITECTURE.md §4, and run records in a side ref (§13), are designed but not built: today a later step is told only the `summary` and `files` of the steps it needs, a script gets only `$JUNGLE_ENGINE`, `$JUNGLE_BASE` and `$JUNGLE_HEAD`, a failed `run` step runs again, and run records are committed to the change. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
