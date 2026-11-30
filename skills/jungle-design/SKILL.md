@@ -1,6 +1,6 @@
 ---
 name: jungle-design
-description: Create or change jungle-code's agents, workflows, templates and eval cases, reusing what exists before making anything new. Use when asked for a new agent, workflow or template, or to change one.
+description: Create or change agents, workflows, templates and eval cases, reusing what exists before making anything new. Use when asked for a new agent, workflow or template, or to change one.
 ---
 # Designing for the pack
 
@@ -27,5 +27,5 @@ You add agents, workflows, templates and eval cases to the layer you're opened i
 - **Agents do one job each.** Give them functional snake_case names, such as `prd_writer`, not `raksha`. The prompt says what the agent is, what it may touch, and what it finishes with. Leave out what the runner already puts in every prompt: the step output format, the template, the outputs of earlier steps, the failure report on a rerun, and how to handle questions. Leave out the target repo's conventions too, because its `AGENTS.md` supplies them.
 - **Agents never stop to ask.** A question goes into the document's *Open questions* section with a proposed answer, and the agent carries on.
 - **Pick the cheapest tier that can do the job:** `fast` for routing, `balanced` for critique, review and most writing, `deep` only where `balanced` has been seen to fail. A failed round moves a tier up by itself. Give `tools: read` to any agent that only judges.
-- **Templates** are headings with one line under each saying what goes there. Every document template ends with *Open questions*. A template borrowed from another project keeps its licence notice and the upstream commit beside it, in `templates/`.
-- **Workflows** stay short. Loops come from `check` and `back_to`, never from repeated steps. A critic's step uses `back_to` to its writer. A human step goes where the developer must decide something, usually once after the requirements and once before the build. It has `back_to` the writer of the document it reviews, whose session it resumes.
+- **Templates** are headings with one line under each saying what goes there, and a word cap on each heading that needs one (`## Problem <!-- 80 words -->`) and on the title. Every heading is required, so leave out any a document might not need. Every document template ends with *Open questions*. A critic's template is its rubric: a list of points to judge by. A template borrowed from another project keeps its licence notice and the upstream commit beside it, in `templates/`.
+- **Workflows** stay short. Loops come from `check` and `back_to`, never from repeated steps. To critique a document, use the `critic` agent with a rubric template; its step uses `back_to` to its writer. A human step goes where the developer must decide something, usually once after the requirements and once before the build. It has `back_to` the writer of the document it reviews, whose session it resumes.

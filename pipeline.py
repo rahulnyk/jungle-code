@@ -153,6 +153,45 @@ def config(repo, rev: str | None = None) -> dict:
     return cfg
 
 
+COMMENT = re.compile(r"<!--.*?-->", re.S)
+
+
+def words(text: str) -> int:
+    """Words in Markdown, leaving out comments and marks such as `#` and `-`."""
+    return sum(1 for w in COMMENT.sub("", text).split() if re.search(r"\w", w))
+
+
+def sections(text: str) -> list[tuple[int, str, int | None, int]]:
+    """(level, title, cap, words) for each Markdown heading outside code fences. `cap` is a heading comment such as
+    `## Summary <!-- 100 words -->`; `words` counts everything under the heading, its subsections included."""
+    lines, heads, fence = text.splitlines(), [], False
+    for i, line in enumerate(lines):
+        fence ^= line.lstrip().startswith("```")
+        if not fence and (m := re.match(r"(#{1,6})\s+(.*)", line)):
+            cap = re.search(r"<!--\s*(\d+)\s+words?\s*-->", m.group(2))
+            heads.append((i, len(m.group(1)), COMMENT.sub("", m.group(2)).strip(), int(cap.group(1)) if cap else None))
+    return [(lvl, title, cap, words("\n".join(lines[i + 1:next((k for k, n, _, _ in heads[j + 1:] if n <= lvl), len(lines))])))
+            for j, (i, lvl, title, cap) in enumerate(heads)]
+
+
+def doc_errors(doc: Path, template: Path) -> list[str]:
+    """What keeps a document from fitting its template. Every heading in the template below its `#` title must be in
+    the document at the same level, and a heading's word cap holds for what's under it; on the title, for the whole
+    document."""
+    if not doc.is_file():
+        return [f"there's no {doc.name}"]
+    text = doc.read_text()
+    have = {(lvl, t.lower()): w for lvl, t, _, w in sections(text)}
+    errs = []
+    for lvl, title, cap, _ in sections(template.read_text()):
+        n = words(text) if lvl == 1 else have.get((lvl, title.lower()))
+        if n is None:
+            errs.append(f"it has no `{'#' * lvl} {title}` section")
+        elif cap and n > cap:
+            errs.append(f"{'it' if lvl == 1 else f'`{title}`'} has {n} words, over the template's cap of {cap}")
+    return errs
+
+
 def sh(cmd: str, cwd, env: dict | None = None) -> tuple[int, str]:
     """Runs a command in the target repo's environment rather than jungle's virtualenv: a `run` step, a `check`, tests.
     $JUNGLE_ENGINE names jungle-code's folder, for the scripts that come with its workflows."""
@@ -483,7 +522,10 @@ class Runner:
                 git(self.wt, "stash", "push", "-u", "-q", "-m", f"jungle: what {a} wrote at {path}", *NOT_RUNS)
                 o = output("failed", f"{a} is read-only but changed files; they're in `git stash list`")
         check = None
-        if o["status"] == "done" and s.get("check"):
+        if o["status"] == "done" and a != "run" and role.tools == "write" and (t := s.get("template")):
+            if errs := doc_errors(Path(self.wt, "changes", self.change, Path(t).name), roles.find(self.wt, "templates", t)):
+                check = {"ok": False, "report": "The document doesn't fit its template: " + "; ".join(errs) + "."}
+        if o["status"] == "done" and s.get("check") and not check:
             rc, rep = sh(s["check"], self.wt, env)
             check = {"ok": not rc, "report": rep}
         self.rec.add(step=path, agent=a, round=rnd, cause=cause, status=o["status"], output=o, check=check,
@@ -534,7 +576,15 @@ class Runner:
                       for p in scope.given for st, a, o in self.rec.outputs(p)]:
             parts.append("What the steps before this one did:\n" + "\n".join(before))
         if t := s.get("template"):
-            parts.append(f"Fill in this template and write the result to {folder}/{Path(t).name}:\n\n{roles.find(self.wt, 'templates', t).read_text().strip()}")
+            body = roles.find(self.wt, "templates", t).read_text().strip()
+            if roles.load_agent(agent, self.wt).tools == "read":
+                parts.append(f"Judge the work against this rubric:\n\n{body}")
+            else:
+                parts.append(f"Fill in this template and write the result to {folder}/{Path(t).name}. Keep every heading; a "
+                             f"`<!-- N words -->` on a heading caps the words under it, and the runner checks both:\n\n{body}")
+        if w := self.cfg.get("wiki"):
+            parts.append(f"The team's wiki is in {Path(w).expanduser()}. Read the pages that bear on this change, and cite the ones "
+                         "you rely on. Where the wiki and the code disagree, the code wins.")
         if sk := [*s.get("skills", []), *roles.load_agent(agent, self.wt).skills]:
             parts.append(f"Use these skills: {', '.join(dict.fromkeys(sk))}.")
         if c := s.get("check"):

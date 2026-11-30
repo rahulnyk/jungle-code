@@ -109,7 +109,7 @@ Agents don't stop to ask questions. They put each one in their document's *Open 
 
 ### What every step is told
 
-The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the summary and files of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
+The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the summary and files of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if `wiki` is set; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
 
 ### Items for `for_each`
 
@@ -146,10 +146,26 @@ A workflow's own check scripts live beside it. The runner sets `$JUNGLE_ENGINE`,
 | `budget_usd` | `{change: 40}` | a change's run stops once its record has spent this |
 | `test_cmd` | `python -m pytest -q --continue-on-collection-errors` | what `jungle gate` runs. A test file that fails to import mustn't stop the others from running, or the `AC-n` check can't see them fail. |
 | `paths` | `{src: src, tests: tests}` | what `--only src` and `--only tests` mean |
+| `wiki` | none | the team's wiki, as an absolute path. When it's set, every step's prompt says where it is. |
+| `repos` | `[]` | the repos the scheduled workflows read across (Phase 2), such as `github.com/<org>/product` |
 
 ## Templates: `templates/<path>`
 
 A template is the skeleton of the document an agent step writes, with its headings and a line under each saying what goes there. It lets one agent write different documents: `prd_writer` fills in a PRD, an OpenSpec delta or a spec-kit spec, depending on the step. A template borrowed from another project keeps its licence notice and the upstream commit beside it.
+
+**Sections and word caps.** Every heading in a template is required, except the `#` title: the document must have it, with the same text and level. A heading comment caps the words under that heading, its subsections included. On the title, it caps the whole document:
+
+```markdown
+# Spec <!-- 600 words -->
+## Problem <!-- 80 words -->
+What's wrong today, for whom, with evidence from the code or the wiki.
+## Open questions
+Each question, with a proposed answer.
+```
+
+Words don't include comments or marks such as `#` and `-`, and headings inside code blocks don't count. Put a heading in a template only if every document needs it. When an agent that writes (`tools: write`) finishes a step with a `template`, the runner checks `changes/<id>/<the template's file name>` against it. If the document doesn't fit, the step runs again with what's wrong, as for a failed `check`. `jungle check <doc> --template <name>` runs the same check by hand, or in an eval case.
+
+**Rubrics.** For an agent that only reads, such as the `critic`, the step's template is its rubric: the points it judges the work by. It writes no document. A rubric is a heading and a list of points, and nothing checks its shape.
 
 ## Skills
 
@@ -177,4 +193,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle check` doesn't check documents' sections yet, so eval cases use plain commands such as `grep`. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` and the wiki's clone don't exist yet, so `wiki` must be a folder. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.

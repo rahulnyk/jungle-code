@@ -11,7 +11,7 @@ Jungle Code is a substrate: a small engine, five core agents, and formats for ev
 | **Akela**, the pack leader | The workflow runner: checks, loops, state in git, the ledger (`jungle run`, `pipeline.py`) | ✅ |
 | **Tha**, First of the Elephants, who made the Jungle | Designer: writes agents, workflows and templates, reusing what exists first (`designer`, `jungle design`) | ✅ |
 | **Rikki-Tikki-Tavi**, the mongoose | Reviewer: hunts bugs in a code change (`reviewer`) | ✅ |
-| **Mang**, the bat | Critic: checks documents against the rubric its step gives it (`critic`) | Phase 1 |
+| **Mang**, the bat | Critic: checks documents against the rubric its step gives it (`critic`) | ✅ |
 | **Baloo**, the bear | Librarian: keeps the wiki, from each change's `knowledge.md` to the team's batch (`librarian`) | Phase 2 |
 | **Kotick**, the White Seal | Coach: learns from runs and proposes better agents, with eval tables (`coach`) | Phase 3 |
 | **Mowgli**, the man-cub | The example `tdd` workflow: `dev_red` writes failing tests, `dev_green` makes them pass | ✅ |
@@ -35,7 +35,7 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |
 | `workflows/*.yaml` | Steps with bounded loops and pieces of work. `tdd` is red → green → review; `tdd_red.py` is its red check |
 | `jungle.yaml` | Team defaults: the harness and its model tiers, rounds, the change budget, the test command and paths. A repo's `.jungle/config.yaml` overrides them |
-| `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows), `gate` (a step's scope and test check) and `design` |
+| `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check) and `design` |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
 | `skills/jungle-design/reference.md` | Every file format, for people and the `designer` |
 | `ARCHITECTURE.md` | The substrate: workflows, agents, skills, adapters, cost, the wiki, the learning loop, evals, and the build plan |
@@ -92,7 +92,7 @@ An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. 
 ## Roadmap
 
 - ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
-- **Phase 1:** finish the substrate: ✅ cleanups, ✅ the pack lookup, ✅ model tiers; the `critic` and the document check
+- **Phase 1:** finish the substrate: ✅ cleanups, ✅ the pack lookup, ✅ model tiers, ✅ the `critic` and the document check, ✅ `wiki:` and `repos:`
 - **Phase 2:** the wiki and the `librarian`
 - **Phase 3:** evals and the `coach`
 - **Phase 4:** the Codex adapter and MCP servers, then Gemini
