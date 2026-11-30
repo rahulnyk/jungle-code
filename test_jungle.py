@@ -121,9 +121,10 @@ def test_check_looks_names_up_in_the_repo_first(tmp_path, capsys, monkeypatch):
     write(tmp_path / ".jungle/agents/writer.md", "---\nname: writer\ndescription: x\nmodel: deep\ntools: write\n---\nWrite it.\n")
     write(tmp_path / ".jungle/workflows/spec.yaml", "name: spec\nsteps:\n  - {id: w, agent: writer}\n  - {id: r, agent: reviewer, needs: [w]}\n")
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("JUNGLE_PACK", raising=False)
     assert jungle.main(["check"]) == 0
     out = capsys.readouterr().out
-    assert ".jungle/workflows/spec.yaml: ok" in out and f"{jungle.ROOT}/workflows/tdd.yaml: ok" in out
+    assert ".jungle/workflows/spec.yaml: ok" in out and f"{jungle.ROOT}/jungle_pack/workflows/tdd.yaml: ok" in out
 
 
 def test_graph_numbers_steps_that_run_side_by_side(tmp_path):
@@ -165,7 +166,11 @@ def test_design_opens_the_designer_in_the_repo_with_its_skill(repo, monkeypatch)
     seen = []
     monkeypatch.setattr(roles, "interactive", lambda name, prompt, cwd, m: seen.append((name, prompt, cwd, m, skill.is_file())) or 0)
     assert jungle.main(["design", "an agent that triages intents"]) == 0
-    assert seen == [("designer", "an agent that triages intents", str(repo), "claude-opus-5-5", True)]
+    assert seen == [("designer", f"an agent that triages intents\n\n{jungle.where(repo)}", str(repo), "claude-opus-5-5", True)]
+    assert "this repo's own layer: put every file under .jungle/" in jungle.where(repo)
+    assert "the pack: put every file under jungle_pack/" in jungle.where(jungle.ROOT)  # jungle-code holds the example pack
+    monkeypatch.setenv("JUNGLE_PACK", str(repo))
+    assert "the pack: put every file under ./" in jungle.where(repo)  # a pack's own checkout
     assert not skill.exists()  # copied for the session only
     assert "/.claude/skills/jungle-design/" in (repo / ".git/info/exclude").read_text()
 
@@ -197,22 +202,22 @@ def test_skills_replace_a_leftover_copy_but_not_the_repos_own(repo):
 
 
 def test_tdd_red_check_for_a_pieces_acceptance_criteria(repo):
-    red = 'python3 "$JUNGLE_ENGINE/workflows/tdd_red.py"'
+    red, home = 'python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"', {"JUNGLE_WORKFLOW_DIR": str(jungle.ROOT / "jungle_pack/workflows")}
     pipeline.exclude(repo, "/.jungle/out/")  # as the runner does in a change's worktree
     (repo / ".jungle/out").mkdir(parents=True)
     (repo / ".jungle/out/item.md").write_text("### W1: add\n- AC-1: adds\n- AC-2: adds negatives\n")
     one = "def test_ac_1_adds():\n    from calc import add\n    assert add(2, 3) == 5\n"
     (repo / "tests/test_calc.py").write_text(one)
-    rc, report = pipeline.sh(red, repo)
+    rc, report = pipeline.sh(red, repo, home)
     assert rc and report.startswith("No test is named with AC-2.")
     (repo / "tests/test_calc.py").write_text(one + "\ndef test_ac_2_negatives():\n    assert -1 + -1 == -2\n")
-    rc, report = pipeline.sh(red, repo)
+    rc, report = pipeline.sh(red, repo, home)
     assert rc and report.startswith("The tests for AC-2 don't fail.")
     (repo / "tests/test_calc.py").write_text("from calc import add\n\n" + one.replace("    from calc import add\n", "")
                                              + "\ndef test_ac_2_negatives():\n    assert add(-1, -1) == -2\n")
-    assert pipeline.sh(red, repo) == (0, "ok")  # an import error fails the whole file
+    assert pipeline.sh(red, repo, home) == (0, "ok")  # an import error fails the whole file
     (repo / "src/calc.py").write_text(CALC_SRC)
-    rc, report = pipeline.sh(red, repo)
+    rc, report = pipeline.sh(red, repo, home)
     assert rc and "outside" in report  # the gate's own report
 
 

@@ -38,11 +38,15 @@ def read_agent(path: Path) -> Role:
     return Role(**yaml.safe_load(head), prompt=body.strip())  # TypeError names an unknown or missing field
 
 
+def pack() -> Path:
+    """The org's pack: $JUNGLE_PACK, or the example pack in jungle-code."""
+    return Path(os.environ.get("JUNGLE_PACK") or ENGINE / "jungle_pack").expanduser()
+
+
 def layers(repo) -> list[Path]:
-    """Where agents, workflows, templates and skills come from, first match wins: the repo's .jungle/, the pack in
-    $JUNGLE_PACK, then jungle-code."""
-    pack = os.environ.get("JUNGLE_PACK")
-    return [Path(repo, ".jungle"), *([Path(pack).expanduser()] if pack else []), ENGINE]
+    """Where agents, workflows, templates and skills come from, first match wins: the repo's .jungle/, the pack, then
+    jungle-code."""
+    return [Path(repo, ".jungle"), pack(), ENGINE]
 
 
 def find(repo, kind: str, name: str) -> Path | None:
@@ -61,7 +65,7 @@ def every(repo, kind: str, pattern: str = "*") -> dict[str, Path]:
 def load_agent(name: str, repo=".") -> Role:
     path = find(repo, "agents", f"{name}.md")
     if path is None:
-        raise FileNotFoundError(f"no agent {name!r} in .jungle/agents/, $JUNGLE_PACK/agents/ or jungle-code's agents/")
+        raise FileNotFoundError(f"no agent {name!r} in .jungle/agents/, the pack's agents/ or jungle-code's")
     return read_agent(path)
 
 

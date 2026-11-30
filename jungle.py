@@ -295,12 +295,22 @@ def design(request: str) -> int:
     repo = pipeline.git(".", "rev-parse", "--show-toplevel")
     role = roles.load_agent("designer", repo)
     m = pipeline.model(pipeline.config(repo), role.model)
+    prompt = f"{request}\n\n{where(repo)}"
     with pipeline.skills(repo, role.skills):
         if sys.stdin.isatty() and sys.stdout.isatty():
-            return roles.interactive("designer", request, repo, m)
-        r = asyncio.run(roles.run_role("designer", request, repo, m))
+            return roles.interactive("designer", prompt, repo, m)
+        r = asyncio.run(roles.run_role("designer", prompt, repo, m))
     print(r.error or r.text, f"spent: ${r.cost_usd:.2f}", sep="\n")
     return 1 if r.error else 0
+
+
+def where(repo) -> str:
+    """Which layer the designer writes to: the pack, when the repo is the pack or holds it (as jungle-code holds the
+    example pack), or else the repo's own .jungle/."""
+    pack, here = roles.pack().resolve(), Path(repo).resolve()
+    layer, target = ("the pack", pack) if pack.is_relative_to(here) else ("this repo's own layer", here / ".jungle")
+    return (f"You're writing to {layer}: put every file under {os.path.relpath(target, here)}/, in its agents/, "
+            "workflows/, templates/ and evals/ folders, and nowhere else.")
 
 
 def run(a) -> int:

@@ -28,7 +28,7 @@ Three layers, first match wins:
 | Layer | Where | Holds |
 |---|---|---|
 | **Repo** | the target repo's `.jungle/` | `config.yaml`, and rare overrides of agents, workflows and templates |
-| **Pack** | `$JUNGLE_PACK`, an org's own repo | the org's agents, workflows, templates, skills and evals |
+| **Pack** | `$JUNGLE_PACK`, an org's own repo; unset, the example pack in jungle-code's `jungle_pack/` | the org's agents, workflows, templates, skills and evals |
 | **Engine** | jungle-code | the runner, the CLI, the adapters, the core agents and their workflows, and the defaults in `jungle.yaml` |
 
 Agents, workflows, templates and skills are looked up by name through the three layers, and `jungle check` uses the same lookup.
@@ -135,12 +135,12 @@ A workflow is a list of steps in YAML. The runner works out what's ready from th
 An agent step can also take `template`, `skills` and `model`. Rounds, budgets and tiers live in config, not in steps.
 
 ```yaml
-# workflows/tdd.yaml: one piece of work
+# jungle_pack/workflows/tdd.yaml: one piece of work
 name: tdd
 steps:
   - id: red
     agent: dev_red
-    check: python3 "$JUNGLE_ENGINE/workflows/tdd_red.py"   # jungle gate, then the AC-n check
+    check: python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"   # jungle gate, then the AC-n check
   - id: green
     agent: dev_green
     needs: [red]
@@ -229,7 +229,7 @@ You are a critic. ...
 | `librarian` | Baloo | Writes each change's `knowledge.md`; seeds, compiles and tidies the wiki (§10) | Phase 2 |
 | `coach` | Kotick | Learns from run records; proposes changes to agents, skills, workflows, tiers and `AGENTS.md`, with eval tables (§11) | Phase 3 |
 
-`dev_red` and `dev_green` (Mowgli) ship as the example `tdd` workflow. The runner (Akela) is code, not an agent.
+`dev_red` and `dev_green` (Mowgli) and the `tdd` workflow are the example pack, in jungle-code's `jungle_pack/` until it grows enough to be a repo of its own. An org that sets `$JUNGLE_PACK` uses its own pack instead. The runner (Akela) is code, not an agent.
 
 A template makes one agent serve many documents: a writer agent can fill a PRD, an OpenSpec delta or a wiki page, depending on its step. So the designer mostly writes templates and workflows, and rarely agents.
 
@@ -381,7 +381,7 @@ checks:
 | What | Where |
 |---|---|
 | The engine: runner, CLI, adapters, core agents and workflows, templates, `jungle.yaml` | jungle-code |
-| An org's agents, workflows, templates, skills and evals | the pack, `$JUNGLE_PACK` |
+| An org's agents, workflows, templates, skills and evals | the pack, `$JUNGLE_PACK`, or the example pack in `jungle_pack/` |
 | A repo's conventions for agents | the repo's `AGENTS.md` |
 | A repo's settings and overrides | the repo's `.jungle/` |
 | A change: `intent.md`, its documents, `knowledge.md` | `changes/<id>/` on `jungle/<id>`, merged with the PR |
@@ -417,11 +417,12 @@ Each phase is small, and its "done when" tests the substrate on real use.
 
 ### Phase 1: finish the substrate
 - ✅ The lookup order: repo `.jungle/` → `$JUNGLE_PACK` → engine, for agents, workflows, templates and skills.
+- ✅ The example pack: `tdd`, `dev_red` and `dev_green` move to `jungle_pack/`, the pack when `$JUNGLE_PACK` isn't set. `jungle design` tells the designer which layer it writes to. `JUNGLE_WORKFLOW_DIR` replaces `JUNGLE_ENGINE`.
 - ✅ Tiers, and moving up a tier on a failed check. Dev agents default to `balanced`.
 - ✅ The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
 - ✅ The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
 - ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, drop `after:` from `for_each` items, and drop `skills.lock`.
-- The step contract: every step's record in `.jungle/out/<step path>.yaml`, the full record (with `data`) in each later step's prompt, the script environment, scripts that write records, a failed `run` step that goes `back_to` or stops. `JUNGLE_WORKFLOW_DIR` replaces `JUNGLE_ENGINE`.
+- The step contract: every step's record in `.jungle/out/<step path>.yaml`, the full record (with `data`) in each later step's prompt, the script environment, scripts that write records, a failed `run` step that goes `back_to` or stops.
 - Run records beside the change: in `.jungle/runs/` during a run, pushed to `refs/jungle/runs/<id>` at each checkpoint; `jungle cost` reads them there. A passing check's report shrinks to its first line, to keep records small.
 - **Done when** the designer writes a writer → critic → human workflow into a target repo's `.jungle/`, and it runs end to end on a real intent.
 

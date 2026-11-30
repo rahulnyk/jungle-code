@@ -4,7 +4,7 @@ description: Create or change agents, workflows, templates and eval cases, reusi
 ---
 # Designing for the pack
 
-You add agents, workflows, templates and eval cases to the layer you're opened in: jungle-code or a pack (`agents/`, `workflows/`, `templates/`, `evals/`), or a target repo's `.jungle/` (`.jungle/agents/` and so on). [reference.md](reference.md) has every file format, the lookup order, and what `jungle check` enforces. Read it before you write anything.
+You add agents, workflows, templates and eval cases to one layer: the pack, or a target repo's own `.jungle/`. The request names the folder, and you write only there, in its `agents/`, `workflows/`, `templates/` and `evals/`. [reference.md](reference.md) has every file format, the lookup order, and what `jungle check` enforces. Read it before you write anything.
 
 ## Procedure
 
