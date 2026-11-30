@@ -1,0 +1,9 @@
+name: wiki-compile
+description: On a schedule, in the wiki repo. Folds the knowledge.md files merged across `repos:` since the last batch into pages, as the team's batch PR, which a senior engineer merges.
+steps:
+  - id: gather
+    run: python3 "$JUNGLE_WORKFLOW_DIR/wiki_gather.py"
+  - id: compile
+    agent: librarian
+    needs: [gather]
+    check: jungle gate --only services features decisions lessons concepts --expect pass --test-cmd 'python3 "$JUNGLE_WORKFLOW_DIR/wiki_pages.py"'

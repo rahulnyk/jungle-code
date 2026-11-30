@@ -12,7 +12,7 @@ Jungle Code is a substrate: a small engine, five core agents, and formats for ev
 | **Tha**, First of the Elephants, who made the Jungle | Designer: writes agents, workflows and templates, reusing what exists first (`designer`, `jungle design`) | ✅ |
 | **Rikki-Tikki-Tavi**, the mongoose | Reviewer: hunts bugs in a code change (`reviewer`) | ✅ |
 | **Mang**, the bat | Critic: checks documents against the rubric its step gives it (`critic`) | ✅ |
-| **Baloo**, the bear | Librarian: keeps the wiki, from each change's `knowledge.md` to the team's batch (`librarian`) | ✅ `knowledge`; the rest Phase 2 |
+| **Baloo**, the bear | Librarian: keeps the wiki, from each change's `knowledge.md` to the team's batch, and drafts standards for architects (`librarian`) | ✅ |
 | **Kotick**, the White Seal | Coach: learns from runs and proposes better agents, with eval tables (`coach`) | Phase 3 |
 | **Mowgli**, the man-cub | The example pack's `tdd` workflow: `dev_red` writes failing tests, `dev_green` makes them pass | ✅ |
 
@@ -32,8 +32,8 @@ Agents only edit files and write their step output. The runner makes the worktre
 | File | What it is |
 |---|---|
 | `agents/*.md` | The core agents, one file each: frontmatter (model, effort, tools, budget) and its prompt |
-| `workflows/` | The core workflows: `knowledge`, the last step of any workflow that ends in a PR |
-| `templates/` | The core templates: `knowledge.md`, and the six wiki page types in `templates/wiki/` (OKF frontmatter, sections, word caps) |
+| `workflows/` | The core workflows: `knowledge`, the last step of any workflow that ends in a PR; `wiki-seed`, `wiki-compile` and `standards`, run in the wiki repo; and their scripts, `wiki_gather.py` and `wiki_pages.py` |
+| `templates/` | The core templates: `knowledge.md`, `standards_rubric.md` (the critic's, for standards), and the six wiki page types in `templates/wiki/` (OKF frontmatter, sections, word caps) |
 | `skills/jungle-wiki/` | The librarian's skill: page types, the five tests a page must pass, the rules, how to cite |
 | `roles.py` | Reads agent files; `run_role()` and `interactive()` are the only code that calls a model |
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |
@@ -86,6 +86,30 @@ The output shows the status (`done` or `stopped`, and why), the change's worktre
 
 Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/` first, then in the pack, then in jungle-code. The pack is your org's, named by `pack:` in the repo's `.jungle/config.yaml` (a path from the repo's root, or a git URL, cloned once into `~/.jungle/packs/`), or else the example pack in `jungle_pack/`. `$JUNGLE_PACK` overrides it, to try a local pack. `jungle design "<what you want>"` tells the designer where to write: into the pack when you run it in jungle-code or in the pack's own checkout, and into the repo's `.jungle/` anywhere else. A pack's own checkout has `pack: .` in its `.jungle/config.yaml`. Commit the files before `jungle run` uses them. Without a terminal, the designer runs headless and lists its assumptions.
 
+## The wiki
+
+The wiki is its own repo of OKF pages (`services/`, `features/`, `decisions/`, `standards/`, `lessons/`, `concepts/`), kept by the `librarian`. Every change ends with a `knowledge.md`, reviewed in its PR; batches of them become pages. Set it up once:
+
+```bash
+# in each code repo's .jungle/config.yaml
+wiki: git@github.com:<org>/wiki.git
+# in the wiki repo's .jungle/config.yaml
+wiki: .
+repos: [git@github.com:<org>/product.git]
+# in the wiki repo's .github/CODEOWNERS
+/standards/ @<org>/architects
+```
+
+Then, in the wiki repo:
+
+```bash
+jungle sync                                                          # clones of the repos, in ~/.jungle/cache/
+jungle run --workflow wiki-seed "seed git@github.com:<org>/product.git"   # once per repo
+jungle run --workflow wiki-compile "batch $(date +%Y-%m-%d)"         # on a schedule; a senior engineer merges the PR
+jungle run --workflow standards "seed standards from <a source you name>" # architects only
+jungle check standards/*.md --template wiki/standard.md              # any page, against its type's template
+```
+
 ## Swapping models
 
 ```bash
@@ -98,7 +122,7 @@ An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. 
 
 - ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
 - ✅ **Phase 1:** the substrate: cleanups, the pack lookup, model tiers, the `critic` and the document check, `wiki:` and `repos:`, the example pack, the step contract, and run records beside the change. Its "done when" is met: a designed writer → critic → human workflow ran end to end
-- **Phase 2:** the wiki and the `librarian`. ✅ so far: `wiki:` as a git URL, and `jungle sync`; the page templates, the `librarian`, and `knowledge.md` at the end of `tdd`
+- **Phase 2:** the wiki and the `librarian`. ✅ built: `wiki:` as a git URL, and `jungle sync`; the page templates, the `librarian`, and `knowledge.md` at the end of `tdd`; `wiki-seed`, `wiki-compile` and `standards`
 - **Phase 3:** evals and the `coach`
 - **Phase 4:** the Codex adapter and MCP servers, then Gemini
 
