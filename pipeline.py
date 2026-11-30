@@ -628,7 +628,8 @@ class Runner:
     def human_prompt(self, s: dict, shown: list[str]) -> str:
         items_ = "\n".join(f"- {x}" for x in shown) or "- Nothing is open. Ask the developer what they'd change."
         return (f"{s['human']}\n\nThe developer is with you now. Go through what's open with them, and edit the documents as "
-                f"you agree. Ending the session is their approval.\n\nOpen questions and findings:\n{items_}")
+                f"you agree. Ending the session is their approval. Don't write a step output: when the session ends, the "
+                f"runner records what changed.\n\nOpen questions and findings:\n{items_}")
 
     def waiting(self, path: str) -> str:
         return (f"{path} is waiting for the developer. Run `jungle run {self.change}` in a terminal to go through it, "

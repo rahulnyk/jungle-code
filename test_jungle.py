@@ -181,7 +181,7 @@ def test_interactive_resumes_with_the_agents_prompt(monkeypatch):
     assert roles.interactive("dev_green", "Answer the open questions.", "/w", "claude-opus-5-5", resume="s1") == 0
     cmd = cmds[0]
     assert cmd[:2] == ["claude", "Answer the open questions."]  # before the variadic --allowed-tools
-    assert cmd[cmd.index("--resume") + 1] == "s1" and cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
+    assert cmd[cmd.index("--resume") + 1] == "s1" and "--fork-session" in cmd and cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
     assert cmd[cmd.index("--append-system-prompt") + 1] == roles.load_agent("dev_green").prompt
     assert cmd[cmd.index("--allowed-tools") + 1:] == ["Read", "Grep", "Glob", "Edit", "Write", "Skill"]
 
