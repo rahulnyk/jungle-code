@@ -59,6 +59,16 @@ def workflows(repo):
     return write
 
 
+def upstream(path, files):
+    """A git repo at `path` with `files` committed, to clone from; called again, it commits more."""
+    for rel, text in files.items():
+        (path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (path / rel).write_text(text)
+    for cmd in ([] if (path / ".git").exists() else [["init", "-q"]]) + [["add", "-A"], ["-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", "c"]]:
+        subprocess.run(["git", *cmd], cwd=path, check=True)
+    return path
+
+
 def fake(script):
     """script[agent] = one action per call: files to write, the step output to write (None for none), or an
     exception to raise after writing the files."""
@@ -440,6 +450,21 @@ def test_pack_comes_from_config(repo, tmp_path, monkeypatch):
     assert roles.pack(repo) == clone and not (clone / "agents/b.md").exists()  # the clone is used as it is
     with pytest.raises(SystemExit, match="can't clone"):
         use(f"file://{tmp_path}/missing.git")
+
+
+def test_the_wiki_is_a_clone_refreshed_at_the_start_of_a_run(repo, workflows, tmp_path, monkeypatch, capsys):
+    src = upstream(tmp_path / "wiki", {"services/a.md": "a\n"})
+    monkeypatch.setattr(roles, "CACHE", tmp_path / "cache")
+    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nwiki: file://{src}\n")
+    workflows("look", [{"id": "look", "agent": "reviewer"}])
+    run, calls = fake({"reviewer": [OK, OK, OK]})
+    assert go(repo, run, "look once", workflow="look")["status"] == "done"
+    assert f"The team's wiki is in {tmp_path}/cache/wiki." in calls[0].prompt and (tmp_path / "cache/wiki/services/a.md").is_file()
+    upstream(src, {"services/b.md": "b\n"})
+    go(repo, run, "look twice", workflow="look")
+    assert (tmp_path / "cache/wiki/services/b.md").is_file()  # fetched and fast-forwarded
+    shutil.rmtree(src)  # offline: the run warns and carries on with the clone as it was
+    assert go(repo, run, "look offline", workflow="look")["status"] == "done" and "wiki: can't fetch" in capsys.readouterr().out
 
 
 def test_model_tiers():

@@ -197,8 +197,8 @@ A failed `run` step with a `back_to` sends its findings there, or its report as 
 | `test_cmd` | `python -m pytest -q --continue-on-collection-errors` | what `jungle gate` runs. A test file that fails to import mustn't stop the others from running, or the `AC-n` check can't see them fail. |
 | `paths` | `{src: src, tests: tests}` | what `--only src` and `--only tests` mean |
 | `pack` | none | the org's pack: a path from the repo's root (`~` allowed, `.` when the repo is the pack), or a git URL, cloned into `~/.jungle/packs/<name>` on first use. `$JUNGLE_PACK` overrides it. Only a repo's config sets it. |
-| `wiki` | none | the team's wiki, as an absolute path. When it's set, every step's prompt says where it is. |
-| `repos` | `[]` | the repos the scheduled workflows read across (Phase 2), such as `github.com/<org>/product` |
+| `wiki` | none | the team's wiki: a path from the repo's root (`~` allowed, `.` in the wiki's own repo), or a git URL, cloned into `~/.jungle/cache/<name>`. `jungle run` refreshes the clone at start, and carries on with it as it was if it can't (offline). Every step's prompt says where it is. |
+| `repos` | `[]` | the repos the wiki's workflows read across, as git URLs, such as `git@github.com:<org>/product.git`. `jungle sync` keeps clones of them in `~/.jungle/cache/`. |
 
 ## Templates: `templates/<path>`
 
@@ -244,4 +244,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` doesn't exist yet, so `wiki` must be a folder, and a pack cloned from a git URL stays as it was cloned: pull it yourself. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. A pack cloned from a git URL stays as it was cloned: pull it yourself. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.

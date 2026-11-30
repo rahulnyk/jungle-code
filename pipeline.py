@@ -642,8 +642,8 @@ class Runner:
                 parts.append(f"Fill in this template and write the result to {folder}/{Path(t).name}. Keep every heading; a "
                              f"`<!-- N words -->` on a heading caps the words under it, and the runner checks both:\n\n{body}")
         if w := self.cfg.get("wiki"):
-            parts.append(f"The team's wiki is in {Path(w).expanduser()}. Read the pages that bear on this change, and cite the ones "
-                         "you rely on. Where the wiki and the code disagree, the code wins.")
+            parts.append(f"The team's wiki is in {roles.where(w, self.wt, roles.CACHE)}. Read the pages that bear on this change, and cite "
+                         "the ones you rely on. Where the wiki and the code disagree, the code wins.")
         if sk := [*s.get("skills", []), *roles.load_agent(agent, self.wt).skills]:
             parts.append(f"Use these skills: {', '.join(dict.fromkeys(sk))}.")
         if c := s.get("check"):
@@ -874,6 +874,8 @@ def run(cwd: str, arg: str, workflow: str | None = None, no_chat: bool = False, 
     if workflow:
         load_workflow(workflow, repo)
     wt = worktree(repo, change, task)
+    if (w := config(wt, "HEAD").get("wiki")) and (err := roles.refresh(w, wt, roles.CACHE)):
+        print(f"wiki: {err}\nThe run carries on with the wiki as it was.")  # offline is fine
     chat = sys.stdin.isatty() and sys.stdout.isatty() if chat is None else chat
     with lock(wt, change):
         awake()

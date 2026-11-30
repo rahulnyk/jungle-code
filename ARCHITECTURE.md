@@ -266,8 +266,8 @@ rounds: 3
 budget_usd: {change: 40}
 test_cmd: python -m pytest -q
 paths: {src: src, tests: tests}
-wiki: github.com/<org>/wiki
-repos: [github.com/<org>/product, github.com/<org>/payments-service]
+wiki: git@github.com:<org>/wiki.git
+repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.git]
 ```
 
 **Routing**, first match wins: a `--model agent=…` flag, the step's `model`, the agent's `model`. A step whose check fails moves up one tier for its next round. That's all the routing; it adapts to task complexity without a classifier. Agents default to the cheapest tier that does the job, and the coach proposes tier changes from evals.
@@ -337,7 +337,7 @@ Cron or CI runs them as `jungle run --workflow wiki-compile "<batch>"` in the wi
 
 **Keeping junk out.** Seed thin and grow by use. A page earns its place by being cited: documents cite the wiki pages they relied on, and tidy counts citations in merged change folders, so pages carry no tracking fields. When a step finds the wiki wrong, the code wins and the page becomes a tidy candidate.
 
-**Access.** `jungle sync` keeps read-only clones of the wiki and of `repos:` in `~/.jungle/cache/`, and `jungle run` refreshes the wiki clone at start. Agents grep it like any folder. An MCP search server comes in only if grep stops being enough.
+**Access** ✅. `wiki:` is a path or a git URL, as `pack:` is. `jungle sync` keeps read-only clones of the wiki and of `repos:` in `~/.jungle/cache/` (fetch, then fast-forward), and prints where each is. `jungle run` refreshes the wiki clone at start, and if it can't, warns and carries on with the clone as it was: offline is fine. Every step's prompt names the clone, and agents grep it like any folder. An MCP search server comes in only if grep stops being enough.
 
 ## 11. The learning loop
 
@@ -409,7 +409,7 @@ jungle gate --only <dir> --expect pass|fail   # a code step's check: scope and t
 jungle cost [<id>] [--by …]
 jungle design "<what you want>"            # the designer, interactively
 jungle eval <agent> [--against <ref>]      # Phase 3
-jungle sync                                # refresh the clones of the wiki and repos: (Phase 2)
+jungle sync                                # refresh the clones of the wiki and repos:, and print where they are
 ```
 
 The wiki lifecycle and the coach are workflows, run with `jungle run --workflow …`, not commands.
@@ -434,7 +434,8 @@ Each phase is small, and its "done when" tests the substrate on real use.
 
 ### Phase 2: the wiki and the librarian
 - The six page templates, the `knowledge.md` template, the `librarian` and its `jungle-wiki` skill.
-- The `knowledge`, `wiki-seed` and `wiki-compile` workflows, and `jungle sync`. `wiki-tidy` follows once there's something to tidy.
+- ✅ `wiki:` as a path or a git URL, and `jungle sync`: read-only clones of the wiki and `repos:` in `~/.jungle/cache/`, the wiki's refreshed at the start of every run.
+- The `knowledge`, `wiki-seed` and `wiki-compile` workflows. `wiki-tidy` follows once there's something to tidy.
 - **Done when** one repo is seeded, a change writes its `knowledge.md`, a compiled batch merges, and a later run cites a page.
 
 ### Phase 3: evals and the coach
