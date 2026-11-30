@@ -198,7 +198,7 @@ A failed check runs the step again with the report, as for an agent. A failed `r
 
 **State.** The run record is the state; the runner keeps only a copy in memory.
 - At start, `jungle run` rebuilds from the record which steps are done. Lines are facts, never decisions.
-- During a run the record lives in the worktree, in `.jungle/runs/`, out of git. Each attempt writes a `started` line, then its result. The runner commits each step's files, the code and documents, as `agent-harness`, without the record.
+- During a run the record lives in the worktree, in `.jungle/runs/<id>/`, out of git. Each attempt writes a `started` line, then its result; a passing check's report is kept to its first line, to keep records small. The runner commits each step's files, the code and documents, as `agent-harness`; a step that changes no files, such as a review, leaves no commit.
 - **Checkpoints** are where a run pauses anyway: every human step, every stop, and the end. At each one the runner pushes the branch, and pushes the record to the side ref `refs/jungle/runs/<id>` (§13).
 - **Continuing.** On the same machine, a run continues from its worktree. On another, `jungle run <id>` fetches the branch and the side ref and continues from the last checkpoint; with no side ref, it runs the workflow again on the branch's code.
 - **Interruptions:** the run keeps the laptop awake (`caffeinate`, `systemd-inhibit`). A `started` line with no result means the step was interrupted: the next run stashes its leftovers and reruns it. One run per change, held by an OS lock in `.git/jungle/<id>.lock`.
@@ -391,7 +391,7 @@ checks:
 | A repo's conventions for agents | the repo's `AGENTS.md` |
 | A repo's settings and overrides | the repo's `.jungle/` |
 | A change: `intent.md`, its documents, `knowledge.md` | `changes/<id>/` on `jungle/<id>`, merged with the PR |
-| A change's run records | the side ref `refs/jungle/runs/<id>` in the target repo, pushed at each checkpoint; in the worktree's `.jungle/runs/` between them |
+| A change's run records | the side ref `refs/jungle/runs/<id>` in the target repo, pushed at each checkpoint; in the worktree's `.jungle/runs/<id>/` between them |
 | The wiki | its own repo, named by `wiki:` |
 | Worktrees, clones of packs, the wiki and `repos:`, harness sessions | the laptop: `~/.jungle/`; safe to delete once pushed |
 | Credentials | the harness's own store, or the environment. Never jungle's, never a repo. |
@@ -418,7 +418,7 @@ The wiki lifecycle and the coach are workflows, run with `jungle run --workflow 
 
 Each phase is small, and its "done when" tests the substrate on real use.
 
-**Done:** Phase 0 (agents as files, `jungle check`, `jungle gate`), the designer and `jungle design`, the workflow runner with `jungle run` and `jungle cost` (PR #5), the after-stop simplification (PR #6), and Phase 1's substrate (PRs #8–#16) but for run records beside the change.
+**Done:** Phase 0 (agents as files, `jungle check`, `jungle gate`), the designer and `jungle design`, the workflow runner with `jungle run` and `jungle cost` (PR #5), the after-stop simplification (PR #6), and Phase 1 (PRs #8–#17).
 
 ### Phase 1: finish the substrate
 - ✅ The lookup order: repo `.jungle/` → the pack → engine, for agents, workflows, templates and skills.
@@ -429,7 +429,7 @@ Each phase is small, and its "done when" tests the substrate on real use.
 - ✅ The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
 - ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, drop `after:` from `for_each` items, and drop `skills.lock`.
 - ✅ The step contract: every step's record in `.jungle/out/<step path>.json`, the full record in each later step's prompt, the whole script environment, scripts that write records, and a failed `run` step that goes `back_to` or stops.
-- Run records beside the change: in `.jungle/runs/` during a run, pushed to `refs/jungle/runs/<id>` at each checkpoint; `jungle cost` reads them there. A passing check's report shrinks to its first line, to keep records small.
+- ✅ Run records beside the change: in `.jungle/runs/<id>/` during a run, pushed to `refs/jungle/runs/<id>` at each checkpoint; `jungle cost` reads them there. A passing check's report shrinks to its first line, to keep records small.
 - ✅ **Done when** the designer writes a writer → critic → human workflow into a target repo's `.jungle/`, and it runs end to end on a real intent. Met on 2026-11-30: on a scratch repo, the designer wrote a `spec` workflow (a new `spec_writer`, the core `critic`, a human step) for $0.40, and "add a notes delete <id> command" ran through it for $0.76, the developer's review included. The interactive session isn't costed yet (§7).
 
 ### Phase 2: the wiki and the librarian

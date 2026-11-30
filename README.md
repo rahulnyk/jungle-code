@@ -24,7 +24,7 @@ Raksha, Bagheera, Hathi, Kaa and Chil wait in [IDEAS.md](IDEAS.md) for a team th
 - **Green** may change only files under `src/`, and the whole suite must pass.
 - **Review** reports findings. Anything rated `major` or `blocker` sends the change back.
 
-Agents only edit files and write their step output. The runner makes the worktree and branch, commits each step, keeps the run record in `changes/<id>/runs/`, and opens the PR. A run that stops, for a check that keeps failing, the budget or a human step, continues with `jungle run <id>`, on this laptop or another.
+Agents only edit files and write their step output. The runner makes the worktree and branch, commits each step, keeps the run record beside the change in the side ref `refs/jungle/runs/<id>`, never in the change itself, and opens the PR. A run that stops, for a check that keeps failing, the budget or a human step, continues with `jungle run <id>`, on this laptop or another.
 
 ## Files
 
@@ -93,7 +93,7 @@ An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. 
 ## Roadmap
 
 - ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
-- **Phase 1:** finish the substrate: ✅ cleanups, ✅ the pack lookup, ✅ model tiers, ✅ the `critic` and the document check, ✅ `wiki:` and `repos:`, ✅ the example pack. Its "done when" is met: a designed writer → critic → human workflow ran end to end. ✅ the step contract. Still to build: run records beside the change (designed in ARCHITECTURE.md §4 and §13)
+- ✅ **Phase 1:** the substrate: cleanups, the pack lookup, model tiers, the `critic` and the document check, `wiki:` and `repos:`, the example pack, the step contract, and run records beside the change. Its "done when" is met: a designed writer → critic → human workflow ran end to end
 - **Phase 2:** the wiki and the `librarian`
 - **Phase 3:** evals and the `coach`
 - **Phase 4:** the Codex adapter and MCP servers, then Gemini
