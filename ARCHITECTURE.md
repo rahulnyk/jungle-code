@@ -1,6 +1,6 @@
 # Jungle Code — Architecture
 
-_Status: revised 2026-11-28 · Substrate first. Jungle-code builds the engine: the runner, the checks, state in git, the harness adapters, cost and model routing. It also ships five core agents, and the wiki and learning loop they run. Everything else (spec workflows, triage, security and the like) is built on demand by the `designer` from the formats below. Ideas for those are in [IDEAS.md](IDEAS.md), as requests, not commitments._
+_Status: revised 2026-11-30 · Substrate first. Jungle-code builds the engine: the runner, the checks, state in git, the harness adapters, cost and model routing. It also ships five core agents, and the wiki and learning loop they run. Everything else (spec workflows, triage, security and the like) is built on demand by the `designer` from the formats below. Ideas for those are in [IDEAS.md](IDEAS.md), as requests, not commitments._
 
 Jungle Code takes a change from an intent to merged code and updated knowledge. Agents run in whichever coding harness is configured: Claude Code today, then Codex and Gemini CLI. Each step leaves a file in git. One developer drives each change and answers the questions agents raise. Every merged change feeds the wiki, and every run feeds the coach, which improves the agents under evals.
 
@@ -12,7 +12,7 @@ flowchart LR
         direction TB
         I["intent.md"] --> W["a workflow<br>from the pack"]
         W --> K["knowledge.md<br>librarian"]
-        K --> PR["PR: code, change folder,<br>run records"]
+        K --> PR["PR: code and<br>change folder"]
     end
     subgraph loop["Scheduled, across the repos in config"]
         direction TB
@@ -58,7 +58,8 @@ flowchart TD
 
     subgraph target["Target repo"]
         dotjungle[".jungle/<br>config · overrides"]
-        change["changes/‹id›/<br>intent · documents<br>knowledge.md · runs/"]
+        change["changes/‹id›/<br>intent · documents<br>knowledge.md"]
+        runs["refs/jungle/runs/‹id›<br>run records"]
         code["Code · AGENTS.md"]
     end
 
@@ -75,7 +76,8 @@ flowchart TD
     cache -.->|"read by<br>every step"| harness
     harness -->|"works in<br>a worktree"| change
     change -->|"librarian: knowledge.md<br>→ batch PR"| pages
-    change -->|"coach: run records<br>→ PR with eval table"| packfiles
+    runner -->|"checkpoints"| runs
+    runs -->|"coach: run records<br>→ PR with eval table"| packfiles
 ```
 
 | Part | What it is | Borrowed from |
@@ -94,7 +96,7 @@ flowchart TD
 |---|---|
 | Substrate first | The engine knows formats, not processes. A process is a workflow in a pack, and the designer writes it. |
 | Few mechanisms | Four step types and four control fields. A new field must pass the test in §4. |
-| State in git | Run records ride with the change. No database, no server. |
+| State in git | Code and documents ride with the change, run records beside it in a side ref. No database, no server. |
 | Brownfield first | Steps read the code, the repo's `AGENTS.md` and the wiki; when they disagree, the code wins. The wiki is seeded thin. |
 | Terse and grounded artefacts | Change documents are code: versioned, reviewed in the PR, checked for their sections and word caps (§9). |
 | Humans for decisions | Agents don't stop to ask. The developer answers open questions at a human step, and signs off where they already do: the PR. |
@@ -104,9 +106,9 @@ flowchart TD
 
 ## 3. A change
 
-A change is a folder in the target repo, `changes/<id>/`. The runner needs only `intent.md`; the other files are whatever the workflow's templates write, plus the run records in `runs/` (§13).
+A change is a folder in the target repo, `changes/<id>/`. The runner needs only `intent.md`; the other files are whatever the workflow's templates write. The run record rides beside the change, not in it (§13).
 
-- **IDs and branches.** The ID is the folder name: a ticket key, or a slug of the task for `jungle run "<task>"`. The branch is `jungle/<id>`, pushed whenever a run stops, so anyone can continue it with `jungle run <id>`.
+- **IDs and branches.** The ID is the folder name: a ticket key, or a slug of the task for `jungle run "<task>"`. The branch is `jungle/<id>`, pushed at every checkpoint (§4), so the change can be continued from there with `jungle run <id>`.
 - **One worktree per change,** in `~/.jungle/worktrees/<repo>/<id>`, or whichever checkout has the branch. At start the run fetches the branch and fast-forwards; if it has diverged from origin's, it stops.
 - **Questions don't stop the run.** An agent puts each question in its document's *Open questions*, with a proposed answer, and carries on. The developer answers them together at a human step.
 - **Intents come from anywhere:** a person, a ticket, or an alert. The runner doesn't care who wrote `intent.md`.
@@ -114,7 +116,7 @@ A change is a folder in the target repo, `changes/<id>/`. The runner needs only 
 
 ## 4. Workflows
 
-A workflow is a list of steps in YAML. The runner works out what's ready from the run record in git, so a run can stop for a day and continue on any machine.
+A workflow is a list of steps in YAML. The runner works out what's ready from the run record, so a run can stop for a day and continue where it stopped.
 
 | Step type | The step | Done when |
 |---|---|---|
@@ -159,7 +161,7 @@ steps:
 - **Nothing changed:** the step is done. A session that ends with an error isn't an approval.
 - **No terminal** (CI, background): the run stops at the human step. `jungle run <id>` opens the session later, or `--no-chat` takes the developer's hand edits instead.
 
-**The step output.** Every step returns the same record, which an agent writes to `.jungle/out/<step>.<agent>.yaml`:
+**The step output.** Every step, whatever its type, ends with the same record. It's how one step passes information to the next:
 
 ```yaml
 status: done | failed | needs_input   # needs_input only when it can't go on at all
@@ -167,21 +169,37 @@ summary: what it did, in a few lines
 files: [what it wrote or changed]
 findings: [{severity: blocker | major | minor, file, issue, fix}]
 questions: []
-data: {}       # for later steps; never read by the runner
+data: {}       # anything later steps should have; a loose map, never read by the runner
 ```
 
-A missing or invalid output is a failed attempt. A command's exit code is its status. A human step's output is the files the developer changed. There's no other shared state.
+- **Who writes it.** An agent writes its record where the runner tells it. A `run` step's or a check's script may write one to `$JUNGLE_OUT`; if it doesn't, its exit code is its status and the end of its output is its summary. A human step's record is the files the developer changed.
+- **Where later steps find it.** The runner validates each record and keeps it as `.jungle/out/<step path>.yaml`, such as `.jungle/out/build/W1/red.yaml`. Agents side by side get one merged record, each finding tagged with its agent. A missing or invalid record is a failed attempt.
+- **`data` is loose.** Its keys are whatever the producer says they are, documented in the producer's own file: the agent's prompt, or the script's header. The runner passes it on and never reads it.
+- There's no other shared state: steps share only these records and the files in git.
 
-**What a step is told:** the change folder and intent; the piece of work, if any; the summary and files of each step it needs; the template and where to write it; the check, with the repo's paths and test command; its skills; where the wiki is; the step output and the rule for questions. On a rerun it also gets the failure report, the round, a line per earlier round, and its own last session, resumed. Resuming is a saving, never a dependency.
+**Scripts.** Any `run` step or `check` can be a script, and a workflow's scripts live beside it, in whichever layer it's in. The contract:
+
+| | |
+|---|---|
+| Where it runs | the change's worktree, as the current directory |
+| What it's given | `JUNGLE_CHANGE` (the change ID); `JUNGLE_CHANGE_DIR` (`changes/<id>`, its documents); `JUNGLE_STEP` (the step's path, such as `build/W1/red`); `JUNGLE_IN` (`.jungle/out/`, the records of the steps before it, and `item.md`, the piece of work if there is one); `JUNGLE_OUT` (where it may write its own record); `JUNGLE_WORKFLOW_DIR` (the running workflow's folder, for the scripts beside it); `JUNGLE_BASE` (the commit before the step), and after a stop `JUNGLE_HEAD` (the stopped attempt's last commit) |
+| What it returns | its exit code: 0 passes. The last 4,000 characters of its output are its report. Optionally, a record at `$JUNGLE_OUT`, whose `findings` and `data` count as an agent's would. |
+| Its rules | it never prompts, never commits (the runner does), and changes nothing outside the worktree |
+
+A failed check runs the step again with the report, as for an agent. A failed `run` step with a `back_to` sends its findings there, or its report as one blocker if it wrote no record; a failed `run` step without one stops the run, because running a command again won't change its result.
+
+**What a step is told:** the change folder and intent; the piece of work, if any; the record of each step it needs: summary, files, findings, questions and `data`; the template and where to write it; the check, with the repo's paths and test command; its skills; where the wiki is; the step output and the rule for questions. On a rerun it also gets the failure report, the round, a line per earlier round, and its own last session, resumed. Resuming is a saving, never a dependency.
 
 **State.** The run record is the state; the runner keeps only a copy in memory.
 - At start, `jungle run` rebuilds from the record which steps are done. Lines are facts, never decisions.
-- Each attempt writes a `started` line, then its result. The runner commits each step's files with its record line, as `agent-harness`. A failed attempt commits only its record line.
+- During a run the record lives in the worktree, in `.jungle/runs/`, out of git. Each attempt writes a `started` line, then its result. The runner commits each step's files, the code and documents, as `agent-harness`, without the record.
+- **Checkpoints** are where a run pauses anyway: every human step, every stop, and the end. At each one the runner pushes the branch, and pushes the record to the side ref `refs/jungle/runs/<id>` (§13).
+- **Continuing.** On the same machine, a run continues from its worktree. On another, `jungle run <id>` fetches the branch and the side ref and continues from the last checkpoint; with no side ref, it runs the workflow again on the branch's code. Handing a change over mid-run is rare, so there's nothing more to it than that.
 - **Interruptions:** the run keeps the laptop awake (`caffeinate`, `systemd-inhibit`). A `started` line with no result means the step was interrupted: the next run stashes its leftovers and reruns it. One run per change, held by an OS lock in `.git/jungle/<id>.lock`.
 - **Stops:** at a stop the runner commits the last attempt as it was. When the run continues, whatever the developer left is committed as theirs, and the stopped step's check runs first. Only an agent's changes are held to a step's scope. If the check passes, the step is done; if not, it runs again with fresh rounds.
 - When the workflow finishes, the runner pushes and opens the PR with `gh`, listing what's still open and one cost line.
 
-**The runner's limits.** It never gets conditions or expressions in YAML, loops without a limit, steps created at run time, timers (cron and CI do that), state outside git, or workers on other machines.
+**The runner's limits.** It never gets conditions or expressions in YAML, loops without a limit, steps created at run time, timers (cron and CI do that), a checkpoint step or field, state that isn't pushed at a checkpoint, or workers on other machines.
 
 **Adding a field.** It must pass Archon's three questions: does the runner need to see it to manage the run; is it plain data with a fixed meaning; and could a `run` step already do it? Look again at a library (§16) when a field needs an expression, or when `Runner` and `Record` pass about 500 lines.
 
@@ -249,7 +267,7 @@ repos: [github.com/<org>/product, github.com/<org>/payments-service]
 **Routing**, first match wins: a `--model agent=…` flag, the step's `model`, the agent's `model`. A step whose check fails moves up one tier for its next round. That's all the routing; it adapts to task complexity without a classifier. Agents default to the cheapest tier that does the job, and the coach proposes tier changes from evals.
 
 **The ledger.** Each attempt's result line carries `harness`, `model`, `config` (the jungle-code SHA), `tokens`, `usd` and `secs`, including attempts that hit their cap.
-- `jungle cost [<id>] [--by change|agent|model|step|workflow]` reads the run records on every `jungle/*` branch and the default branch; a line on two branches counts once. The PR gets one cost line.
+- `jungle cost [<id>] [--by change|agent|model|step|workflow]` reads the run records in `refs/jungle/runs/*`, fetched first, and any run in progress here. The PR gets one cost line.
 - **Budgets:** `budget_usd` per attempt in each agent file, and a total per change in config. Reaching it stops the run; the developer commits a higher budget to go on.
 - Codex and Gemini report tokens, which their adapters price from a pinned price table (Phase 4). Interactive sessions aren't costed yet.
 
@@ -328,7 +346,7 @@ Cron or CI runs them as `jungle run --workflow wiki-compile "<batch>"` in the wi
 | Stops and their reasons | where a workflow doesn't fit |
 | Cost and time per step against the outcome | where money is wasted |
 
-**The coach** runs the core `improve` workflow on a schedule, in the pack's repo. It reads the last 30 days of run records across `repos:`, the current agents, workflows and skills, and the pack's recent PRs, so it doesn't repeat a proposal. Its step's check is `jungle eval --against <base>`, so a proposal that lowers a pass rate goes back to it. Each proposal states its evidence (run IDs):
+**The coach** runs the core `improve` workflow on a schedule, in the pack's repo. It reads the last 30 days of run records across `repos:`, from their side refs, the current agents, workflows and skills, and the pack's recent PRs, so it doesn't repeat a proposal. Its step's check is `jungle eval --against <base>`, so a proposal that lowers a pass rate goes back to it. Each proposal states its evidence (run IDs):
 
 | Proposal | Lands in | Bar |
 |---|---|---|
@@ -366,13 +384,16 @@ checks:
 | An org's agents, workflows, templates, skills and evals | the pack, `$JUNGLE_PACK` |
 | A repo's conventions for agents | the repo's `AGENTS.md` |
 | A repo's settings and overrides | the repo's `.jungle/` |
-| A change: `intent.md`, its documents, `knowledge.md`, run records | `changes/<id>/` on `jungle/<id>`, merged with the PR |
+| A change: `intent.md`, its documents, `knowledge.md` | `changes/<id>/` on `jungle/<id>`, merged with the PR |
+| A change's run records | the side ref `refs/jungle/runs/<id>` in the target repo, pushed at each checkpoint; in the worktree's `.jungle/runs/` between them |
 | The wiki | its own repo, named by `wiki:` |
 | Worktrees, clones of the wiki and `repos:`, harness sessions | the laptop: `~/.jungle/`; safe to delete once pushed |
 | Credentials | the harness's own store, or the environment. Never jungle's, never a repo. |
 
-- **Run records ride with the change:** `changes/<id>/runs/<n>-<UTC time>.jsonl`, committed with each step and merged with the PR. `.gitattributes` marks them as generated. A header line, then for each attempt a `started` line and a result line (the ledger), and a `stop` line with its reason.
-- **Nothing that matters lives only on a laptop.** IDs, documents and run records are in the target repo.
+- **Run records ride beside the change,** so they never bloat the repo's history. A run is one file, `runs/<n>-<UTC time>.jsonl`: a header line, then for each attempt a `started` line and a result line (the ledger), and a `stop` line with its reason. At a checkpoint the runner commits the change's run files on no branch, with the previous checkpoint as its parent, and pushes that commit to `refs/jungle/runs/<id>`.
+- **A side ref** is a ref outside `refs/heads/` and `refs/tags/`, as GitHub keeps pull requests in `refs/pull/`. A normal clone or fetch doesn't bring it, so developers and CI never download records; `jungle run`, `jungle cost` and the coach fetch `refs/jungle/runs/*` when they need them. Web UIs don't show side refs, and a few hosts refuse them; there the records go to one orphan branch, `jungle-runs`, which is never merged.
+- **Records are transient.** Deleting a ref deletes its records: a scheduled job deletes refs older than the coach's window (30 days, plus slack), after the coach has read them.
+- **Nothing that matters lives only on a laptop past a checkpoint.** Code and documents are on the pushed branch, the record on its side ref.
 
 ## 14. Commands
 
@@ -400,6 +421,8 @@ Each phase is small, and its "done when" tests the substrate on real use.
 - ✅ The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
 - ✅ The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
 - ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, drop `after:` from `for_each` items, and drop `skills.lock`.
+- The step contract: every step's record in `.jungle/out/<step path>.yaml`, the full record (with `data`) in each later step's prompt, the script environment, scripts that write records, a failed `run` step that goes `back_to` or stops. `JUNGLE_WORKFLOW_DIR` replaces `JUNGLE_ENGINE`.
+- Run records beside the change: in `.jungle/runs/` during a run, pushed to `refs/jungle/runs/<id>` at each checkpoint; `jungle cost` reads them there. A passing check's report shrinks to its first line, to keep records small.
 - **Done when** the designer writes a writer → critic → human workflow into a target repo's `.jungle/`, and it runs end to end on a real intent.
 
 ### Phase 2: the wiki and the librarian
@@ -426,7 +449,10 @@ After Phase 4 there are no more phases. Workflows such as spec writing, triage a
 - **Checks that prompt, and policing the developer's edits after a stop** (2026-11-28, PR #6). What the developer commits is theirs.
 - **Approvers per step, and approval fields or commands.** The developer answers questions; the PR is the sign-off.
 - **Stopping to ask questions while drafting.** Questions go into the document with a proposed answer.
-- **Step kinds, workflow variables, or a shared store.** Steps pass data only through their output and files.
+- **Step kinds, workflow variables, or a shared store.** Steps pass data only through their records and files.
+- **A schema for `data`** (2026-11-30). It's a loose map, documented by whoever writes it.
+- **Run records committed to the change** (2026-11-30). A plan's records run to 100–200 KB per change, and they'd stay in every repo's history; they ride beside it in a side ref instead.
+- **Handing over a change mid-run seamlessly, or a checkpoint field** (2026-11-30). The pauses are the checkpoints; another machine continues from the last one, or starts again.
 - **Living behaviour specs per capability** (OpenSpec's `specs/`). They'd duplicate the wiki and the tests.
 - **OpenSpec or spec-kit as dependencies.** We borrow their layouts as templates.
 - **A workflow framework** (checked 2026-11-27): LangGraph, CrewAI, Pydantic AI, DBOS, Prefect, Microsoft Agent Framework, Conductor and Archon each bring their own state store or model loop, and would replace only the cheap part of the runner. The runner-up is Apache Burr; look again on the signs in §4.
