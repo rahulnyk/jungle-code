@@ -422,7 +422,7 @@ Each phase is small, and its "done when" tests the substrate on real use.
 - ✅ The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
 - ✅ The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
 - ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, drop `after:` from `for_each` items, and drop `skills.lock`.
-- The step contract: every step's record in `.jungle/out/<step path>.yaml`, the full record (with `data`) in each later step's prompt, the script environment, scripts that write records, a failed `run` step that goes `back_to` or stops.
+- The step contract: every step's record in `.jungle/out/<step path>.yaml`, the full record (with `data`) in each later step's prompt, the rest of the script environment (`JUNGLE_IN`, `JUNGLE_OUT`, `JUNGLE_BASE` always), scripts that write records, a failed `run` step that goes `back_to` or stops. ✅ already: `JUNGLE_CHANGE`, `JUNGLE_CHANGE_DIR`, `JUNGLE_STEP`, `JUNGLE_WORKFLOW_DIR`, and the designer's `script_template.py`.
 - Run records beside the change: in `.jungle/runs/` during a run, pushed to `refs/jungle/runs/<id>` at each checkpoint; `jungle cost` reads them there. A passing check's report shrinks to its first line, to keep records small.
 - **Done when** the designer writes a writer → critic → human workflow into a target repo's `.jungle/`, and it runs end to end on a real intent.
 

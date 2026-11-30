@@ -107,6 +107,15 @@ data: {}            # anything later steps should have
 
 Agents don't stop to ask questions. They put each one in their document's *Open questions* with a proposed answer, list it in `questions` too, and carry on. The developer answers them at a human step.
 
+### How steps pass information
+
+Steps share two things, and nothing else:
+
+1. **Files in git.** The main channel. A writer leaves `changes/<id>/spec.md`, and the steps after it read it. Code is files too.
+2. **The step output.** The runner uses `findings` (blocker and major ones go `back_to`) and `questions` (shown at the next human step), and tells each later agent the `summary` and `files` of the steps it needs.
+
+`data` is a loose map with no schema. Whoever writes it documents its keys in its own file: an agent in its prompt, a script in its header. Today it's kept in the run record, but no later step is given it yet (see *Not yet*), so pass what a later step needs in a file, or in the `summary`.
+
 ### What every step is told
 
 The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the summary and files of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if `wiki` is set; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
@@ -132,7 +141,43 @@ Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must ne
 
 `jungle gate --only <dir>... --expect pass|fail [--test-cmd …]` is the check for code steps. It fails if the step changed files outside `--only` (the run record doesn't count), or if the test suite didn't end as expected. `--only tests` means the repo's `paths.tests`, and the test command defaults to its `test_cmd`. With `--expect fail`, the step must have changed something, and the failing run must name the new test files (so a broken test command doesn't pass). Passing, it prints the test run. After a stop, the runner sets `JUNGLE_BASE`, so the check sees the step's whole change, the last attempt included. Only an agent's changes count against `--only`: an uncommitted file, or one the stopped attempt (up to `JUNGLE_HEAD`) changed that no one has committed to since. The developer's commits are theirs. A check never prompts. `paths` comes from the committed config, and the run's budget and rounds do too.
 
-A workflow's own scripts live beside it, in its folder. The runner sets `$JUNGLE_WORKFLOW_DIR` to that folder for every `run` and `check`, so the example pack's red check is `python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"`: `jungle gate --only tests --expect fail`, then every `AC-n` in `.jungle/out/item.md` (the piece of work) needs a test named with it (`test_ac_3_…`, `AC-3 …`) among the files the step changed, and that test must fail.
+### Checks
+
+A check is a command on a step, in the workflow, never in the agent: the same agent can be held to different checks in different workflows. The runner runs it after the step, in the change's worktree. Exit 0 passes. Anything else runs the step again, with the command's output as the failure report, until `rounds` runs out and the run stops. Use the first of these that does the job:
+
+1. nothing: the step output and, for a writer with a `template`, the template check run anyway;
+2. `jungle gate`, for what a code step changed and how the tests end;
+3. a tool the repo already has: its linter, type checker or test runner;
+4. a script beside the workflow.
+
+### Scripts
+
+A `run` step or a `check` can call a script that ships with the workflow, in the workflow's own folder. Start from [script_template.py](script_template.py) and call it as `python3 "$JUNGLE_WORKFLOW_DIR/<name>.py"`. The example pack's `jungle_pack/workflows/tdd_red.py` is a worked example: it runs `jungle gate --only tests --expect fail`, then checks that every `AC-n` in the piece of work has a failing test named with it.
+
+The contract every script can rely on:
+
+| | |
+|---|---|
+| Where it runs | the change's worktree, as the current directory |
+| Its report | its output: the last 4,000 characters reach the agent on its next round. Write each problem as what to fix. |
+| Its result | its exit code: 0 passes |
+| Its rules | it never prompts, never commits (the runner does), changes nothing outside the worktree, and uses the standard library only, so any `python3` runs it |
+
+What the runner gives it:
+
+| Variable or file | What it is | |
+|---|---|---|
+| `JUNGLE_CHANGE` | the change's ID | ✅ |
+| `JUNGLE_CHANGE_DIR` | `changes/<id>`, with `intent.md` and the documents the steps wrote | ✅ |
+| `JUNGLE_STEP` | the step's path, such as `spec`, or `build/W1/red` inside a `for_each` | ✅ |
+| `JUNGLE_WORKFLOW_DIR` | the running workflow's folder, for the files shipped beside it | ✅ |
+| `.jungle/out/item.md` | the piece of work, when a `for_each` runs one | ✅ |
+| `JUNGLE_BASE`, `JUNGLE_HEAD` | after a stop: the commit before the stopped step, and its last attempt | ✅ |
+| `JUNGLE_IN` | `.jungle/out/`, with the record of each step before it, as `<step path>.yaml` | not yet |
+| `JUNGLE_OUT` | where it may write its own step output, whose `findings` and `data` then count as an agent's | not yet |
+| `JUNGLE_BASE`, always | the commit before the step, on every run, not only after a stop | not yet |
+
+Until `JUNGLE_OUT` exists, a failed `run` step's report becomes one blocker finding, and the step runs again like any other.
 
 ## Config: `jungle.yaml` and `.jungle/config.yaml`
 
@@ -193,4 +238,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` and the wiki's clone don't exist yet, so `wiki` must be a folder. The step contract and the script environment in ARCHITECTURE.md §4, and run records in a side ref (§13), are designed but not built: today a later step is told only the `summary` and `files` of the steps it needs, a script gets only `$JUNGLE_WORKFLOW_DIR`, `$JUNGLE_BASE` and `$JUNGLE_HEAD`, a failed `run` step runs again, and run records are committed to the change. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` and the wiki's clone don't exist yet, so `wiki` must be a folder. The rest of the step contract in ARCHITECTURE.md §4, and run records in a side ref (§13), are designed but not built: a later step isn't given the `findings`, `questions` or `data` of the steps it needs, the rows marked *not yet* under *Scripts* aren't set, a failed `run` step runs again rather than going `back_to` or stopping, and run records are committed to the change. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.

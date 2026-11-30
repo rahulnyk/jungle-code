@@ -1,10 +1,12 @@
 ---
 name: jungle-design
-description: Create or change agents, workflows, templates and eval cases, reusing what exists before making anything new. Use when asked for a new agent, workflow or template, or to change one.
+description: Create or change agents, workflows, templates, check scripts and eval cases, reusing what exists before making anything new. Use when asked for a new agent, workflow, template or check, or to change one.
 ---
 # Designing for the pack
 
-You add agents, workflows, templates and eval cases to one layer: the pack, or a target repo's own `.jungle/`. The request names the folder, and you write only there, in its `agents/`, `workflows/`, `templates/` and `evals/`. [reference.md](reference.md) has every file format, the lookup order, and what `jungle check` enforces. Read it before you write anything.
+You add agents, workflows, templates, check scripts and eval cases to one layer: the pack, or a target repo's own `.jungle/`. The request names the folder, and you write only there, in its `agents/`, `workflows/`, `templates/` and `evals/`. [reference.md](reference.md) has every file format, the lookup order, how steps pass information, the script contract, and what `jungle check` enforces. Read it before you write anything. [script_template.py](script_template.py) is the start of every script.
+
+The example pack in jungle-code's `jungle_pack/` is a worked example of the pieces together: the `tdd` workflow, two agents, and `tdd_red.py`, a check script.
 
 ## Procedure
 
@@ -15,9 +17,9 @@ You add agents, workflows, templates and eval cases to one layer: the pack, or a
    3. a new template for an existing agent;
    4. a new agent.
 
-   Tell the person which you picked, and why the cheaper options don't fit.
+   Do the same for each check (reference.md, *Checks*): what runs anyway, `jungle gate`, a tool the repo has, and only then a new script. Tell the person which you picked, and why the cheaper options don't fit.
 3. **Write the files**, following the rules below.
-4. **Run `jungle check` until it's clean.** Fix each line it prints. Don't work around a check.
+4. **Run `jungle check` until it's clean.** Fix each line it prints. Don't work around a check. Run each new script once by hand on a sample change folder, with the variables it reads set, and see it both pass and fail. Check a sample document against each new template with `jungle check <doc> --template <name>`.
 5. **Write two or three eval cases for each new agent,** in `evals/<agent>/` (format in reference.md). Each states a real input and what counts as a pass. Prefer a `run:` check, which is deterministic, and add an `ask:` check for what only a judge can see.
 6. **Finish with a short summary:** what you created or changed, what you reused, any rows in README.md or ARCHITECTURE.md that your change makes stale, and anything the person should decide before they open the PR.
 
@@ -26,6 +28,8 @@ You add agents, workflows, templates and eval cases to one layer: the pack, or a
 - **Fewest mechanisms.** Use the four step types and four control fields as they are. Don't invent a field, command, step type or skill. If you think one is needed, say so in your summary and build the closest thing with what exists. A new field must pass the three questions in reference.md, and the owner decides.
 - **Agents do one job each.** Give them functional snake_case names, such as `prd_writer`, not `raksha`. The prompt says what the agent is, what it may touch, and what it finishes with. Leave out what the runner already puts in every prompt: the step output format, the template, the outputs of earlier steps, the failure report on a rerun, and how to handle questions. Leave out the target repo's conventions too, because its `AGENTS.md` supplies them.
 - **Agents never stop to ask.** A question goes into the document's *Open questions* section with a proposed answer, and the agent carries on.
+- **Steps pass information through files.** A step that a later one depends on leaves a document in the change folder, and the later step's prompt or script reads it. `data` in the step output is a loose map: if an agent writes it, its prompt says which keys. Don't invent a shared store or variables.
+- **Checks belong to steps, not agents.** Put each in the step's `check`, never in the agent's prompt; the runner tells the agent what will check it. A script lives beside its workflow, starts from `script_template.py`, keeps to the contract in reference.md, and reads only the variables marked ✅ there. Its report lines say what the agent must fix.
 - **Pick the cheapest tier that can do the job:** `fast` for routing, `balanced` for critique, review and most writing, `deep` only where `balanced` has been seen to fail. A failed round moves a tier up by itself. Give `tools: read` to any agent that only judges.
 - **Templates** are headings with one line under each saying what goes there, and a word cap on each heading that needs one (`## Problem <!-- 80 words -->`) and on the title. Every heading is required, so leave out any a document might not need. Every document template ends with *Open questions*. A critic's template is its rubric: a list of points to judge by. A template borrowed from another project keeps its licence notice and the upstream commit beside it, in `templates/`.
 - **Workflows** stay short. Loops come from `check` and `back_to`, never from repeated steps. To critique a document, use the `critic` agent with a rubric template; its step uses `back_to` to its writer. A human step goes where the developer must decide something, usually once after the requirements and once before the build. It has `back_to` the writer of the document it reviews, whose session it resumes.

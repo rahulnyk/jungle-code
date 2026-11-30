@@ -331,7 +331,8 @@ def test_a_document_is_checked_against_its_template_and_a_critic_gets_a_rubric(r
     (repo / ".jungle/templates/spec_rubric.md").write_text("# Spec rubric\n- Every claim about today's code is checked.\n")
     (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nwiki: ~/wiki\n")
     workflows("spec", [{"id": "spec", "agent": "dev_green", "template": "spec.md"},
-                       {"id": "critique", "agent": "critic", "template": "spec_rubric.md", "needs": ["spec"], "back_to": "spec"}])
+                       {"id": "critique", "agent": "critic", "template": "spec_rubric.md", "needs": ["spec"], "back_to": "spec"},
+                       {"id": "show", "run": 'echo "$JUNGLE_CHANGE $JUNGLE_STEP"; wc -w < "$JUNGLE_CHANGE_DIR/spec.md"', "needs": ["critique"]}])
     long = "# Spec: add\n\n## Why\none two three four five six\n"
     good = "# Spec: add\n\n## Why\nfewer words\n\n## Open questions\n- none\n"
     run, calls = fake({"dev_green": [{"files": {"changes/add-numbers/spec.md": t}} for t in (long, good)], "critic": [OK]})
@@ -340,6 +341,7 @@ def test_a_document_is_checked_against_its_template_and_a_critic_gets_a_rubric(r
     assert "no `## Open questions` section" in calls[1].prompt and "`Why` has 6 words, over the template's cap of 5" in calls[1].prompt
     assert "Judge the work against this rubric" in calls[2].prompt and "write the result" not in calls[2].prompt
     assert f"The team's wiki is in {Path.home()}/wiki." in calls[0].prompt
+    assert next(x for x in record(out) if x.get("step") == "show")["output"]["summary"].split() == ["add-numbers", "show", "12"]
 
 
 def test_lookup_is_repo_then_pack_then_engine(tmp_path, monkeypatch):
