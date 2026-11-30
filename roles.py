@@ -34,10 +34,15 @@ class Role:
     skills: list[str] = field(default_factory=list)  # checked by `jungle check`; loaded per step from Phase 1
 
 
-def read_agent(path: Path) -> Role:
-    text = path.read_text()
+def frontmatter(text: str) -> tuple[str | None, str]:
+    """The YAML between the opening `---` lines, and the body after it; (None, text) if there's none."""
     head, sep, body = text.removeprefix("---\n").partition("\n---\n")
-    if not text.startswith("---\n") or not sep:
+    return (head, body) if text.startswith("---\n") and sep else (None, text)
+
+
+def read_agent(path: Path) -> Role:
+    head, body = frontmatter(path.read_text())
+    if head is None:
         raise ValueError("no frontmatter between --- lines")
     return Role(**yaml.safe_load(head), prompt=body.strip())  # TypeError names an unknown or missing field
 

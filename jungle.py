@@ -33,8 +33,7 @@ AGENT_FIELDS = {"template", "skills", "model"}  # what an agent step's agent is 
 def missing_skills(where: str, skills, repo) -> list[str]:
     if not isinstance(skills, list):
         return [f"{where}: `skills` must be a list"]
-    known = [p.parent.name for p in roles.every(repo, "skills", "*/SKILL.md").values()]  # a list: an unhashable name is an error line
-    return [f"{where}: skill {s!r} isn't in any skills/" for s in skills if s not in known]
+    return [f"{where}: skill {s!r} isn't in any skills/" for s in skills if not roles.find(repo, "skills", f"{s}/SKILL.md")]
 
 
 def shown(p: Path) -> str:

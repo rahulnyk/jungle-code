@@ -1,0 +1,7 @@
+name: knowledge
+description: The last step of any workflow that ends in a PR. The librarian writes changes/<id>/knowledge.md, what the change taught as wiki page deltas, reviewed with the code in the change's PR. Most often "Nothing new."
+steps:
+  - id: knowledge
+    agent: librarian
+    template: knowledge.md      # the runner checks changes/<id>/knowledge.md against it
+    check: jungle gate --only "$JUNGLE_CHANGE_DIR" --expect pass --test-cmd true   # the change folder only; the tests ran already

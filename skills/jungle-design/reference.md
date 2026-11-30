@@ -15,7 +15,7 @@ Agents, workflows, templates and skills are looked up by name in three layers, f
 |---|---|---|
 | Repo | the target repo's `.jungle/` (`.jungle/agents/`, `.jungle/workflows/`, …), committed | one repo's own, or an override of a pack's or the engine's |
 | Pack | `$JUNGLE_PACK`, or else the folder `pack:` names in the repo's config (`agents/`, `workflows/`, …); neither, jungle-code's `jungle_pack/`, the example pack | an org's own |
-| Engine | jungle-code (`agents/`, `workflows/`, …) | the core agents and the `tdd` example |
+| Engine | jungle-code (`agents/`, `workflows/`, `templates/`, `skills/`) | the core agents (`designer`, `critic`, `reviewer`, `librarian`), the core `knowledge` workflow, its template and the wiki page templates in `templates/wiki/` |
 
 `jungle design` tells you which layer to write to: the pack, when it's run in jungle-code or in the pack's own checkout, or else the repo's `.jungle/`. Core agents in jungle-code's own `agents/` change by hand, not through the designer.
 
@@ -124,7 +124,7 @@ Steps share two things, and nothing else:
 
 ### What every step is told
 
-The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the record of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if `wiki` is set; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
+The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the record of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if `wiki` is set, and to cite the pages it relies on by their path, such as `[payments](services/payments.md)`; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
 
 ### Items for `for_each`
 
@@ -134,6 +134,8 @@ An item is a heading that starts with its ID, a capital letter or letters and a 
 ### W2: partial refunds
 - AC-3: a partial refund settles in the original currency
 ```
+
+**Every workflow that leads to a PR ends with `workflow: knowledge`,** the core workflow in which the `librarian` writes `changes/<id>/knowledge.md`: what the change taught, as deltas to wiki pages, or "Nothing new." The developer reviews it with the code, in the PR. Give the step `needs` on the steps before it, so the librarian gets their records. The example pack's `tdd` ends with it, so a workflow that calls `tdd` doesn't add another.
 
 Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must need to see it, it must be plain data with a fixed meaning, and a `run` step mustn't already cover it.
 
@@ -215,6 +217,8 @@ Each question, with a proposed answer.
 ```
 
 Words don't include comments or marks such as `#` and `-`, and headings inside code blocks don't count. Put a heading in a template only if every document needs it. When an agent that writes (`tools: write`) finishes a step with a `template`, the runner checks `changes/<id>/<the template's file name>` against it. If the document doesn't fit, the step runs again with what's wrong, as for a failed `check`. `jungle check <doc> --template <name>` runs the same check by hand, or in an eval case.
+
+**Frontmatter.** A template that starts with YAML frontmatter, as the wiki page templates in `templates/wiki/` do, names the keys every document from it must have, each with a value (`[]` counts). The values in the template are notes on what goes there. `jungle check <page> --template wiki/service.md` checks a page's keys, sections and caps; architects check their standards with `--template wiki/standard.md`.
 
 **Rubrics.** For an agent that only reads, such as the `critic`, the step's template is its rubric: the points it judges the work by. It writes no document. A rubric is a heading and a list of points, and nothing checks its shape.
 

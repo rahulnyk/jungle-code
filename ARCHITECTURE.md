@@ -149,6 +149,9 @@ steps:
     agent: reviewer
     needs: [red, green]
     back_to: green
+  - id: knowledge
+    workflow: knowledge     # the core workflow that ends every workflow leading to a PR (§10)
+    needs: [red, green, review]
 ```
 
 **Loops.** When a step runs again, every step that needs it runs again too. So a critic's findings send work back to the writer, and the critic reviews again. `rounds` in config (default 3) caps it.
@@ -232,7 +235,7 @@ You are a critic. ...
 | `designer` | Tha | Writes agents, workflows and templates on request, reusing what exists first (`jungle design`) | ✅ |
 | `reviewer` | Rikki-Tikki-Tavi | Reviews a code change for bugs | ✅ |
 | `critic` | Mang | Critiques documents against the rubric its step's `template` gives it: stage checks, spec and plan review, standards, the eval judge | ✅ |
-| `librarian` | Baloo | Writes each change's `knowledge.md`; seeds, compiles and tidies the wiki (§10) | Phase 2 |
+| `librarian` | Baloo | Writes each change's `knowledge.md`; seeds and compiles the wiki, and drafts standards for architects (§10) | ✅ `knowledge`; the rest Phase 2 |
 | `coach` | Kotick | Learns from run records; proposes changes to agents, skills, workflows, tiers and `AGENTS.md`, with eval tables (§11) | Phase 3 |
 
 `dev_red` and `dev_green` (Mowgli) and the `tdd` workflow are the example pack, in jungle-code's `jungle_pack/` until it grows enough to be a repo of its own. An org names its own pack with `pack:` in each repo's config instead. The runner (Akela) is code, not an agent.
@@ -306,7 +309,7 @@ Four rules keep adapters small:
 |---|---|
 | The step output exists and is valid | the step runs again |
 | The step's `check`, such as `jungle gate --only src --expect pass`: only an agent's changes inside the scope, and the tests end as expected | the step runs again; after the last round, the run stops |
-| A document's sections and word caps, from its template: `jungle check <doc> --template t`, run by the runner after every writer's step with a template. It's how change documents and wiki pages stay short. | the writer runs again |
+| A document's sections and word caps, from its template, and for a wiki page the frontmatter keys its template names: `jungle check <doc> --template t`, run by the runner after every writer's step with a template. It's how change documents and wiki pages stay short. | the writer runs again |
 | Blocker or major findings | `back_to` the writer; after the last round they travel forward |
 | The change budget | the run stops |
 
@@ -317,7 +320,8 @@ Four rules keep adapters small:
 The wiki is the feedback loop's memory: what changes taught the org, in a form the next change can use. It's one repo of OKF v0.2 pages, read by every step as plain files and written only by the librarian, through PRs.
 
 **Structure.**
-- **Six page types:** `service`, `feature`, `decision`, `standard`, `lesson`, `concept`. Each is a template in the engine's `templates/wiki/`: OKF's `type`, `title` and `description`, the type's own fields (a service has `repo`, `owner_team` and `depends_on`), its sections and word caps. `jungle check` validates pages against them; there's no separate wiki checker.
+- ✅ **Six page types:** `service`, `feature`, `decision`, `standard`, `lesson`, `concept`, each in its own folder (`services/`, …). Each is a template in the engine's `templates/wiki/`: OKF's `type`, `title` and `description`, the type's own fields (a service has `repo`, `owner_team` and `depends_on`), its sections and word caps. `jungle check <page> --template wiki/<type>.md` checks a page's frontmatter keys, sections and caps; there's no separate wiki checker.
+- ✅ **Citations** are plain links to a page's path from the wiki's root, such as `[payments](services/payments.md)`, in the documents that rely on it. Pages link each other OKF's way, `/services/ledger.md`.
 - **No bookkeeping:** no author, approval or source fields. Git has them.
 - **`standards/` belongs to the council.** The librarian never writes there. A critic step with a standards rubric checks plans and diffs against it.
 - **The wiki is about the system, not the agents.** Lessons about agent behaviour go to `AGENTS.md` and prompts, through the coach.
@@ -328,7 +332,7 @@ The wiki is the feedback loop's memory: what changes taught the org, in a form t
 
 | Workflow | When | Does | Lands as |
 |---|---|---|---|
-| `knowledge` | the last step of any workflow that ends in a PR | Writes `changes/<id>/knowledge.md`: what this change taught, as page deltas that pass the five tests, while the context is fresh. Often "nothing new". | part of the change's PR, reviewed with the code |
+| `knowledge` ✅ | the last step of any workflow that ends in a PR | Writes `changes/<id>/knowledge.md` from `templates/knowledge.md`: what this change taught, as deltas to service, feature, decision, lesson and concept pages that pass the five tests, while the context is fresh. Often "Nothing new." Its check holds it to the change folder. | part of the change's PR, reviewed with the code |
 | `wiki-seed` | once per repo | A thin layer: a service page, plus decisions and standards from the repo's existing docs and ADRs | one wiki PR |
 | `wiki-compile` | on a schedule | Gathers the `knowledge.md` files merged since the last batch, across `repos:`, into the team's open batch, folding two changes to one page into one edit | the batch PR; a senior engineer merges it on their own cadence |
 | `wiki-tidy` | monthly | Proposes deletions, merges and rewrites: pages that fail the five tests, duplicates, contradictions, pages no change has cited in 90 days | one tidy PR |
@@ -433,9 +437,10 @@ Each phase is small, and its "done when" tests the substrate on real use.
 - ✅ **Done when** the designer writes a writer → critic → human workflow into a target repo's `.jungle/`, and it runs end to end on a real intent. Met on 2026-11-30: on a scratch repo, the designer wrote a `spec` workflow (a new `spec_writer`, the core `critic`, a human step) for $0.40, and "add a notes delete <id> command" ran through it for $0.76, the developer's review included. The interactive session isn't costed yet (§7).
 
 ### Phase 2: the wiki and the librarian
-- The six page templates, the `knowledge.md` template, the `librarian` and its `jungle-wiki` skill.
+- ✅ The six page templates, the `knowledge.md` template, the `librarian` and its `jungle-wiki` skill, and `jungle check` on a page's frontmatter keys.
+- ✅ The `knowledge` workflow, the last step of the example pack's `tdd`.
 - ✅ `wiki:` as a path or a git URL, and `jungle sync`: read-only clones of the wiki and `repos:` in `~/.jungle/cache/`, the wiki's refreshed at the start of every run.
-- The `knowledge`, `wiki-seed` and `wiki-compile` workflows. `wiki-tidy` follows once there's something to tidy.
+- The `wiki-seed` and `wiki-compile` workflows. `wiki-tidy` follows once there's something to tidy.
 - **Done when** one repo is seeded, a change writes its `knowledge.md`, a compiled batch merges, and a later run cites a page.
 
 ### Phase 3: evals and the coach

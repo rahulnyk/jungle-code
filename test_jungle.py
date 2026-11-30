@@ -96,6 +96,31 @@ def test_check_a_document_against_its_template(tmp_path, capsys):
     assert "it has no `## Pieces of work` section" in capsys.readouterr().out
 
 
+def test_check_a_wiki_page_against_its_template(tmp_path, capsys):
+    """A page's frontmatter has a value for each key its template's frontmatter has; the frontmatter isn't counted
+    as words or read for headings."""
+    page = write(tmp_path / "payments.md", """
+        ---
+        type: service
+        title: Payments
+        description: Takes card payments.
+        repo: git@github.com:o/payments.git
+        owner_team:
+        ---
+        # Payments
+        ## Purpose
+        Takes card payments.
+        ## Boundaries
+        Owns charges; calls the [ledger](/services/ledger.md).
+        ## Invariants
+        A charge is captured once.
+        """)
+    assert jungle.main(["check", str(page), "--template", "wiki/service.md"]) == 1
+    assert capsys.readouterr().out == f"{page}: its frontmatter has no `owner_team`\n{page}: its frontmatter has no `depends_on`\n"
+    page.write_text(page.read_text().replace("owner_team:\n", "owner_team: payments\ndepends_on: [/services/ledger.md]\n"))
+    assert jungle.main(["check", str(page), "--template", "wiki/service.md"]) == 0
+
+
 def test_cycle(tmp_path):
     w = write(tmp_path / "w.yaml", """
         name: w
@@ -259,7 +284,7 @@ def test_cost_from_a_subdirectory_and_a_one_word_task(repo):
     run, _ = test_pipeline.fake({"dev_red": [test_pipeline.RED], "dev_green": [test_pipeline.GREEN], "reviewer": [{}]})
     test_pipeline.go(repo, run)
     pipeline.git(repo, "merge", "-q", "--ff-only", "jungle/add-numbers")
-    assert pipeline.cost(str(repo / "src")) == [("add-numbers", 3, 1.1)]
+    assert pipeline.cost(str(repo / "src")) == [("add-numbers", 4, 1.1)]
     with pytest.raises(SystemExit, match="describe the task in a few words"):
         pipeline.resolve(str(repo), "refactor")
 
