@@ -28,7 +28,7 @@ Three layers, first match wins:
 | Layer | Where | Holds |
 |---|---|---|
 | **Repo** | the target repo's `.jungle/` | `config.yaml`, and rare overrides of agents, workflows and templates |
-| **Pack** | `$JUNGLE_PACK`, an org's own repo; unset, the example pack in jungle-code's `jungle_pack/` | the org's agents, workflows, templates, skills and evals |
+| **Pack** | an org's own repo, named by `pack:` in the repo's config (a path, or a git URL cloned once into `~/.jungle/packs/`); `$JUNGLE_PACK` overrides it, to try a pack; neither, the example pack in jungle-code's `jungle_pack/` | the org's agents, workflows, templates, skills and evals |
 | **Engine** | jungle-code | the runner, the CLI, the adapters, the core agents and their workflows, and the defaults in `jungle.yaml` |
 
 Agents, workflows, templates and skills are looked up by name through the three layers, and `jungle check` uses the same lookup.
@@ -45,7 +45,7 @@ flowchart TD
         core["Core agents and workflows<br>designer · critic · reviewer<br>librarian · coach<br>wiki page templates"]
     end
 
-    subgraph pack["Org pack · $JUNGLE_PACK"]
+    subgraph pack["Org pack · pack: in config"]
         packfiles["The org's agents · workflows<br>templates · skills · evals"]
     end
 
@@ -96,7 +96,7 @@ flowchart TD
 |---|---|
 | Substrate first | The engine knows formats, not processes. A process is a workflow in a pack, and the designer writes it. |
 | Few mechanisms | Four step types and four control fields. A new field must pass the test in §4. |
-| State in git | Code and documents ride with the change, run records beside it in a side ref. No database, no server. |
+| State in git | Code and documents ride with the change, run records beside it in a side ref: in the change they'd bloat diffs and PRs, and confuse reviewers. No database, no server. |
 | Brownfield first | Steps read the code, the repo's `AGENTS.md` and the wiki; when they disagree, the code wins. The wiki is seeded thin. |
 | Terse and grounded artefacts | Change documents are code: versioned, reviewed in the PR, checked for their sections and word caps (§9). |
 | Humans for decisions | Agents don't stop to ask. The developer answers open questions at a human step, and signs off where they already do: the PR. |
@@ -194,7 +194,7 @@ A failed check runs the step again with the report, as for an agent. A failed `r
 - At start, `jungle run` rebuilds from the record which steps are done. Lines are facts, never decisions.
 - During a run the record lives in the worktree, in `.jungle/runs/`, out of git. Each attempt writes a `started` line, then its result. The runner commits each step's files, the code and documents, as `agent-harness`, without the record.
 - **Checkpoints** are where a run pauses anyway: every human step, every stop, and the end. At each one the runner pushes the branch, and pushes the record to the side ref `refs/jungle/runs/<id>` (§13).
-- **Continuing.** On the same machine, a run continues from its worktree. On another, `jungle run <id>` fetches the branch and the side ref and continues from the last checkpoint; with no side ref, it runs the workflow again on the branch's code. Handing a change over mid-run is rare, so there's nothing more to it than that.
+- **Continuing.** On the same machine, a run continues from its worktree. On another, `jungle run <id>` fetches the branch and the side ref and continues from the last checkpoint; with no side ref, it runs the workflow again on the branch's code.
 - **Interruptions:** the run keeps the laptop awake (`caffeinate`, `systemd-inhibit`). A `started` line with no result means the step was interrupted: the next run stashes its leftovers and reruns it. One run per change, held by an OS lock in `.git/jungle/<id>.lock`.
 - **Stops:** at a stop the runner commits the last attempt as it was. When the run continues, whatever the developer left is committed as theirs, and the stopped step's check runs first. Only an agent's changes are held to a step's scope. If the check passes, the step is done; if not, it runs again with fresh rounds.
 - When the workflow finishes, the runner pushes and opens the PR with `gh`, listing what's still open and one cost line.
@@ -229,7 +229,7 @@ You are a critic. ...
 | `librarian` | Baloo | Writes each change's `knowledge.md`; seeds, compiles and tidies the wiki (§10) | Phase 2 |
 | `coach` | Kotick | Learns from run records; proposes changes to agents, skills, workflows, tiers and `AGENTS.md`, with eval tables (§11) | Phase 3 |
 
-`dev_red` and `dev_green` (Mowgli) and the `tdd` workflow are the example pack, in jungle-code's `jungle_pack/` until it grows enough to be a repo of its own. An org that sets `$JUNGLE_PACK` uses its own pack instead. The runner (Akela) is code, not an agent.
+`dev_red` and `dev_green` (Mowgli) and the `tdd` workflow are the example pack, in jungle-code's `jungle_pack/` until it grows enough to be a repo of its own. An org names its own pack with `pack:` in each repo's config instead. The runner (Akela) is code, not an agent.
 
 A template makes one agent serve many documents: a writer agent can fill a PRD, an OpenSpec delta or a wiki page, depending on its step. So the designer mostly writes templates and workflows, and rarely agents.
 
@@ -266,14 +266,14 @@ repos: [github.com/<org>/product, github.com/<org>/payments-service]
 
 **Routing**, first match wins: a `--model agent=…` flag, the step's `model`, the agent's `model`. A step whose check fails moves up one tier for its next round. That's all the routing; it adapts to task complexity without a classifier. Agents default to the cheapest tier that does the job, and the coach proposes tier changes from evals.
 
-**The ledger.** Each attempt's result line carries `harness`, `model`, `config` (the jungle-code SHA), `tokens`, `usd` and `secs`, including attempts that hit their cap.
+**The ledger.** Each attempt's result line carries `harness`, `model`, `config` (the jungle-code SHA), `tokens`, `usd` and `secs`, including attempts that hit their cap. A run's header line has `jungle` and `pack`, the short SHAs of jungle-code and of the pack's checkout, each with `-dirty` if it has uncommitted changes; `pack` is `null` when the pack isn't a git checkout.
 - `jungle cost [<id>] [--by change|agent|model|step|workflow]` reads the run records in `refs/jungle/runs/*`, fetched first, and any run in progress here. The PR gets one cost line.
 - **Budgets:** `budget_usd` per attempt in each agent file, and a total per change in config. Reaching it stops the run; the developer commits a higher budget to go on.
 - Codex and Gemini report tokens, which their adapters price from a pinned price table (Phase 4). Interactive sessions aren't costed yet.
 
 ## 8. Harness adapters
 
-An adapter is `run(agent, prompt, cwd, model, resume) -> (text, usd, session_id, tokens, error)` and `interactive(agent, prompt, cwd, model, resume)`. `roles.py` is the Claude adapter; the second adapter (Phase 4) adds a dict keyed by `harness`.
+An adapter is `run(agent, prompt, cwd, model, resume) -> (text, usd, session_id, tokens, error)` and `interactive(agent, prompt, cwd, model, resume)`. `roles.py` is the Claude adapter; the second adapter (Phase 4) adds a dict keyed by `harness`. `interactive()` resumes a fork of the writer's session (`--fork-session` in the Claude adapter); an adapter whose harness can't fork opens a fresh session with the document and the open items instead.
 
 | | Claude Code | Codex | Gemini CLI |
 |---|---|---|---|
@@ -381,18 +381,17 @@ checks:
 | What | Where |
 |---|---|
 | The engine: runner, CLI, adapters, core agents and workflows, templates, `jungle.yaml` | jungle-code |
-| An org's agents, workflows, templates, skills and evals | the pack, `$JUNGLE_PACK`, or the example pack in `jungle_pack/` |
+| An org's agents, workflows, templates, skills and evals | the pack, named by `pack:` in a repo's config, or the example pack in `jungle_pack/` |
 | A repo's conventions for agents | the repo's `AGENTS.md` |
 | A repo's settings and overrides | the repo's `.jungle/` |
 | A change: `intent.md`, its documents, `knowledge.md` | `changes/<id>/` on `jungle/<id>`, merged with the PR |
 | A change's run records | the side ref `refs/jungle/runs/<id>` in the target repo, pushed at each checkpoint; in the worktree's `.jungle/runs/` between them |
 | The wiki | its own repo, named by `wiki:` |
-| Worktrees, clones of the wiki and `repos:`, harness sessions | the laptop: `~/.jungle/`; safe to delete once pushed |
+| Worktrees, clones of packs, the wiki and `repos:`, harness sessions | the laptop: `~/.jungle/`; safe to delete once pushed |
 | Credentials | the harness's own store, or the environment. Never jungle's, never a repo. |
 
-- **Run records ride beside the change,** so they never bloat the repo's history. A run is one file, `runs/<n>-<UTC time>.jsonl`: a header line, then for each attempt a `started` line and a result line (the ledger), and a `stop` line with its reason. At a checkpoint the runner commits the change's run files on no branch, with the previous checkpoint as its parent, and pushes that commit to `refs/jungle/runs/<id>`.
-- **A side ref** is a ref outside `refs/heads/` and `refs/tags/`, as GitHub keeps pull requests in `refs/pull/`. A normal clone or fetch doesn't bring it, so developers and CI never download records; `jungle run`, `jungle cost` and the coach fetch `refs/jungle/runs/*` when they need them. Web UIs don't show side refs, and a few hosts refuse them; there the records go to one orphan branch, `jungle-runs`, which is never merged.
-- **Records are transient.** Deleting a ref deletes its records: a scheduled job deletes refs older than the coach's window (30 days, plus slack), after the coach has read them.
+- **A run is one file,** `runs/<n>-<UTC time>.jsonl`: a header line with the SHAs of jungle-code and the pack (§7), then for each attempt a `started` line and a result line (the ledger), and a `stop` line with its reason. A repo's own `.jungle/` overrides need no SHA: the branch's commits have them.
+- **The side ref.** At a checkpoint the runner commits the change's run files on no branch, with the previous checkpoint as its parent, and pushes that commit to `refs/jungle/runs/<id>`. A normal clone or fetch doesn't bring a ref outside `refs/heads/` and `refs/tags/`, so only `jungle run`, `jungle cost` and the coach fetch `refs/jungle/runs/*`. Refs are small; deleting old ones can be added when a repo needs it.
 - **Nothing that matters lives only on a laptop past a checkpoint.** Code and documents are on the pushed branch, the record on its side ref.
 
 ## 14. Commands
@@ -416,8 +415,9 @@ Each phase is small, and its "done when" tests the substrate on real use.
 **Done:** Phase 0 (agents as files, `jungle check`, `jungle gate`), the designer and `jungle design`, the workflow runner with `jungle run` and `jungle cost` (PR #5), the after-stop simplification (PR #6), and Phase 1's substrate (PRs #8–#13) but for the two items below.
 
 ### Phase 1: finish the substrate
-- ✅ The lookup order: repo `.jungle/` → `$JUNGLE_PACK` → engine, for agents, workflows, templates and skills.
-- ✅ The example pack: `tdd`, `dev_red` and `dev_green` move to `jungle_pack/`, the pack when `$JUNGLE_PACK` isn't set. `jungle design` tells the designer which layer it writes to. `JUNGLE_WORKFLOW_DIR` replaces `JUNGLE_ENGINE`.
+- ✅ The lookup order: repo `.jungle/` → the pack → engine, for agents, workflows, templates and skills.
+- ✅ The example pack: `tdd`, `dev_red` and `dev_green` move to `jungle_pack/`, the pack when none is named. `jungle design` tells the designer which layer it writes to. `JUNGLE_WORKFLOW_DIR` replaces `JUNGLE_ENGINE`.
+- ✅ `pack:` in a repo's config: a path, `.` for a pack's own checkout, or a git URL cloned once into `~/.jungle/packs/`. The run header records the pack's SHA.
 - ✅ Tiers, and moving up a tier on a failed check. Dev agents default to `balanced`.
 - ✅ The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
 - ✅ The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
@@ -452,6 +452,7 @@ After Phase 4 there are no more phases. Workflows such as spec writing, triage a
 - **Stopping to ask questions while drafting.** Questions go into the document with a proposed answer.
 - **Step kinds, workflow variables, or a shared store.** Steps pass data only through their records and files.
 - **A schema for `data`** (2026-11-30). It's a loose map, documented by whoever writes it.
+- **An orphan branch, `jungle-runs`, for hosts that refuse side refs** (2026-11-30). A second place for records; add it if a host the team uses refuses them.
 - **Run records committed to the change** (2026-11-30). A plan's records run to 100–200 KB per change, and they'd stay in every repo's history; they ride beside it in a side ref instead.
 - **Handing over a change mid-run seamlessly, or a checkpoint field** (2026-11-30). The pauses are the checkpoints; another machine continues from the last one, or starts again.
 - **Living behaviour specs per capability** (OpenSpec's `specs/`). They'd duplicate the wiki and the tests.

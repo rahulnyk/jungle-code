@@ -82,7 +82,13 @@ def git_ok(cwd, *args) -> bool:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True).returncode == 0
 
 
-SHA = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+def sha(path) -> str | None:
+    """The short SHA of the checkout `path` is in, with -dirty if anything under `path` isn't committed; None outside git."""
+    r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=path, capture_output=True, text=True)
+    return None if r.returncode else r.stdout.strip() + ("-dirty" if git(path, "status", "--porcelain", "--", ".") else "")
+
+
+SHA = sha(ROOT)
 
 
 def exclude(cwd, pattern: str) -> None:
@@ -308,7 +314,7 @@ class Record:
     what runs next is worked out from them."""
 
     def __init__(self, wt, change: str, workflow: str | None):
-        self.dir, self.change, self.file = Path(wt, "changes", change, "runs"), change, None
+        self.wt, self.dir, self.change, self.file = wt, Path(wt, "changes", change, "runs"), change, None
         self.lines = [json.loads(t) for f in sorted(self.dir.glob("*.jsonl")) for t in f.read_text().splitlines() if t.strip()]
         self.workflow = next((x["workflow"] for x in self.lines if "run" in x), None) or workflow or "tdd"
         if workflow and workflow != self.workflow:
@@ -319,7 +325,8 @@ class Record:
             run = f"{len(list(self.dir.glob('*.jsonl'))) + 1:04d}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
             self.dir.mkdir(parents=True, exist_ok=True)
             self.file = self.dir / f"{run}.jsonl"
-            self._write({"run": run, "change": self.change, "workflow": self.workflow, "jungle": SHA})
+            self._write({"run": run, "change": self.change, "workflow": self.workflow, "jungle": SHA,
+                         "pack": sha(roles.pack(self.wt))})
         self._write(line)
         return line
 

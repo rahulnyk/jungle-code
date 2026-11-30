@@ -1,6 +1,7 @@
 """Agents, read from agents/*.md, and the Claude adapter that runs them: run_role() headless, interactive() in Claude Code's UI.
 The only file that talks to a model. find() looks up agents, workflows, templates and skills."""
 import os
+import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +15,7 @@ TOOLS = {"read": READ, "write": READ + ["Edit", "Write", "Bash"]}
 SKILLS_DIR = ".claude/skills"  # where Claude Code finds a project's skills
 OUT = ".jungle/out"  # the step output; a read agent may write here and nowhere else
 GIT_READ = ["Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)"]  # so a read agent can see the change
+PACKS = Path.home() / ".jungle" / "packs"  # clones of packs that `pack:` names by a git URL
 
 
 @dataclass(frozen=True)
@@ -38,15 +40,28 @@ def read_agent(path: Path) -> Role:
     return Role(**yaml.safe_load(head), prompt=body.strip())  # TypeError names an unknown or missing field
 
 
-def pack() -> Path:
-    """The org's pack: $JUNGLE_PACK, or the example pack in jungle-code."""
-    return Path(os.environ.get("JUNGLE_PACK") or ENGINE / "jungle_pack").expanduser()
+def pack(repo) -> Path:
+    """The org's pack: $JUNGLE_PACK, to try one; else `pack:` in the repo's committed .jungle/config.yaml, a path from
+    the repo's root (`.` when the repo is the pack) or a git URL; else the example pack in jungle-code."""
+    import pipeline  # here, because pipeline imports this module
+    v = os.environ.get("JUNGLE_PACK") or pipeline.config(repo, "HEAD").get("pack")
+    if not v:
+        return ENGINE / "jungle_pack"
+    if re.match(r"\w+://|[\w.-]+@[\w.-]+:", v):
+        p = PACKS / re.split(r"[/:]", v.rstrip("/"))[-1].removesuffix(".git")
+        # ponytail: cloned once and used as it is. Updating the clone is the developer's job until `jungle sync` (Phase 2).
+        if not p.exists() and (r := subprocess.run(["git", "clone", "-q", v, p], capture_output=True, text=True)).returncode:
+            raise SystemExit(f"pack: can't clone {v}: {r.stderr.strip()}")
+        return p
+    if not (p := Path(repo, Path(v).expanduser())).is_dir():
+        raise SystemExit(f"pack: no folder at {p}; check `pack:` in .jungle/config.yaml, or $JUNGLE_PACK")
+    return p
 
 
 def layers(repo) -> list[Path]:
     """Where agents, workflows, templates and skills come from, first match wins: the repo's .jungle/, the pack, then
     jungle-code."""
-    return [Path(repo, ".jungle"), pack(), ENGINE]
+    return [Path(repo, ".jungle"), pack(repo), ENGINE]
 
 
 def find(repo, kind: str, name: str) -> Path | None:

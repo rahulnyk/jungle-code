@@ -14,12 +14,12 @@ Agents, workflows, templates and skills are looked up by name in three layers, f
 | Layer | Folder | For |
 |---|---|---|
 | Repo | the target repo's `.jungle/` (`.jungle/agents/`, `.jungle/workflows/`, …), committed | one repo's own, or an override of a pack's or the engine's |
-| Pack | `$JUNGLE_PACK/` (`agents/`, `workflows/`, …); unset, jungle-code's `jungle_pack/`, the example pack | an org's own |
+| Pack | `$JUNGLE_PACK`, or else the folder `pack:` names in the repo's config (`agents/`, `workflows/`, …); neither, jungle-code's `jungle_pack/`, the example pack | an org's own |
 | Engine | jungle-code (`agents/`, `workflows/`, …) | the core agents and the `tdd` example |
 
 `jungle design` tells you which layer to write to: the pack, when it's run in jungle-code or in the pack's own checkout, or else the repo's `.jungle/`. Core agents in jungle-code's own `agents/` change by hand, not through the designer.
 
-**To work on a pack in its own checkout, set `JUNGLE_PACK` to that checkout.** A pack keeps its folders at its root, not under `.jungle/`, so without it the lookup doesn't see the pack's own files there, and `jungle design` writes to the checkout's `.jungle/` as if it were a product repo. Before creating anything, list what exists in all three and reuse it: `jungle check` prints every agent and workflow with its path, and templates and skills sit in the same layers. A new agent is the last resort.
+A pack's own checkout has `pack: .` in its `.jungle/config.yaml`. Before creating anything, list what exists in all three and reuse it: `jungle check` prints every agent and workflow with its path, and templates and skills sit in the same layers. A new agent is the last resort.
 
 ## Agents: `agents/<name>.md`
 
@@ -193,6 +193,7 @@ Until `JUNGLE_OUT` exists, a failed `run` step's report becomes one blocker find
 | `budget_usd` | `{change: 40}` | a change's run stops once its record has spent this |
 | `test_cmd` | `python -m pytest -q --continue-on-collection-errors` | what `jungle gate` runs. A test file that fails to import mustn't stop the others from running, or the `AC-n` check can't see them fail. |
 | `paths` | `{src: src, tests: tests}` | what `--only src` and `--only tests` mean |
+| `pack` | none | the org's pack: a path from the repo's root (`~` allowed, `.` when the repo is the pack), or a git URL, cloned into `~/.jungle/packs/<name>` on first use. `$JUNGLE_PACK` overrides it. Only a repo's config sets it. |
 | `wiki` | none | the team's wiki, as an absolute path. When it's set, every step's prompt says where it is. |
 | `repos` | `[]` | the repos the scheduled workflows read across (Phase 2), such as `github.com/<org>/product` |
 
@@ -240,4 +241,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` and the wiki's clone don't exist yet, so `wiki` must be a folder. The rest of the step contract in ARCHITECTURE.md §4, and run records in a side ref (§13), are designed but not built: a later step isn't given the `findings`, `questions` or `data` of the steps it needs, the rows marked *not yet* under *Scripts* aren't set, a failed `run` step runs again rather than going `back_to` or stopping, and run records are committed to the change. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` doesn't exist yet, so `wiki` must be a folder, and a pack cloned from a git URL stays as it was cloned: pull it yourself. The rest of the step contract (ARCHITECTURE.md §4) and run records in a side ref (§13) are designed but not built: today a later step is given only the `summary` and `files` of the steps it needs, and run records are committed to the change. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.

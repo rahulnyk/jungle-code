@@ -169,7 +169,8 @@ def test_design_opens_the_designer_in_the_repo_with_its_skill(repo, monkeypatch)
     assert seen == [("designer", f"an agent that triages intents\n\n{jungle.where(repo)}", str(repo), "claude-opus-5-5", True)]
     assert "this repo's own layer: put every file under .jungle/" in jungle.where(repo)
     assert "the pack: put every file under jungle_pack/" in jungle.where(jungle.ROOT)  # jungle-code holds the example pack
-    monkeypatch.setenv("JUNGLE_PACK", str(repo))
+    (repo / ".jungle/config.yaml").write_text("pack: .\n")
+    pipeline.commit(repo, "the repo is the pack", bot=False)
     assert "the pack: put every file under ./" in jungle.where(repo)  # a pack's own checkout
     assert not skill.exists()  # copied for the session only
     assert "/.claude/skills/jungle-design/" in (repo / ".git/info/exclude").read_text()
@@ -177,6 +178,7 @@ def test_design_opens_the_designer_in_the_repo_with_its_skill(repo, monkeypatch)
 
 def test_interactive_resumes_with_the_agents_prompt(monkeypatch):
     cmds = []
+    monkeypatch.setenv("JUNGLE_PACK", str(roles.ENGINE / "jungle_pack"))  # so finding the agent runs no git
     monkeypatch.setattr(roles.subprocess, "run", lambda cmd, cwd: cmds.append(cmd) or subprocess.CompletedProcess(cmd, 0))
     assert roles.interactive("dev_green", "Answer the open questions.", "/w", "claude-opus-5-5", resume="s1") == 0
     cmd = cmds[0]

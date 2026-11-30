@@ -8,7 +8,7 @@
     jungle design "<what you want>"          # opens the designer in your harness, in the repo you're in
 
 `check` validates agent files (agents/*.md) and workflow files (workflows/*.yaml), and prints each
-workflow's step graph. Names are looked up in the repo's .jungle/, then $JUNGLE_PACK, then jungle-code.
+workflow's step graph. Names are looked up in the repo's .jungle/, then the pack, then jungle-code.
 The formats are in skills/jungle-design/reference.md.
 """
 import asyncio
@@ -307,7 +307,7 @@ def design(request: str) -> int:
 def where(repo) -> str:
     """Which layer the designer writes to: the pack, when the repo is the pack or holds it (as jungle-code holds the
     example pack), or else the repo's own .jungle/."""
-    pack, here = roles.pack().resolve(), Path(repo).resolve()
+    pack, here = roles.pack(repo).resolve(), Path(repo).resolve()
     layer, target = ("the pack", pack) if pack.is_relative_to(here) else ("this repo's own layer", here / ".jungle")
     return (f"You're writing to {layer}: put every file under {os.path.relpath(target, here)}/, in its agents/, "
             "workflows/, templates/ and evals/ folders, and nowhere else.")

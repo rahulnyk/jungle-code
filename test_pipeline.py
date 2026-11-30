@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -106,7 +107,23 @@ def test_happy_path(repo):
     lines = [x for x in record(out) if "usd" in x]
     assert [(x["step"], x["round"], x["cause"], x["session"]) for x in lines] == [
         ("red", 1, "first", "s-dev_red"), ("green", 1, "first", "s-dev_green"), ("review", 1, "first", "s-reviewer")]
-    assert record(out)[0] == {"run": record(out)[0]["run"], "change": "add-numbers", "workflow": "tdd", "jungle": pipeline.SHA}
+    assert record(out)[0] == {"run": record(out)[0]["run"], "change": "add-numbers", "workflow": "tdd", "jungle": pipeline.SHA,
+                                "pack": pipeline.sha(roles.ENGINE / "jungle_pack")}
+
+
+def test_the_header_names_the_pack_that_ran(repo, tmp_path, monkeypatch):
+    pack = tmp_path / "pack"
+    shutil.copytree(roles.ENGINE / "jungle_pack", pack, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setenv("JUNGLE_PACK", str(pack))
+    run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    assert record(go(repo, run))[0]["pack"] is None  # not a git checkout
+    for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", "pack"]):
+        subprocess.run(["git", *cmd], cwd=pack, check=True)
+    head = pipeline.git(pack, "rev-parse", "--short", "HEAD")
+    run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    assert record(go(repo, run, "add more"))[0]["pack"] == head
+    (pack / "notes.md").write_text("not committed\n")
+    assert pipeline.sha(pack) == head + "-dirty" and pipeline.sha(pack / "agents") == head  # only what's under the path
 
 
 def test_red_cannot_touch_src(repo):
@@ -359,6 +376,38 @@ def test_lookup_is_repo_then_pack_then_engine(tmp_path, monkeypatch):
     assert roles.find(repo, "agents", "reviewer.md") == repo / ".jungle/agents/reviewer.md"
     every = roles.every(repo, "agents", "*.md")
     assert every["reviewer.md"] == repo / ".jungle/agents/reviewer.md" and every["critic.md"] == roles.ENGINE / "agents/critic.md"
+
+
+def test_pack_comes_from_config(repo, tmp_path, monkeypatch):
+    """`pack:` in the committed .jungle/config.yaml: a path from the repo's root, `.`, or a git URL, cloned once."""
+    def use(v):
+        (repo / ".jungle/config.yaml").write_text(f"pack: {v}\n")
+        pipeline.commit(repo, "pack", bot=False)
+        return roles.pack(repo)
+
+    (repo / "packs/ours").mkdir(parents=True)
+    assert use("packs/ours") == repo / "packs/ours"
+    assert use(".") == repo and roles.layers(repo)[1] == repo  # a pack's own checkout
+    (tmp_path / "trying").mkdir()
+    monkeypatch.setenv("JUNGLE_PACK", str(tmp_path / "trying"))
+    assert roles.pack(repo) == tmp_path / "trying"  # the env var wins over config
+    monkeypatch.delenv("JUNGLE_PACK")
+    with pytest.raises(SystemExit, match="no folder at"):
+        use("nowhere")
+    src = tmp_path / "org-pack"
+    (src / "agents").mkdir(parents=True)
+    (src / "agents/a.md").write_text("a\n")
+    for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", "a"]):
+        subprocess.run(["git", *cmd], cwd=src, check=True)
+    monkeypatch.setattr(roles, "PACKS", tmp_path / "home/.jungle/packs")
+    clone = tmp_path / "home/.jungle/packs/org-pack"
+    assert use(f"file://{src}") == clone and (clone / "agents/a.md").is_file()
+    (src / "agents/b.md").write_text("b\n")
+    subprocess.run(["git", "add", "-A"], cwd=src)
+    subprocess.run(["git", "-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", "b"], cwd=src)
+    assert roles.pack(repo) == clone and not (clone / "agents/b.md").exists()  # the clone is used as it is
+    with pytest.raises(SystemExit, match="can't clone"):
+        use(f"file://{tmp_path}/missing.git")
 
 
 def test_model_tiers():
