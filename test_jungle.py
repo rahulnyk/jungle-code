@@ -294,5 +294,6 @@ def test_gate_counts_only_the_stopped_attempts_commits(repo, monkeypatch):
 
 
 def test_the_script_template_passes_as_it_is(repo):
-    env = {"JUNGLE_CHANGE_DIR": "changes/x", "JUNGLE_STEP": "spec", "JUNGLE_WORKFLOW_DIR": str(repo)}
+    env = {"JUNGLE_CHANGE_DIR": "changes/x", "JUNGLE_STEP": "spec", "JUNGLE_WORKFLOW_DIR": str(repo),
+           "JUNGLE_IN": ".jungle/out/", "JUNGLE_OUT": ".jungle/out/spec.run.json", "JUNGLE_BASE": "HEAD"}
     assert pipeline.sh(f'python3 "{jungle.ROOT}/skills/jungle-design/script_template.py"', repo, env) == (0, "ok")
