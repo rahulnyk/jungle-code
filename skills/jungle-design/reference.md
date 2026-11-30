@@ -96,16 +96,20 @@ An agent step can also take `template` (a file in a layer's `templates/` for the
 
 ### The step output
 
-Every step returns the same record, which an agent writes to `.jungle/out/<step>.<agent>.yaml`. The runner tells it the exact path. A missing or invalid file is a failed attempt. The runner keeps each step's record, with agents side by side merged into one, as `.jungle/out/<step path>.yaml`.
+Every step returns the same record, a JSON object, which an agent writes to `.jungle/out/<step>.<agent>.json`. The runner tells it the exact path. A missing or invalid file is a failed attempt. The runner keeps each step's record, with agents side by side merged into one, as `.jungle/out/<step path>.json`.
 
-```yaml
-status: done        # or failed, or needs_input: only when it can't go on at all
-summary: what it did, in a few lines
-files: [every file it wrote or changed]
-findings: []        # {severity: blocker | major | minor, file, issue, fix}; blocker and major send work back_to
-questions: []       # every question still open in its document
-data: {}            # anything later steps should have
+```json
+{
+  "status": "done",
+  "summary": "what it did, in a few lines",
+  "files": ["every file it wrote or changed"],
+  "findings": [{"severity": "major", "file": "src/refund.py", "issue": "…", "fix": "…"}],
+  "questions": ["every question still open in its document"],
+  "data": {}
+}
 ```
+
+`status` is `done`, `failed`, or `needs_input` only when it can't go on at all. A finding's `severity` is `blocker`, `major` or `minor`; blocker and major send work `back_to`. `data` is anything later steps should have. People write YAML (workflows, config, eval cases); what steps pass between them is JSON (ARCHITECTURE.md §4).
 
 Agents don't stop to ask questions. They put each one in their document's *Open questions* with a proposed answer, list it in `questions` too, and carry on. The developer answers them at a human step.
 
@@ -173,8 +177,8 @@ What the runner gives it:
 | `JUNGLE_CHANGE_DIR` | `changes/<id>`, with `intent.md` and the documents the steps wrote |
 | `JUNGLE_STEP` | the step's path, such as `spec`, or `build/W1/red` inside a `for_each` |
 | `JUNGLE_WORKFLOW_DIR` | the running workflow's folder, for the files shipped beside it |
-| `JUNGLE_IN` | `.jungle/out/`, with the record of each step before it as `<step path>.yaml`, in JSON (which is YAML too), and `item.md`, the piece of work when a `for_each` runs one |
-| `JUNGLE_OUT` | where it may write its own step output. Its `findings` and `data` count as an agent's would, and for a `run` step it is the step's record. |
+| `JUNGLE_IN` | `.jungle/out/`, with the record of each step before it as `<step path>.json`, and `item.md`, the piece of work when a `for_each` runs one |
+| `JUNGLE_OUT` | where it may write its own step output, as JSON. Its `findings` and `data` count as an agent's would, and for a `run` step it is the step's record. |
 | `JUNGLE_BASE` | the commit before the step; after a stop, the commit before the stopped step |
 | `JUNGLE_HEAD` | after a stop: the stopped attempt's last commit |
 

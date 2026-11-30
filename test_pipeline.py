@@ -74,7 +74,7 @@ def fake(script):
             raise act["raise"]
         out = act.get("output", {"status": "done", "summary": f"{name} did it"})
         if out is not None:
-            Path(cwd, re.search(r"Finish by writing (\S+), in YAML", prompt).group(1)).write_text(yaml.safe_dump(out))
+            Path(cwd, re.search(r"Finish by writing (\S+), a JSON object", prompt).group(1)).write_text(json.dumps(out))
         return RoleResult("ok", 0.1 if name == "reviewer" else 0.5, f"s-{name}")
 
     return run, calls
@@ -102,7 +102,7 @@ def test_happy_path(repo):
     assert log(out) == ["agent-harness: review: reviewer did it", "agent-harness: green: dev_green did it",
                         "agent-harness: red: dev_red did it", "dev: add-numbers: the intent"]
     red, review = calls[0].prompt, calls[2].prompt
-    assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/jungle_pack/workflows/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.yaml" in red
+    assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/jungle_pack/workflows/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.json" in red
     assert "- red (dev_red): dev_red did it" in review and "- green (dev_green): dev_green did it" in review
     lines = [x for x in record(out) if "usd" in x]
     assert [(x["step"], x["round"], x["cause"], x["session"]) for x in lines] == [
@@ -190,7 +190,7 @@ def test_a_stop_then_a_failing_fix_gets_fresh_rounds(repo):
 def test_missing_output_is_a_failed_attempt(repo):
     run, calls = fake({"dev_red": [{**RED, "output": None}, RED], "dev_green": [GREEN], "reviewer": [OK]})
     assert go(repo, run)["status"] == "done"
-    assert "no readable step output at .jungle/out/red.dev_red.yaml" in calls[1].prompt
+    assert "no readable step output at .jungle/out/red.dev_red.json" in calls[1].prompt
 
 
 def test_needs_input_stops_the_run(repo):
@@ -294,7 +294,7 @@ def test_agents_side_by_side_merge_their_findings(repo, workflows):
     out = go(repo, run, workflow="pair")
     assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 2
     second = next(c for c in calls[2:] if c.name == "dev_green").prompt
-    assert "no error path" in second and "agent: dev_red" in second
+    assert "no error path" in second and '"agent": "dev_red"' in second
 
 
 PLAN = """# Plan
@@ -364,8 +364,8 @@ def test_a_document_is_checked_against_its_template_and_a_critic_gets_a_rubric(r
 def test_the_step_contract(repo, workflows):
     """A step's record reaches later steps in full, in the prompt and in $JUNGLE_IN; a script may write its own to
     $JUNGLE_OUT; $JUNGLE_BASE is always set."""
-    count = ('test -n "$JUNGLE_BASE" && grep -q \'"pieces": 2\' "$JUNGLE_IN/spec.yaml" && '
-             'printf "status: done\\nsummary: counted\\ndata: {words: 3}\\n" > "$JUNGLE_OUT"')
+    count = ('test -n "$JUNGLE_BASE" && grep -q \'"pieces": 2\' "$JUNGLE_IN/spec.json" && '
+             'echo \'{"status": "done", "summary": "counted", "data": {"words": 3}}\' > "$JUNGLE_OUT"')
     workflows("contract", [{"id": "spec", "agent": "dev_green"},
                            {"id": "count", "run": count, "needs": ["spec"]},
                            {"id": "review", "agent": "reviewer", "needs": ["spec", "count"]}])
@@ -460,8 +460,8 @@ def test_path_guard(tmp_path):
         out = asyncio.run(guard({"tool_input": {"file_path": path}, "hook_event_name": "PreToolUse"}, None, None))
         return out.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
 
-    assert decide(str(tmp_path / ".jungle/out/review.reviewer.yaml")) == "allow"
-    assert decide(".jungle/out/r.yaml") == "allow"
+    assert decide(str(tmp_path / ".jungle/out/review.reviewer.json")) == "allow"
+    assert decide(".jungle/out/r.json") == "allow"
     assert decide(str(tmp_path / "src" / "a.py")) == "deny"
     assert decide(str(tmp_path / ".jungle" / "out" / ".." / ".." / "escape.py")) == "deny"
 

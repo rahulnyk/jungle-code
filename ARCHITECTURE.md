@@ -161,19 +161,25 @@ steps:
 - **Nothing changed:** the step is done. A session that ends with an error isn't an approval.
 - **No terminal** (CI, background): the run stops at the human step. `jungle run <id>` opens the session later, or `--no-chat` takes the developer's hand edits instead.
 
-**The step output.** Every step, whatever its type, ends with the same record. It's how one step passes information to the next:
+**The step output.** Every step, whatever its type, ends with the same record, in JSON. It's how one step passes information to the next:
 
-```yaml
-status: done | failed | needs_input   # needs_input only when it can't go on at all
-summary: what it did, in a few lines
-files: [what it wrote or changed]
-findings: [{severity: blocker | major | minor, file, issue, fix}]
-questions: []
-data: {}       # anything later steps should have; a loose map, never read by the runner
+```json
+{
+  "status": "done",
+  "summary": "what it did, in a few lines",
+  "files": ["what it wrote or changed"],
+  "findings": [{"severity": "major", "file": "src/refund.py", "issue": "…", "fix": "…"}],
+  "questions": [],
+  "data": {}
+}
 ```
 
+`status` is `done`, `failed`, or `needs_input` when it can't go on at all. A finding's `severity` is `blocker`, `major` or `minor`. `data` is anything later steps should have: a loose map, never read by the runner.
+
+**JSON or YAML.** People write YAML: workflows, config and eval cases. What the runner, agents and scripts pass between them is JSON: step records and the run record. A script needs only the standard library to read it.
+
 - **Who writes it.** An agent writes its record where the runner tells it. A `run` step's or a check's script may write one to `$JUNGLE_OUT`; if it doesn't, its exit code is its status and the end of its output is its summary. A human step's record is the files the developer changed.
-- **Where later steps find it.** The runner validates each record and keeps it as `.jungle/out/<step path>.yaml`, such as `.jungle/out/build/W1/red.yaml`. Agents side by side get one merged record, each finding tagged with its agent. A missing or invalid record is a failed attempt.
+- **Where later steps find it.** The runner validates each record and keeps it as `.jungle/out/<step path>.json`, such as `.jungle/out/build/W1/red.json`. Agents side by side get one merged record, each finding tagged with its agent. A missing or invalid record is a failed attempt.
 - **`data` is loose.** Its keys are whatever the producer says they are, documented in the producer's own file: the agent's prompt, or the script's header. The runner passes it on and never reads it.
 - There's no other shared state: steps share only these records and the files in git.
 
@@ -422,7 +428,7 @@ Each phase is small, and its "done when" tests the substrate on real use.
 - ✅ The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
 - ✅ The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
 - ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, drop `after:` from `for_each` items, and drop `skills.lock`.
-- ✅ The step contract: every step's record in `.jungle/out/<step path>.yaml`, the full record in each later step's prompt, the whole script environment, scripts that write records, and a failed `run` step that goes `back_to` or stops.
+- ✅ The step contract: every step's record in `.jungle/out/<step path>.json`, the full record in each later step's prompt, the whole script environment, scripts that write records, and a failed `run` step that goes `back_to` or stops.
 - Run records beside the change: in `.jungle/runs/` during a run, pushed to `refs/jungle/runs/<id>` at each checkpoint; `jungle cost` reads them there. A passing check's report shrinks to its first line, to keep records small.
 - ✅ **Done when** the designer writes a writer → critic → human workflow into a target repo's `.jungle/`, and it runs end to end on a real intent. Met on 2026-11-30: on a scratch repo, the designer wrote a `spec` workflow (a new `spec_writer`, the core `critic`, a human step) for $0.40, and "add a notes delete <id> command" ran through it for $0.76, the developer's review included. The interactive session isn't costed yet (§7).
 

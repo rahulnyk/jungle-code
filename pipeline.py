@@ -37,14 +37,14 @@ OUTPUT = """Don't stop to ask anyone anything. Put each question for the develop
 section, with your proposed answer, and carry on: the developer answers them together later. Stop only if you can't \
 go on at all, for example without access to a system you need, and then say so with `status: needs_input`.
 
-Finish by writing {out}, in YAML:
+Finish by writing {out}, a JSON object with these keys:
 
-status: done        # or failed, or needs_input
-summary: what you did, in a few lines
-files: [every file you wrote or changed]
-findings: []        # for a review: {{severity: blocker | major | minor, file, issue, fix}}
-questions: []       # every question still open in your document, or that you'd ask the developer
-data: {{}}            # anything later steps should have"""
+- "status": "done", "failed" or "needs_input"
+- "summary": what you did, in a few lines
+- "files": every file you wrote or changed
+- "findings": for a review, a list of {{"severity": "blocker", "major" or "minor", "file": ..., "issue": ..., "fix": ...}}
+- "questions": every question still open in your document, or that you'd ask the developer
+- "data": an object with anything later steps should have"""
 
 Scope = namedtuple("Scope", "steps prefix item inputs given home")  # a workflow's steps, as the step being looked at sees them
 
@@ -276,8 +276,8 @@ def output(status: str, summary: str, **fields) -> dict:
 def read_output(path: Path) -> dict:
     """The step output an agent wrote, with every field filled in, or a failed output saying what's wrong with it."""
     try:
-        o = yaml.safe_load(path.read_text())
-    except (OSError, yaml.YAMLError) as e:
+        o = json.loads(path.read_text())
+    except (OSError, ValueError) as e:
         return output("failed", f"no readable step output at {OUT}/{path.name}: {e}")
     if not isinstance(o, dict) or o.get("status") not in STATUSES:
         return output("failed", f"{OUT}/{path.name} must have `status: done`, `failed` or `needs_input`")
@@ -499,7 +499,7 @@ class Runner:
         env = {"JUNGLE_CHANGE": self.change, "JUNGLE_CHANGE_DIR": f"changes/{self.change}", "JUNGLE_STEP": path,
                "JUNGLE_WORKFLOW_DIR": str(scope.home), "JUNGLE_IN": f"{OUT}/", "JUNGLE_BASE": stop["base"] if stop else head,
                **({"JUNGLE_HEAD": stop["head"]} if stop else {})}
-        mine = lambda kind: Path(self.wt, OUT, f"{path.replace('/', '.')}.{kind}.yaml")  # noqa: E731
+        mine = lambda kind: Path(self.wt, OUT, f"{path.replace('/', '.')}.{kind}.json")  # noqa: E731
         rnd, report = 1 if cause in FRESH else self.rec.rounds(path, a) + 1, None
         # The developer has stepped in, and tidy() committed their changes as theirs: check them first. A step that
         # never ran isn't done just because its check passes.
@@ -560,11 +560,11 @@ class Runner:
         return rc, report, read_output(out) if out.exists() else None
 
     def keep(self) -> None:
-        """Every step's record, merged, as .jungle/out/<step path>.yaml, for $JUNGLE_IN: JSON, which is YAML too, so a
-        standard-library script can read it. Rebuilt from the run record before each attempt; .jungle/out/ isn't in git."""
+        """Every step's record, merged, as .jungle/out/<step path>.json, for $JUNGLE_IN. Rebuilt from the run record
+        before each attempt, because .jungle/out/ isn't in git."""
         Path(self.wt, OUT).mkdir(parents=True, exist_ok=True)
         for p in dict.fromkeys(st for st, _, _ in self.rec.outputs()):
-            f = Path(self.wt, OUT, f"{p}.yaml")
+            f = Path(self.wt, OUT, f"{p}.json")
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(json.dumps(self.merged(p), indent=2))
 
@@ -608,7 +608,7 @@ class Runner:
             parts.append(f"Your piece of work is {scope.item[0]}, also in {OUT}/item.md:\n\n{scope.item[1]}")
         if before := [f"- {st} ({a}): {o['summary'] or 'no summary'}" + "".join(f"\n  {k}: {json.dumps(o[k])}" for k in
                       ("files", "findings", "questions", "data") if o[k]) for p in scope.given for st, a, o in self.rec.outputs(p)]:
-            parts.append(f"What the steps before this one did, from their records in {OUT}/<step>.yaml:\n" + "\n".join(before))
+            parts.append(f"What the steps before this one did, from their records in {OUT}/<step>.json:\n" + "\n".join(before))
         if t := s.get("template"):
             body = roles.find(self.wt, "templates", t).read_text().strip()
             if roles.load_agent(agent, self.wt).tools == "read":
@@ -652,7 +652,7 @@ class Runner:
         else:
             d = cause.split(":", 1)[1]
             lines.append(f"{d} sent this back. Fix each finding, or say in your summary why it's wrong:\n"
-                         + yaml.safe_dump(blockers(self.merged(scope.prefix + d)), sort_keys=False))
+                         + json.dumps(blockers(self.merged(scope.prefix + d)), indent=2))
         if earlier := self.rec.counted(path, agent):
             lines.append("Earlier rounds:\n" + "\n".join(f"- round {x['round']}: {x['status']}, {first_line(why(x))}" for x in earlier))
         return "\n\n".join(lines)
