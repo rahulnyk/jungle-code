@@ -17,7 +17,9 @@ Agents, workflows, templates and skills are looked up by name in three layers, f
 | Pack | `$JUNGLE_PACK/` (`agents/`, `workflows/`, …); unset, jungle-code's `jungle_pack/`, the example pack | an org's own |
 | Engine | jungle-code (`agents/`, `workflows/`, …) | the core agents and the `tdd` example |
 
-`jungle design` tells you which layer to write to: the pack, when it's run in jungle-code or in the pack's own checkout, or else the repo's `.jungle/`. Core agents in jungle-code's own `agents/` change by hand, not through the designer. Before creating anything, list what exists in all three and reuse it: `jungle check` prints every agent and workflow with its path, and templates and skills sit in the same layers. A new agent is the last resort.
+`jungle design` tells you which layer to write to: the pack, when it's run in jungle-code or in the pack's own checkout, or else the repo's `.jungle/`. Core agents in jungle-code's own `agents/` change by hand, not through the designer.
+
+**To work on a pack in its own checkout, set `JUNGLE_PACK` to that checkout.** A pack keeps its folders at its root, not under `.jungle/`, so without it the lookup doesn't see the pack's own files there, and `jungle design` writes to the checkout's `.jungle/` as if it were a product repo. Before creating anything, list what exists in all three and reuse it: `jungle check` prints every agent and workflow with its path, and templates and skills sit in the same layers. A new agent is the last resort.
 
 ## Agents: `agents/<name>.md`
 

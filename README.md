@@ -80,7 +80,7 @@ The output shows the status (`done` or `stopped`, and why), the change's worktre
 
 ## Your own agents and workflows
 
-Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/` first, then in the pack, then in jungle-code. The pack is your org's, named by `$JUNGLE_PACK`, or the example pack in `jungle_pack/`. `jungle design "<what you want>"` tells the designer where to write: into the pack when you run it in jungle-code or in the pack's own checkout, and into the repo's `.jungle/` anywhere else. Commit the files before `jungle run` uses them. Without a terminal, the designer runs headless and lists its assumptions.
+Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/` first, then in the pack, then in jungle-code. The pack is your org's, named by `$JUNGLE_PACK`, or the example pack in `jungle_pack/`. `jungle design "<what you want>"` tells the designer where to write: into the pack when you run it in jungle-code or in the pack's own checkout, and into the repo's `.jungle/` anywhere else. To work on a pack in its own checkout, set `JUNGLE_PACK` to that checkout first, or its own agents and workflows aren't found there. Commit the files before `jungle run` uses them. Without a terminal, the designer runs headless and lists its assumptions.
 
 ## Swapping models
 
