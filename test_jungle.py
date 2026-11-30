@@ -289,3 +289,8 @@ def test_gate_counts_only_the_stopped_attempts_commits(repo, monkeypatch):
     pipeline.git(wt, "rm", "-q", "junk.md")
     pipeline.commit(wt, "the developer removes it", bot=False)
     assert pipeline.gate_scope(wt, ["src"]) == ["src/calc.py", "w0.md"]
+
+
+def test_the_script_template_passes_as_it_is(repo):
+    env = {"JUNGLE_CHANGE_DIR": "changes/x", "JUNGLE_STEP": "spec", "JUNGLE_WORKFLOW_DIR": str(repo)}
+    assert pipeline.sh(f'python3 "{jungle.ROOT}/skills/jungle-design/script_template.py"', repo, env) == (0, "ok")

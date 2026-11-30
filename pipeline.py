@@ -194,7 +194,7 @@ def doc_errors(doc: Path, template: Path) -> list[str]:
 
 def sh(cmd: str, cwd, env: dict | None = None) -> tuple[int, str]:
     """Runs a command in the target repo's environment rather than jungle's virtualenv: a `run` step, a `check`, tests.
-    The runner's `env` names, in $JUNGLE_WORKFLOW_DIR, the folder of the workflow it's running, for its scripts."""
+    The runner's `env` has the JUNGLE_* variables of the script contract (jungle-design's reference.md, *Scripts*)."""
     env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | (env or {})
     mine = str(Path(sys.executable).parent)  # still on PATH, last, so `jungle gate` is found
     env["PATH"] = os.pathsep.join([p for p in env.get("PATH", "").split(os.pathsep) if p != mine] + [mine])
@@ -487,7 +487,8 @@ class Runner:
     async def one(self, s: dict, path: str, scope: Scope, a: str, cause: str) -> bool:
         """One attempt of one agent, or of a `run` step's command (agent `run`), recorded and checked."""
         stop = self.rec.stop_for(path)
-        env = {"JUNGLE_WORKFLOW_DIR": str(scope.home), **({"JUNGLE_BASE": stop["base"], "JUNGLE_HEAD": stop["head"]} if stop else {})}
+        env = {"JUNGLE_CHANGE": self.change, "JUNGLE_CHANGE_DIR": f"changes/{self.change}", "JUNGLE_STEP": path,
+               "JUNGLE_WORKFLOW_DIR": str(scope.home), **({"JUNGLE_BASE": stop["base"], "JUNGLE_HEAD": stop["head"]} if stop else {})}
         rnd, report = 1 if cause in FRESH else self.rec.rounds(path, a) + 1, None
         # The developer has stepped in, and tidy() committed their changes as theirs: check them first. A step that
         # never ran isn't done just because its check passes.
