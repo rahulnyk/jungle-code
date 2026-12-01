@@ -7,7 +7,7 @@
     jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
     jungle gate --except tests --expect pass # anything but tests/; .gitignore keeps .env, .venv/ and the like out
     jungle design "<what you want>"          # opens the designer in your harness, in the repo you're in
-    jungle sync                              # refreshes the clones of the wiki and repos:, and prints where they are
+    jungle sync                              # refreshes the clones of the org repo and repos:, and prints where they are
 
 `check` validates agent files (agents/*.md) and workflow files (workflows/*.yaml), and prints each
 workflow's step graph. Names are looked up in the repo's .jungle/, then the pack, then jungle-code.
@@ -261,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--by", choices=["change", "agent", "model", "step", "workflow"], default="change")
     d = sub.add_parser("design", help="open the designer to write an agent, workflow or template, reusing what exists")
     d.add_argument("request", help="what you want, in a sentence or two")
-    sub.add_parser("sync", help="refresh the clones of the wiki and of repos: in ~/.jungle/cache/, and print where they are")
+    sub.add_parser("sync", help="refresh the clones of the org repo and of repos: in ~/.jungle/cache/, and print where they are")
     a = ap.parse_args(argv)
     if a.cmd == "design":
         return design(a.request)
@@ -291,12 +291,13 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def sync(cwd: str) -> int:
-    """Clones or fast-forwards the wiki and each of `repos:`, and prints each one's folder, one a line, for scripts to
+    """Clones or fast-forwards the org repo and each of `repos:`, and prints each one's folder, one a line, for scripts to
     read. A refresh that fails, as offline, is a warning; a clone that doesn't exist yet is an error."""
     repo = pipeline.git(cwd, "rev-parse", "--show-toplevel")
-    cfg = pipeline.config(repo)
+    if (pack := roles.pack(repo, fresh=True)) != roles.ENGINE / "jungle_pack":  # the example pack isn't the org's
+        print(pack)
     ok = True
-    for v in filter(None, [cfg.get("wiki"), *(cfg.get("repos") or [])]):
+    for v in pipeline.config(repo).get("repos") or []:
         if err := roles.refresh(v, repo, roles.CACHE):
             print(err, file=sys.stderr)
         if (p := roles.where(v, repo, roles.CACHE)).is_dir():
@@ -331,6 +332,7 @@ def where(repo) -> str:
 
 def run(a) -> int:
     repo = pipeline.git(".", "rev-parse", "--show-toplevel")
+    roles.pack(repo, fresh=True)  # the org's latest agents, workflows and wiki, before anything reads them
     models = dict(m.split("=", 1) for m in a.model if "=" in m)
     if bad := [m for m in a.model if "=" not in m] + sorted(set(models) - {Path(n).stem for n in roles.every(repo, "agents", "*.md")}):
         print(f"--model takes AGENT=MODEL for an agent this repo can use: {bad}")

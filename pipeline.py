@@ -149,18 +149,24 @@ def commit(cwd, msg: str, *paths: str, bot: bool = True) -> None:
         git(cwd, *(BOT if bot else []), "commit", "-qm", msg, *only)
 
 
-def config(repo, rev: str | None = None) -> dict:
-    """jungle.yaml, with the target repo's .jungle/config.yaml over it, as it is on disk or at commit `rev`. Maps
-    merge one level deep."""
-    cfg = yaml.safe_load((ROOT / "jungle.yaml").read_text())
-    p = Path(repo, ".jungle", "config.yaml")
+def own(repo, rev: str | None = None) -> dict:
+    """A repo's own .jungle/config.yaml, as it is on disk or at commit `rev`; {} if it has none."""
     if rev:
         r = subprocess.run(["git", "show", f"{rev}:.jungle/config.yaml"], cwd=repo, capture_output=True, text=True)
         text = r.stdout if r.returncode == 0 else ""
     else:
+        p = Path(repo, ".jungle", "config.yaml")
         text = p.read_text() if p.is_file() else ""
-    for k, v in (yaml.safe_load(text) or {}).items():
-        cfg[k] = {**cfg[k], **v} if isinstance(v, dict) and isinstance(cfg.get(k), dict) else v
+    return yaml.safe_load(text) or {}
+
+
+def config(repo, rev: str | None = None) -> dict:
+    """Three layers, each over the one before: jungle.yaml, the org config (the pack's .jungle/config.yaml), and the
+    repo's own, on disk or at commit `rev`. In the org repo the last two are the same file. Maps merge one level deep."""
+    cfg = yaml.safe_load((ROOT / "jungle.yaml").read_text())
+    for layer in (own(roles.pack(repo)), own(repo, rev)):
+        for k, v in layer.items():
+            cfg[k] = {**cfg[k], **v} if isinstance(v, dict) and isinstance(cfg.get(k), dict) else v
     return cfg
 
 
@@ -658,8 +664,8 @@ class Runner:
             else:
                 parts.append(f"Fill in this template and write the result to {folder}/{Path(t).name}. Keep every heading; a "
                              f"`<!-- N words -->` on a heading caps the words under it, and the runner checks both:\n\n{body}")
-        if w := self.cfg.get("wiki"):
-            parts.append(f"The team's wiki is in {roles.where(w, self.wt, roles.CACHE)}. Read the pages that bear on this change, and cite "
+        if any((wiki := roles.pack(self.wt)).joinpath(f"{t.stem}s").is_dir() for t in (ROOT / "templates/wiki").glob("*.md")):
+            parts.append(f"The team's wiki is in {wiki}. Read the pages that bear on this change, and cite "
                          "the ones you rely on by their path from the wiki's root, such as [payments](services/payments.md). "
                          "Where the wiki and the code disagree, the code wins.")
         if sk := [*s.get("skills", []), *roles.load_agent(agent, self.wt).skills]:
@@ -901,8 +907,6 @@ def run(cwd: str, arg: str, workflow: str | None = None, no_chat: bool = False, 
     if workflow:
         load_workflow(workflow, repo)
     wt = worktree(repo, change, task)
-    if (w := config(wt, "HEAD").get("wiki")) and (err := roles.refresh(w, wt, roles.CACHE)):
-        print(f"wiki: {err}\nThe run carries on with the wiki as it was.")  # offline is fine
     chat = sys.stdin.isatty() and sys.stdout.isatty() if chat is None else chat
     with lock(wt, change):
         awake()

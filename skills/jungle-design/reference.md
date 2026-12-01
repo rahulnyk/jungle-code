@@ -14,12 +14,12 @@ Agents, workflows, templates and skills are looked up by name in three layers, f
 | Layer | Folder | For |
 |---|---|---|
 | Repo | the target repo's `.jungle/` (`.jungle/agents/`, `.jungle/workflows/`, …), committed | one repo's own, or an override of a pack's or the engine's |
-| Pack | `$JUNGLE_PACK`, or else the folder `pack:` names in the repo's config (`agents/`, `workflows/`, …); neither, jungle-code's `jungle_pack/`, the example pack | an org's own |
-| Engine | jungle-code (`agents/`, `workflows/`, `templates/`, `skills/`) | the core agents (`designer`, `critic`, `reviewer`, `librarian`); the core workflows `wiki-seed`, `knowledge` and `standards`, which run in the wiki repo; their templates, and the wiki page templates in `templates/wiki/` |
+| Pack | the org repo: `$JUNGLE_PACK`, or else the folder `pack:` names in the repo's config (`agents/`, `workflows/`, …); neither, jungle-code's `jungle_pack/`, the example pack | an org's own; beside them in the org repo, the wiki's pages |
+| Engine | jungle-code (`agents/`, `workflows/`, `templates/`, `skills/`) | the core agents (`designer`, `critic`, `reviewer`, `librarian`); the core workflows `wiki-seed`, `knowledge` and `standards`, which run in the org repo; their templates, and the wiki page templates in `templates/wiki/` |
 
 `jungle design` tells you which layer to write to: the pack, when it's run in jungle-code or in the pack's own checkout, or else the repo's `.jungle/`. Core agents in jungle-code's own `agents/` change by hand, not through the designer.
 
-A pack's own checkout has `pack: .` in its `.jungle/config.yaml`. Before creating anything, list what exists in all three and reuse it: `jungle check` prints every agent and workflow with its path, and templates and skills sit in the same layers. A new agent is the last resort.
+The org repo has `pack: .` in its own `.jungle/config.yaml`. Before creating anything, list what exists in all three and reuse it: `jungle check` prints every agent and workflow with its path, and templates and skills sit in the same layers. A new agent is the last resort.
 
 ## Agents: `agents/<name>.md`
 
@@ -124,7 +124,7 @@ Steps share two things, and nothing else:
 
 ### What every step is told
 
-The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the record of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if `wiki` is set, and to cite the pages it relies on by their path, such as `[payments](services/payments.md)`; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
+The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the record of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if the org repo has page folders, and to cite the pages it relies on by their path, such as `[payments](services/payments.md)`; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
 
 ### Items for `for_each`
 
@@ -184,9 +184,9 @@ What the runner gives it:
 
 A failed `run` step with a `back_to` sends its findings there, or its report as one blocker if it wrote no record. Without a `back_to`, it stops the run, because running a command again won't change its result.
 
-## Config: `jungle.yaml` and `.jungle/config.yaml`
+## Config: `jungle.yaml`, the org config and `.jungle/config.yaml`
 
-`jungle.yaml` in jungle-code holds the team defaults, and a target repo's `.jungle/config.yaml` overrides any key. Maps merge one level deep.
+Three layers, each over the one before: `jungle.yaml` in jungle-code, the engine's defaults; the org config, the org repo's `.jungle/config.yaml`; and the repo's own `.jungle/config.yaml`. Maps merge one level deep. In the org repo the last two are the same file.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -196,9 +196,8 @@ A failed `run` step with a `back_to` sends its findings there, or its report as 
 | `budget_usd` | `{change: 40}` | a change's run stops once its record has spent this |
 | `test_cmd` | `python -m pytest -q --continue-on-collection-errors` | what `jungle gate` runs. A test file that fails to import mustn't stop the others from running, or the `AC-n` check can't see them fail. |
 | `paths` | `{src: src, tests: tests}` | what `--only src` and `--only tests` mean |
-| `pack` | none | the org's pack: a path from the repo's root (`~` allowed, `.` when the repo is the pack), or a git URL, cloned into `~/.jungle/packs/<name>` on first use. `$JUNGLE_PACK` overrides it. Only a repo's config sets it. |
-| `wiki` | none | the team's wiki: an absolute path (`~` allowed), `.` in the wiki's own repo, or a git URL; a relative path resolves inside the run's worktree, so `../wiki` finds nothing. A git URL is cloned into `~/.jungle/cache/<name>`. `jungle run` refreshes the clone at start, and carries on with it as it was if it can't (offline). Every step's prompt says where it is. |
-| `repos` | `[]` | the repos the wiki's workflows read across, as git URLs, such as `git@github.com:<org>/product.git`. `jungle sync` keeps clones of them in `~/.jungle/cache/`. |
+| `pack` | none | the org repo, which holds the pack and the wiki: a path from the repo's root (`~` allowed, `.` in the org repo), or a git URL, cloned into `~/.jungle/cache/<name>`. `jungle run` and `jungle sync` fast-forward the clone, and carry on with it as it was if they can't (offline). `$JUNGLE_PACK` overrides it. It's read only from the repo's own config. |
+| `repos` | `[]` | in the org config: the repos the wiki's workflows read across, as git URLs, such as `git@github.com:<org>/product.git`. `jungle sync` keeps clones of them in `~/.jungle/cache/`. |
 
 ## Templates: `templates/<path>`
 
@@ -246,4 +245,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. A pack cloned from a git URL stays as it was cloned: pull it yourself. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields. There's no `wiki-tidy` yet. Most of Phase 2.5 (ARCHITECTURE §15) isn't built either: only the engine's install as a tool is. The pack and the wiki don't share an org repo yet, the pack holds no config, and there's no `jungle init`. Until then, config comes only from `jungle.yaml` and the repo's `.jungle/config.yaml`, and a repo names its wiki with `wiki:`.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields. There's no `wiki-tidy` yet. Part of Phase 2.5 (ARCHITECTURE §15) isn't built either: there's no `jungle init`, no prerequisite check and no `engine:` key yet.
