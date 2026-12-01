@@ -29,7 +29,19 @@ A page, or a change to one, earns its place only if it passes all five:
 4. It's still true after merge.
 5. It would change a future requirement, design or estimate.
 
-What fails one stays out. "Nothing new" is the common answer, and a good one.
+What fails one stays out. Leaving a PR out is the default, and the common answer: a page earns its place.
+
+## Nothing transient
+
+A page holds only what stays true. Keep off every page:
+
+- status, plans and work in progress;
+- open questions, and claims someone has yet to confirm;
+- the story of a change: "this PR", "this change", how it was made;
+- names of people, dates, PR or ticket numbers, and paths into `changes/`;
+- sections the page's template doesn't have.
+
+A question or an unconfirmed claim goes in your step output's `questions` instead: the architect sees it in the PR. Three gates hold this line. The page check fails on the obvious markers (TODO, "not yet", "for now", "currently", "pending", "this PR", `#123`, `PAY-123`, a date) on any line you add, and on a section the template lacks. Then the `critic` judges every claim you wrote against the five tests, and sends back the ones that fail. Then an architect reads the PR.
 
 ## Rules
 

@@ -322,18 +322,27 @@ The wiki is the feedback loop's memory: what changes taught the org, in a form t
 - ✅ **`standards/` belongs to the architects.** Only an architect starts a change to it, with the core `standards` workflow (below). A CODEOWNERS entry for `standards/` in the wiki repo makes architects the required reviewers, and an architect merges. Standards never come from a repo, and no other workflow writes, proposes or seeds one: not `wiki-seed`, not `knowledge`. Every other agent only reads them; a critic step with a standards rubric applies them to plans and diffs.
 - **The wiki is about the system, not the agents.** Lessons about agent behaviour go to `AGENTS.md` and prompts, through the coach.
 
-**What qualifies:** a page must pass all five tests. A future spec or plan would need it; it makes sense to someone who never saw the change; the code can't tell you (the why, invariants, boundaries, rejected options); it's still true after merge; it would change a future requirement, design or estimate.
+**What qualifies:** a page must pass all five tests. A future spec or plan would need it; it makes sense to someone who never saw the change; the code can't tell you (the why, invariants, boundaries, rejected options); it's still true after merge; it would change a future requirement, design or estimate. Leaving a PR out is the default.
+
+**Keeping transient information out** ✅. Nothing on a page may be status, plans, work in progress, an open question, an unconfirmed claim, the story of a change, a name, a date, or a PR or ticket number; questions and unconfirmed claims go to the librarian's questions, which the architect sees in the PR. Four gates hold it, cheapest first:
+
+| Gate | Catches | On failure |
+|---|---|---|
+| `wiki_pages.py`, in every wiki step's gate | on any line the step added: TODO, TBD, FIXME, "this PR", "this change", "pull request", `#123`, a ticket key such as `PAY-123` (not UTF-8 or SHA-256), a path into `changes/`, a date, "not yet", "for now", "currently", "temporarily", "pending", "in progress" | the librarian runs again with each line |
+| `jungle check` against the page's template | a missing frontmatter key or section, a word cap, and a section the template doesn't have, such as *Open questions* | the librarian runs again |
+| the `critic`, with `templates/knowledge_rubric.md`, after the librarian in `wiki-seed` and `knowledge` | every claim the librarian wrote, against the five tests, the list above, the code and the standards | each failing claim is a blocker, `back_to` the librarian |
+| an architect | the PR | they don't merge it |
 
 **The lifecycle**, as core workflows run by the librarian with its `jungle-wiki` skill:
 
 | Workflow | When | Does | Lands as |
 |---|---|---|---|
-| `wiki-seed` ✅ | once per repo, in the wiki repo, for one of its `repos:` | A thin layer from the repo's clone: one service page, plus a decision page for each decision its existing docs and ADRs record. No standards. Records the commit it read, where `knowledge` starts for that repo. Its check is `jungle gate --only services decisions`. | one wiki PR |
-| `knowledge` ✅ | weekly, in the wiki repo, started by an architect (later, CI) | Lists the PRs merged into each of `repos:` since the last run, then reads each one's diff and change folder and writes what passes the five tests into pages, two edits to one page as one. Most PRs teach nothing new. Its check is `jungle gate` on every page folder but `standards/`. | one PR a week, merged by an architect |
+| `wiki-seed` ✅ | once per repo, in the wiki repo, for one of its `repos:` | A thin layer from the repo's clone: one service page, plus a decision page for each decision its existing docs and ADRs record. No standards. Records the commit it read, where `knowledge` starts for that repo. Its check is `jungle gate --only services decisions`, then the `critic` with the knowledge rubric. | one wiki PR |
+| `knowledge` ✅ | weekly, in the wiki repo, started by an architect (later, CI) | Lists the PRs merged into each of `repos:` since the last run, then reads each one's diff and change folder and writes what passes the five tests into pages, two edits to one page as one. Most PRs teach nothing new. Its check is `jungle gate` on every page folder but `standards/`, then the `critic` with the knowledge rubric. | one PR a week, merged by an architect |
 | `standards` ✅ | when an architect starts it, in the wiki repo | The intent says what to do: seed from the sources it names (an org guideline, a style guide, a page; never a repo's code), add one, change one or delete one. The librarian drafts against the `standard` template, and lists the pages that cite a changed or deleted standard in its questions, without editing them, so the architect sees them at the human step and the PR description lists them under *Still open*; the `critic` checks with a standards rubric (no duplicates, no conflicts, each checkable), `back_to` the librarian; the architect reviews at a human step. Its check is `jungle gate --only standards`. | one PR, merged by an architect |
 | `wiki-tidy` | monthly; not built, until there's something to tidy | Proposes deletions, merges and rewrites: pages that fail the five tests, duplicates, contradictions, pages no change has cited in 90 days | one tidy PR |
 
-Every wiki step's gate checks each page it changed against its type's template, through `workflows/wiki_pages.py`, its test command.
+Every wiki step's gate checks each page it changed against its type's template, and the lines it added for transient markers, through `workflows/wiki_pages.py`, its test command.
 
 **The wiki repo** has a `.jungle/config.yaml` with `wiki: .` and `repos:`, and a CODEOWNERS line for `standards/`. Its workflows run there as changes, so it gets a `changes/` folder from the runner, like any repo, holding each run's intent and `merged.md`. (Strict OKF conformance wants frontmatter on every `.md` in the bundle; an OKF tool that cares would read the six page folders only.)
 
@@ -452,6 +461,7 @@ Each phase is small, and its "done when" tests the substrate on real use.
   - Cost (`jungle cost --by workflow`): `standards` $0.80 over 3 changes, `wiki-seed` $0.11, `wiki-compile` $0.22 over 2 batches (gathering is free), `tdd` $2.88 over 2 changes, of which `knowledge` was $0.20 (`--by step`).
   - Not exercised: an interactive human session (no terminal, so `--no-chat`, with and without hand edits); CODEOWNERS enforcement (the file is there, without branch protection); a schedule (the cron recipe ran by hand); `tdd` under `for_each`; a source behind a login, such as Confluence (Phase 4's MCP); a refresh failing offline at run start (tests only).
 - ✅ **The weekly design, run for real** on 2026-12-01, on the same repos. `wiki-seed` seeded `product` and recorded the commit it read. A developer's hand-made PR merged there (refunds after 30 days become store credit, because the card processor rejects older refunds). `jungle run --workflow knowledge "week 2026-12-01"` listed that one PR, and the librarian turned it into a feature page and a decision page, for $0.08; an architect merged the one PR. jungle-code, seeded before seeds recorded a commit, was skipped until it's seeded again. Green's `--except tests` ran in tests only.
+- ✅ **The transient-information gates, run for real** on 2026-12-01: a hand-made PR capped instalment plans at 12, with "finance is still deciding" about 24 and a ticket number in its comment. The librarian kept both off the page and put them in its questions. The critic sent the page back twice, for a claimed invariant the code doesn't enforce, a section restating the code, and an unconfirmed requirement, then passed it: $0.72 for the week, against $0.08 for a page that passed first time.
 
 ### Phase 3: evals and the coach
 - `jungle eval`, and 5–10 cases per core agent from real work.

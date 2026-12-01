@@ -7,3 +7,8 @@ steps:
     agent: librarian
     needs: [sync]
     check: jungle gate --only services decisions --expect pass --test-cmd 'python3 "$JUNGLE_WORKFLOW_DIR/wiki_pages.py"'
+  - id: critique
+    agent: critic
+    template: knowledge_rubric.md   # the five tests and what's transient; failing claims go back to the librarian
+    needs: [seed]
+    back_to: seed
