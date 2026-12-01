@@ -24,7 +24,6 @@ CALC_SRC = "def add(a, b):\n    return a + b\n"
 RED = {"files": {"tests/test_calc.py": CALC_TEST}}
 GREEN = {"files": {"src/calc.py": CALC_SRC}}
 OK = {}
-NOTHING_NEW = "# Knowledge\n\n## Page deltas\nNothing new.\n"
 
 
 def blocker(issue):
@@ -60,30 +59,23 @@ def workflows(repo):
     return write
 
 
-def upstream(path, files):
+def upstream(path, files, msg="c"):
     """A git repo at `path` with `files` committed, to clone from; called again, it commits more."""
     for rel, text in files.items():
         (path / rel).parent.mkdir(parents=True, exist_ok=True)
         (path / rel).write_text(text)
-    for cmd in ([] if (path / ".git").exists() else [["init", "-q"]]) + [["add", "-A"], ["-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", "c"]]:
+    for cmd in ([] if (path / ".git").exists() else [["init", "-q"]]) + [["add", "-A"], ["-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", msg]]:
         subprocess.run(["git", *cmd], cwd=path, check=True)
     return path
 
 
 def fake(script):
     """script[agent] = one action per call: files to write, the step output to write (None for none), or an
-    exception to raise after writing the files. A librarian with no script finds nothing new, for free, as tdd's last
-    step mostly does."""
+    exception to raise after writing the files."""
     calls = []
 
     async def run(name, prompt, cwd, model=None, resume=None):
         calls.append(SimpleNamespace(name=name, prompt=prompt, resume=resume, model=model))
-        if name == "librarian" and name not in script:
-            change = re.search(r"You're working on change (\S+)\. ", prompt).group(1)
-            Path(cwd, "changes", change, "knowledge.md").write_text(NOTHING_NEW)
-            Path(cwd, re.search(r"Finish by writing (\S+), a JSON object", prompt).group(1)).write_text(
-                json.dumps({"status": "done", "summary": "nothing new"}))
-            return RoleResult("ok", 0, "s-librarian")
         act = script[name].pop(0)
         for rel, text in act.get("files", {}).items():
             (Path(cwd) / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -116,34 +108,17 @@ def test_happy_path(repo):
     run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
     out = go(repo, run)
     assert out["status"] == "done" and out["change"] == "add-numbers" and out["usd"] == 1.1
-    assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer", "librarian"]
-    assert log(out) == ["agent-harness: knowledge/knowledge: nothing new", "agent-harness: green: dev_green did it",
-                        "agent-harness: red: dev_red did it", "dev: add-numbers: the intent"]  # a review changes no files, so it leaves no commit; the record has it
+    assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer"]
+    assert log(out) == ["agent-harness: green: dev_green did it", "agent-harness: red: dev_red did it",
+                        "dev: add-numbers: the intent"]  # a review changes no files, so it leaves no commit; the record has it
     red, review = calls[0].prompt, calls[2].prompt
     assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/jungle_pack/workflows/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.json" in red
     assert "- red (dev_red): dev_red did it" in review and "- green (dev_green): dev_green did it" in review
     lines = [x for x in record(out) if "usd" in x]
     assert [(x["step"], x["round"], x["cause"], x["session"]) for x in lines] == [
-        ("red", 1, "first", "s-dev_red"), ("green", 1, "first", "s-dev_green"), ("review", 1, "first", "s-reviewer"),
-        ("knowledge/knowledge", 1, "first", "s-librarian")]
+        ("red", 1, "first", "s-dev_red"), ("green", 1, "first", "s-dev_green"), ("review", 1, "first", "s-reviewer")]
     assert record(out)[0] == {"run": record(out)[0]["run"], "change": "add-numbers", "workflow": "tdd", "jungle": pipeline.SHA,
                                 "pack": pipeline.sha(roles.ENGINE / "jungle_pack")}
-
-
-def test_tdd_ends_with_the_librarians_knowledge(repo):
-    """The librarian gets every step's record and the knowledge template, and its check holds it to the change folder."""
-    delta = "# Knowledge\n\n## Page deltas\n### services/calc.md (changed)\nadd() takes numbers of any kind.\n"
-    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK], "librarian": [
-        {"files": {"src/calc.py": CALC_SRC + "# tidied\n", "changes/add-numbers/knowledge.md": delta}},
-        {"files": {"src/calc.py": CALC_SRC}}]})  # puts the code back
-    out = go(repo, run)
-    assert out["status"] == "done" and [c.name for c in calls][3:] == ["librarian", "librarian"]
-    first = calls[3].prompt
-    assert "write the result to changes/add-numbers/knowledge.md" in first and "## Page deltas" in first
-    assert all(f"- {s} ({a})" in first for s, a in (("red", "dev_red"), ("green", "dev_green"), ("review", "reviewer")))
-    assert "files outside ['changes/add-numbers']" in calls[4].prompt
-    assert log(out)[0] == "agent-harness: knowledge/knowledge: librarian did it"
-    assert Path(out["worktree"], "changes/add-numbers/knowledge.md").read_text() == delta
 
 
 def test_the_header_names_the_pack_that_ran(repo, tmp_path, monkeypatch):
@@ -175,7 +150,7 @@ def test_red_tests_must_fail_and_a_rerun_can_fix_it(repo):
                        "dev_green": [GREEN], "reviewer": [OK]})
     out = go(repo, run)
     assert out["status"] == "done" and "the tests pass, so they don't test the change" in calls[1].prompt
-    used = ["claude-sonnet-5-5", "claude-opus-5-5"] + ["claude-sonnet-5-5"] * 3  # balanced, then up a tier
+    used = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"]  # balanced, then up a tier
     assert [c.model for c in calls] == used and [x["model"] for x in record(out) if "usd" in x] == used
 
 
@@ -183,7 +158,7 @@ def test_green_cannot_edit_tests(repo):
     weak = {"files": {"tests/test_calc.py": "def test_add():\n    pass\n"}}
     run, _ = fake({"dev_red": [RED], "dev_green": [dict(weak) for _ in range(3)]})
     out = go(repo, run)
-    assert out["status"] == "stopped" and "green still fails" in out["reason"] and "outside" in out["reason"]
+    assert out["status"] == "stopped" and "green still fails" in out["reason"] and "files in ['tests']" in out["reason"]
 
 
 def test_review_blocker_sends_green_back(repo):
@@ -191,7 +166,7 @@ def test_review_blocker_sends_green_back(repo):
                        "reviewer": [blocker("no type check"), OK]})
     out = go(repo, run)
     assert out["status"] == "done" and out["open"] == []
-    assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer", "dev_green", "reviewer", "librarian"]
+    assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer", "dev_green", "reviewer"]
     assert "review sent this back" in calls[3].prompt and "no type check" in calls[3].prompt and calls[3].resume == "s-dev_green"
     assert "You've run before" in calls[4].prompt  # review again, because green ran again
 
@@ -359,7 +334,7 @@ def test_for_each_runs_pieces_in_file_order_with_the_ac_check(repo, workflows):
     reds = [c.prompt for c in calls if c.name == "dev_red"]
     assert "Your piece of work is W1" in reds[0] and "No test is named with AC-1" in reds[1] and "Your piece of work is W2" in reds[2]
     assert "- plan (dev_green): dev_green did it" in reds[0]
-    assert [x["step"] for x in record(out) if "usd" in x][-4:] == ["build/W2/red", "build/W2/green", "build/W2/review", "build/W2/knowledge/knowledge"]
+    assert [x["step"] for x in record(out) if "usd" in x][-3:] == ["build/W2/red", "build/W2/green", "build/W2/review"]
 
 
 def test_items(tmp_path):
@@ -372,9 +347,9 @@ def test_items(tmp_path):
 def test_cost(repo):
     run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
     go(repo, run)
-    assert pipeline.cost(str(repo)) == [("add-numbers", 4, 1.1)]
-    assert pipeline.cost(str(repo), by="agent") == [("dev_red", 1, 0.5), ("dev_green", 1, 0.5), ("reviewer", 1, 0.1), ("librarian", 1, 0)]
-    assert pipeline.cost(str(repo), by="workflow") == [("tdd", 4, 1.1)]  # a run's workflow; knowledge's own cost is --by step
+    assert pipeline.cost(str(repo)) == [("add-numbers", 3, 1.1)]
+    assert pipeline.cost(str(repo), by="agent") == [("dev_red", 1, 0.5), ("dev_green", 1, 0.5), ("reviewer", 1, 0.1)]
+    assert pipeline.cost(str(repo), by="workflow") == [("tdd", 3, 1.1)]
 
 
 def test_a_document_is_checked_against_its_template_and_a_critic_gets_a_rubric(repo, workflows):
@@ -525,7 +500,7 @@ def test_after_a_stop_the_check_sees_the_last_attempt_too(repo):
     assert go(repo, run)["status"] == "stopped"
     out = go(repo, run, "add-numbers")  # the developer changed nothing: the weakened test still fails the scope
     assert out["status"] == "done" and Path(out["worktree"], "tests/test_calc.py").read_text() == CALC_TEST
-    assert "files outside ['src']" in calls[4].prompt and "Your last attempt is in commit" in calls[4].prompt
+    assert "files in ['tests'], which this step may not change" in calls[4].prompt and "Your last attempt is in commit" in calls[4].prompt
 
 
 def test_after_a_stop_a_fix_the_developer_committed_counts(repo):
@@ -645,7 +620,7 @@ def test_run_records_ride_beside_the_change_and_continue_on_another_machine(repo
     out = go(laptop, run, "add-numbers")
     assert out["status"] == "done" and "The run stopped here (red needs something" in calls[0].prompt  # restored
     assert len(pipeline.git(origin, "ls-tree", "--name-only", ref).split()) == 2
-    assert pipeline.cost(str(repo)) == [("add-numbers", 5, 1.6)]  # fetched; the first run counts once
+    assert pipeline.cost(str(repo)) == [("add-numbers", 4, 1.6)]  # fetched; the first run counts once
 
 
 def test_a_stop_counts_as_over_once_a_step_has_a_result_since(repo):
@@ -654,7 +629,6 @@ def test_a_stop_counts_as_over_once_a_step_has_a_result_since(repo):
     assert r.stopped() == {"stop": "green"}
     r.rec.lines.append({"step": "green", "agent": "dev_green", "status": "done", "by": "developer"})
     assert r.stopped() is None
-
 
 
 SERVICE = """---
@@ -680,37 +654,41 @@ add() never rounds.
 
 @pytest.fixture
 def wiki(repo, tmp_path, monkeypatch):
-    """The repo as a wiki repo whose `repos:` is one product repo; `jungle sync`, a subprocess, clones under $HOME."""
+    """The repo as a wiki repo, and the product repo in its `repos:`. `jungle sync`, a subprocess, clones under $HOME."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(roles, "CACHE", tmp_path / "home/.jungle/cache")
-    delta = "# Knowledge\n\n## Page deltas\n### services/calc.md (new)\nadd() never rounds.\n"
-    product = upstream(tmp_path / "product", {"changes/adds/knowledge.md": delta, "changes/quiet/knowledge.md": NOTHING_NEW,
-                                              "changes/old/knowledge.md": delta})
+    product = upstream(tmp_path / "product", {"src/calc.py": CALC_SRC})
     (repo / ".jungle/config.yaml").write_text(f"wiki: .\nrepos: [file://{product}]\n")
     pipeline.commit(repo, "the wiki", bot=False)
-    return repo
+    return repo, product
 
 
-def test_wiki_compile_gathers_what_merged_since_the_last_batch(wiki):
-    (wiki / "changes/batch-0/gathered/product").mkdir(parents=True)
-    (wiki / "changes/batch-0/gathered/product/old.md").write_text("an earlier batch took it\n")
-    pipeline.commit(wiki, "batch 0", bot=False)
-    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE.replace("## Invariants\n", "")}}, {"files": {"services/calc.md": SERVICE}}]})
-    out = go(wiki, run, "batch one", workflow="wiki-compile")
-    assert out["status"] == "done", out["reason"]
-    assert [p.name for p in Path(out["worktree"], "changes/batch-one/gathered/product").iterdir()] == ["adds.md"]  # not quiet, not old
-    assert "gathered product/changes/adds/knowledge.md" in calls[0].prompt and "--only services features decisions lessons concepts" in calls[0].prompt
-    assert "services/calc.md: it has no `## Invariants` section" in calls[1].prompt  # the page check, inside the gate
-    pipeline.git(wiki, "merge", "-q", "--ff-only", "jungle/batch-one")
-    out = go(wiki, run, "batch two", workflow="wiki-compile")
-    assert out["status"] == "stopped" and out["reason"].startswith("gather failed: Nothing new has merged since the last batch.")
-
-
-def test_wiki_seed_gives_the_librarian_the_clones(wiki, tmp_path):
+def test_wiki_seed_records_where_it_read_the_repo(wiki, tmp_path):
+    repo, product = wiki
     run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE}}]})
-    out = go(wiki, run, "seed product", workflow="wiki-seed")
+    out = go(repo, run, "seed product", workflow="wiki-seed")
+    head = pipeline.git(product, "rev-parse", "HEAD")
     assert out["status"] == "done", out["reason"]
-    assert f"\n{tmp_path}/home/.jungle/cache/product\n" in calls[0].prompt and "--only services decisions" in calls[0].prompt  # sync's output
+    assert Path(out["worktree"], "changes/seed-product/merged.md").read_text() == f"# Seeded at\n\n## product @ {head}\n"
+    assert f"{tmp_path}/home/.jungle/cache/product: seeded at {head[:12]}" in calls[0].prompt and "--only services decisions" in calls[0].prompt
+
+
+def test_knowledge_takes_in_what_merged_since_the_last_run(wiki):
+    repo, product = wiki
+    assert go(repo, fake({"librarian": [{"files": {"services/calc.md": SERVICE}}]})[0], "seed product", workflow="wiki-seed")["status"] == "done"
+    pipeline.git(repo, "merge", "-q", "--ff-only", "jungle/seed-product")
+    upstream(product, {"src/calc.py": CALC_SRC + "# rounds half to even\n"}, "Merge pull request #1: rounding")
+    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE.replace("## Invariants\n", "")}},
+                                     {"files": {"services/calc.md": SERVICE + "Rounds half to even.\n"}}]})
+    out = go(repo, run, "week one", workflow="knowledge")
+    assert out["status"] == "done", out["reason"]
+    merged = Path(out["worktree"], "changes/week-one/merged.md").read_text()
+    assert merged.count("\n- ") == 1 and "Merge pull request #1: rounding" in merged  # only what merged after the seed
+    assert "product: 1 merged since" in calls[0].prompt and "--only services features decisions lessons concepts" in calls[0].prompt
+    assert "services/calc.md: it has no `## Invariants` section" in calls[1].prompt  # the page check, inside the gate
+    pipeline.git(repo, "merge", "-q", "--ff-only", "jungle/week-one")
+    out = go(repo, run, "week two", workflow="knowledge")
+    assert out["status"] == "stopped" and out["reason"].startswith("merged failed: Nothing has merged since the last run.")
 
 
 def test_standards_go_through_the_critic_to_the_architect(repo):

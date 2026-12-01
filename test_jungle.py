@@ -284,7 +284,7 @@ def test_cost_from_a_subdirectory_and_a_one_word_task(repo):
     run, _ = test_pipeline.fake({"dev_red": [test_pipeline.RED], "dev_green": [test_pipeline.GREEN], "reviewer": [{}]})
     test_pipeline.go(repo, run)
     pipeline.git(repo, "merge", "-q", "--ff-only", "jungle/add-numbers")
-    assert pipeline.cost(str(repo / "src")) == [("add-numbers", 4, 1.1)]
+    assert pipeline.cost(str(repo / "src")) == [("add-numbers", 3, 1.1)]
     with pytest.raises(SystemExit, match="describe the task in a few words"):
         pipeline.resolve(str(repo), "refactor")
 
@@ -335,3 +335,16 @@ def test_sync_clones_the_wiki_and_repos_then_fast_forwards(repo, tmp_path, monke
     upstream(product, {"y.py": "y\n"})
     (repo / ".jungle/config.yaml").write_text(f"wiki: file://{wiki}\nrepos: [file://{product}]\n")
     assert jungle.main(["sync"]) == 0 and (tmp_path / "cache/product/y.py").is_file()
+
+
+def test_gate_except_holds_a_step_out_of_some_folders_only(repo):
+    (repo / "tests/test_calc.py").write_text(CALC_TEST)
+    pipeline.commit(str(repo), "red")
+    (repo / "src/calc.py").write_text(CALC_SRC)
+    (repo / "README.md").write_text("add(a, b) adds.\n")
+    assert jungle.gate(str(repo), None, "pass", TEST_CMD, ["tests"])[0]  # the code and the README
+    (repo / "tests/test_calc.py").write_text(CALC_TEST + "\n")
+    assert jungle.gate(str(repo), None, "pass", TEST_CMD, ["tests"]) == (
+        False, "files in ['tests'], which this step may not change: ['tests/test_calc.py']")
+    with pytest.raises(SystemExit):
+        jungle.main(["gate", "--expect", "pass"])  # --only, --except or both

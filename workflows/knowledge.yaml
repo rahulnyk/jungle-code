@@ -1,7 +1,9 @@
 name: knowledge
-description: The last step of any workflow that ends in a PR. The librarian writes changes/<id>/knowledge.md, what the change taught as wiki page deltas, reviewed with the code in the change's PR. Most often "Nothing new."
+description: In the wiki repo, weekly, started by an architect or CI. The librarian turns what merged across `repos:` since the last run into wiki pages, as one PR an architect merges.
 steps:
-  - id: knowledge
+  - id: merged
+    run: python3 "$JUNGLE_WORKFLOW_DIR/wiki_merged.py"   # writes changes/<id>/merged.md; its output names the clones
+  - id: pages
     agent: librarian
-    template: knowledge.md      # the runner checks changes/<id>/knowledge.md against it
-    check: jungle gate --only "$JUNGLE_CHANGE_DIR" --expect pass --test-cmd true   # the change folder only; the tests ran already
+    needs: [merged]
+    check: jungle gate --only services features decisions lessons concepts --expect pass --test-cmd 'python3 "$JUNGLE_WORKFLOW_DIR/wiki_pages.py"'

@@ -1,6 +1,6 @@
 ---
 name: jungle-wiki
-description: Keep the team's wiki of OKF pages. Write a change's knowledge.md, seed a repo's first pages, compile a batch of knowledge into pages, or draft standards for an architect. Has the page types, the five tests, the rules and how to cite.
+description: Keep the team's wiki of OKF pages. Seed a repo's first pages, turn what merged across the repos into pages, or draft standards for an architect. Has the page types, the five tests, the rules and how to cite.
 ---
 # Keeping the wiki
 
@@ -34,7 +34,7 @@ What fails one stays out. "Nothing new" is the common answer, and a good one.
 ## Rules
 
 - **The code wins.** Where a page and the code disagree, trust the code, and correct the page.
-- **Standards are read-only to you,** except in the `standards` workflow, which only an architect starts. Never write, propose or seed a standard anywhere else: not in a `knowledge.md`, a seed or a batch.
+- **Standards are read-only to you,** except in the `standards` workflow, which only an architect starts. Never write, propose or seed a standard anywhere else: not in a seed, and not in a `knowledge` run.
 - **The system, not the agents.** How agents behave belongs in `AGENTS.md` and prompts, not the wiki.
 - **Write only where your step's check allows.** Its `jungle gate --only` names the folders.
 - **Within the caps.** Short pages get read.
@@ -46,12 +46,10 @@ What fails one stays out. "Nothing new" is the common answer, and a good one.
 
 ## Your job, by workflow
 
-Your step's intent, template and check say which this is. In the wiki repo, edit the pages in your working directory; the wiki clone the prompt names is read-only.
+Every workflow runs in the wiki repo: edit the pages in your working directory. The record of the step before you names each repo's clone, read-only, in `~/.jungle/cache/`.
 
-**`knowledge`**, the last step of a change, in its repo. Read what the change did: its intent and documents, the records of the steps before you, and the branch's commits (`git log`, `git diff`). Read the wiki pages it bears on. Write `changes/<id>/knowledge.md` from its template: a delta per page that passes the five tests, or "Nothing new." If the file is there already, from an earlier piece of the same change, add to it. Change nothing else.
+**`wiki-seed`**, once per repo. The intent names the repo: read its clone. Write one service page, and a decision page for each decision its docs and ADRs record that passes the five tests. Seed thin: leave out what the code says better. No standards.
 
-**`wiki-seed`**, once per repo, in the wiki repo. The intent names the repo, and the step before you ran `jungle sync`, whose output lists the clones: read that repo's clone. Write one service page, and a decision page for each decision its docs and ADRs record that passes the five tests. Seed thin: leave out what the code says better. No standards.
-
-**`wiki-compile`**, the team's batch, in the wiki repo. The step before you copied each `knowledge.md` merged since the last batch into `changes/<batch>/gathered/<repo>/<change>.md`. Apply their deltas to the pages: fold two deltas to one page into one edit, make new pages from their templates, and test each delta again, against the five tests and against the code in the repo's clone. Drop what fails, and say why in your summary. Never touch `standards/`.
+**`knowledge`**, weekly, started by an architect or CI. The step before you wrote `changes/<id>/merged.md`: under a heading per repo, a line per commit merged into its main branch since the last run, each a merged PR. For each, read what it changed in the repo's clone (`git show --first-parent -m --stat <commit>`, then the diffs that matter) and its change folder, `changes/<change id>/`, where it has one: the intent says why, and its documents hold the decisions. Then write what passes the five tests: new pages from their templates, and edits to the pages it bears on, two edits to one page as one. Most PRs teach nothing new; leave them out. Say in your summary which PRs you turned into which pages. Never touch `standards/`.
 
 **`standards`**, an architect's change, in the wiki repo. The intent says what to do: seed standards from the sources it names (an org guideline, a style guide, a page), add one, change one, or delete one. Never take a standard from a repo's code. One standard per page in `standards/`, from the `standard` template. For each standard you change or delete, grep the wiki for the pages that cite it, and list them in your step output's `questions` (the architect sees them at the review, and the PR description lists them), one entry per standard, such as "standards/no-floats-for-money.md is deleted; cited by decisions/refund-rounding.md". Don't edit those pages.
