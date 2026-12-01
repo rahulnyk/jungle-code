@@ -184,13 +184,21 @@ def sections(text: str) -> list[tuple[int, str, int | None, int]]:
 def doc_errors(doc: Path, template: Path) -> list[str]:
     """What keeps a document from fitting its template. Every heading in the template below its `#` title must be in
     the document at the same level, and a heading's word cap holds for what's under it; on the title, for the whole
-    document."""
+    document. A template's frontmatter, as a wiki page's, names keys the document's frontmatter must give a value."""
     if not doc.is_file():
         return [f"there's no {doc.name}"]
-    text = doc.read_text()
-    have = {(lvl, t.lower()): w for lvl, t, _, w in sections(text)}
+    keys, body = roles.frontmatter(template.read_text())
+    head, text = roles.frontmatter(doc.read_text())
     errs = []
-    for lvl, title, cap, _ in sections(template.read_text()):
+    if keys is not None:
+        try:
+            front = yaml.safe_load(head or "")
+        except yaml.YAMLError as e:
+            front, errs = None, [f"its frontmatter isn't YAML: {str(e).splitlines()[0]}"]
+        front = front if isinstance(front, dict) else {}
+        errs += [f"its frontmatter has no `{k}`" for k in yaml.safe_load(keys) or {} if front.get(k) is None]
+    have = {(lvl, t.lower()): w for lvl, t, _, w in sections(text)}
+    for lvl, title, cap, _ in sections(body):
         n = words(text) if lvl == 1 else have.get((lvl, title.lower()))
         if n is None:
             errs.append(f"it has no `{'#' * lvl} {title}` section")
@@ -643,7 +651,8 @@ class Runner:
                              f"`<!-- N words -->` on a heading caps the words under it, and the runner checks both:\n\n{body}")
         if w := self.cfg.get("wiki"):
             parts.append(f"The team's wiki is in {roles.where(w, self.wt, roles.CACHE)}. Read the pages that bear on this change, and cite "
-                         "the ones you rely on. Where the wiki and the code disagree, the code wins.")
+                         "the ones you rely on by their path from the wiki's root, such as [payments](services/payments.md). "
+                         "Where the wiki and the code disagree, the code wins.")
         if sk := [*s.get("skills", []), *roles.load_agent(agent, self.wt).skills]:
             parts.append(f"Use these skills: {', '.join(dict.fromkeys(sk))}.")
         if c := s.get("check"):

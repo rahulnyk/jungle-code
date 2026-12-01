@@ -24,6 +24,7 @@ CALC_SRC = "def add(a, b):\n    return a + b\n"
 RED = {"files": {"tests/test_calc.py": CALC_TEST}}
 GREEN = {"files": {"src/calc.py": CALC_SRC}}
 OK = {}
+NOTHING_NEW = "# Knowledge\n\n## Page deltas\nNothing new.\n"
 
 
 def blocker(issue):
@@ -71,11 +72,18 @@ def upstream(path, files):
 
 def fake(script):
     """script[agent] = one action per call: files to write, the step output to write (None for none), or an
-    exception to raise after writing the files."""
+    exception to raise after writing the files. A librarian with no script finds nothing new, for free, as tdd's last
+    step mostly does."""
     calls = []
 
     async def run(name, prompt, cwd, model=None, resume=None):
         calls.append(SimpleNamespace(name=name, prompt=prompt, resume=resume, model=model))
+        if name == "librarian" and name not in script:
+            change = re.search(r"You're working on change (\S+)\. ", prompt).group(1)
+            Path(cwd, "changes", change, "knowledge.md").write_text(NOTHING_NEW)
+            Path(cwd, re.search(r"Finish by writing (\S+), a JSON object", prompt).group(1)).write_text(
+                json.dumps({"status": "done", "summary": "nothing new"}))
+            return RoleResult("ok", 0, "s-librarian")
         act = script[name].pop(0)
         for rel, text in act.get("files", {}).items():
             (Path(cwd) / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -108,17 +116,34 @@ def test_happy_path(repo):
     run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
     out = go(repo, run)
     assert out["status"] == "done" and out["change"] == "add-numbers" and out["usd"] == 1.1
-    assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer"]
-    assert log(out) == ["agent-harness: green: dev_green did it", "agent-harness: red: dev_red did it",
-                        "dev: add-numbers: the intent"]  # a review changes no files, so it leaves no commit; the record has it
+    assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer", "librarian"]
+    assert log(out) == ["agent-harness: knowledge/knowledge: nothing new", "agent-harness: green: dev_green did it",
+                        "agent-harness: red: dev_red did it", "dev: add-numbers: the intent"]  # a review changes no files, so it leaves no commit; the record has it
     red, review = calls[0].prompt, calls[2].prompt
     assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/jungle_pack/workflows/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.json" in red
     assert "- red (dev_red): dev_red did it" in review and "- green (dev_green): dev_green did it" in review
     lines = [x for x in record(out) if "usd" in x]
     assert [(x["step"], x["round"], x["cause"], x["session"]) for x in lines] == [
-        ("red", 1, "first", "s-dev_red"), ("green", 1, "first", "s-dev_green"), ("review", 1, "first", "s-reviewer")]
+        ("red", 1, "first", "s-dev_red"), ("green", 1, "first", "s-dev_green"), ("review", 1, "first", "s-reviewer"),
+        ("knowledge/knowledge", 1, "first", "s-librarian")]
     assert record(out)[0] == {"run": record(out)[0]["run"], "change": "add-numbers", "workflow": "tdd", "jungle": pipeline.SHA,
                                 "pack": pipeline.sha(roles.ENGINE / "jungle_pack")}
+
+
+def test_tdd_ends_with_the_librarians_knowledge(repo):
+    """The librarian gets every step's record and the knowledge template, and its check holds it to the change folder."""
+    delta = "# Knowledge\n\n## Page deltas\n### services/calc.md (changed)\nadd() takes numbers of any kind.\n"
+    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK], "librarian": [
+        {"files": {"src/calc.py": CALC_SRC + "# tidied\n", "changes/add-numbers/knowledge.md": delta}},
+        {"files": {"src/calc.py": CALC_SRC}}]})  # puts the code back
+    out = go(repo, run)
+    assert out["status"] == "done" and [c.name for c in calls][3:] == ["librarian", "librarian"]
+    first = calls[3].prompt
+    assert "write the result to changes/add-numbers/knowledge.md" in first and "## Page deltas" in first
+    assert all(f"- {s} ({a})" in first for s, a in (("red", "dev_red"), ("green", "dev_green"), ("review", "reviewer")))
+    assert "files outside ['changes/add-numbers']" in calls[4].prompt
+    assert log(out)[0] == "agent-harness: knowledge/knowledge: librarian did it"
+    assert Path(out["worktree"], "changes/add-numbers/knowledge.md").read_text() == delta
 
 
 def test_the_header_names_the_pack_that_ran(repo, tmp_path, monkeypatch):
@@ -150,7 +175,7 @@ def test_red_tests_must_fail_and_a_rerun_can_fix_it(repo):
                        "dev_green": [GREEN], "reviewer": [OK]})
     out = go(repo, run)
     assert out["status"] == "done" and "the tests pass, so they don't test the change" in calls[1].prompt
-    used = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"]  # balanced, then up a tier
+    used = ["claude-sonnet-5-5", "claude-opus-5-5"] + ["claude-sonnet-5-5"] * 3  # balanced, then up a tier
     assert [c.model for c in calls] == used and [x["model"] for x in record(out) if "usd" in x] == used
 
 
@@ -166,7 +191,7 @@ def test_review_blocker_sends_green_back(repo):
                        "reviewer": [blocker("no type check"), OK]})
     out = go(repo, run)
     assert out["status"] == "done" and out["open"] == []
-    assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer", "dev_green", "reviewer"]
+    assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer", "dev_green", "reviewer", "librarian"]
     assert "review sent this back" in calls[3].prompt and "no type check" in calls[3].prompt and calls[3].resume == "s-dev_green"
     assert "You've run before" in calls[4].prompt  # review again, because green ran again
 
@@ -334,7 +359,7 @@ def test_for_each_runs_pieces_in_file_order_with_the_ac_check(repo, workflows):
     reds = [c.prompt for c in calls if c.name == "dev_red"]
     assert "Your piece of work is W1" in reds[0] and "No test is named with AC-1" in reds[1] and "Your piece of work is W2" in reds[2]
     assert "- plan (dev_green): dev_green did it" in reds[0]
-    assert [x["step"] for x in record(out) if "usd" in x][-3:] == ["build/W2/red", "build/W2/green", "build/W2/review"]
+    assert [x["step"] for x in record(out) if "usd" in x][-4:] == ["build/W2/red", "build/W2/green", "build/W2/review", "build/W2/knowledge/knowledge"]
 
 
 def test_items(tmp_path):
@@ -347,9 +372,9 @@ def test_items(tmp_path):
 def test_cost(repo):
     run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
     go(repo, run)
-    assert pipeline.cost(str(repo)) == [("add-numbers", 3, 1.1)]
-    assert pipeline.cost(str(repo), by="agent") == [("dev_red", 1, 0.5), ("dev_green", 1, 0.5), ("reviewer", 1, 0.1)]
-    assert pipeline.cost(str(repo), by="workflow") == [("tdd", 3, 1.1)]
+    assert pipeline.cost(str(repo)) == [("add-numbers", 4, 1.1)]
+    assert pipeline.cost(str(repo), by="agent") == [("dev_red", 1, 0.5), ("dev_green", 1, 0.5), ("reviewer", 1, 0.1), ("librarian", 1, 0)]
+    assert pipeline.cost(str(repo), by="workflow") == [("tdd", 4, 1.1)]  # a run's workflow; knowledge's own cost is --by step
 
 
 def test_a_document_is_checked_against_its_template_and_a_critic_gets_a_rubric(repo, workflows):
@@ -620,7 +645,7 @@ def test_run_records_ride_beside_the_change_and_continue_on_another_machine(repo
     out = go(laptop, run, "add-numbers")
     assert out["status"] == "done" and "The run stopped here (red needs something" in calls[0].prompt  # restored
     assert len(pipeline.git(origin, "ls-tree", "--name-only", ref).split()) == 2
-    assert pipeline.cost(str(repo)) == [("add-numbers", 4, 1.6)]  # fetched; the first run counts once
+    assert pipeline.cost(str(repo)) == [("add-numbers", 5, 1.6)]  # fetched; the first run counts once
 
 
 def test_a_stop_counts_as_over_once_a_step_has_a_result_since(repo):

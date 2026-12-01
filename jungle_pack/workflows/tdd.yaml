@@ -1,5 +1,5 @@
 name: tdd
-description: One piece of work, red → green → review. `jungle run "<task>"` runs it on a task.
+description: One piece of work, red → green → review, then what it taught for the wiki. `jungle run "<task>"` runs it on a task.
 steps:
   - id: red
     agent: dev_red
@@ -12,3 +12,6 @@ steps:
     agent: reviewer
     needs: [red, green]
     back_to: green
+  - id: knowledge
+    workflow: knowledge         # last, as in every workflow that ends in a PR: changes/<id>/knowledge.md
+    needs: [red, green, review]
