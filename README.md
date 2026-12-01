@@ -123,7 +123,8 @@ An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. 
 - ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
 - ✅ **Phase 1:** the substrate: cleanups, the pack lookup, model tiers, the `critic` and the document check, `wiki:` and `repos:`, the example pack, the step contract, and run records beside the change. Its "done when" is met: a designed writer → critic → human workflow ran end to end
 - ✅ **Phase 2:** the wiki and the `librarian`: `wiki:` as a git URL, and `jungle sync`; the page templates, the `librarian`, and `wiki-seed`, the weekly `knowledge` run and `standards`. Its "done when" is met: standards seeded, changed and deleted, a repo seeded, what merged there turned into wiki pages an architect merged, and a later change citing a page
+- **Phase 2.5:** adoption, designed but not built. The engine installs as a tool, and developers install and go. The pack and the wiki share one org repo, which holds the org's config. `jungle init` sets up the org (architects) or onboards a repo (any developer on its team)
 - **Phase 3:** evals and the `coach`
 - **Phase 4:** the Codex adapter and MCP servers, then Gemini
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) §15.
+See [ARCHITECTURE.md](ARCHITECTURE.md) §16.
