@@ -122,18 +122,21 @@ def skills(cwd, names: list[str]):
             shutil.rmtree(d, ignore_errors=True)
 
 
-def gate_scope(cwd, allowed: list[str]) -> list[str]:
-    """The files the step changed since $JUNGLE_BASE, or HEAD. Outside `allowed`, only an agent's change counts
-    against it: a file that's uncommitted, which is the attempt's own change, or one the stopped attempt
-    ($JUNGLE_BASE..$JUNGLE_HEAD) changed and no one has committed to since. What the developer commits is theirs."""
+def gate_scope(cwd, allowed: list[str] | None, denied: list[str] = ()) -> list[str]:
+    """The files the step changed since $JUNGLE_BASE, or HEAD. Outside `allowed` (None: anywhere) or inside `denied`,
+    only an agent's change counts against it: a file that's uncommitted, which is the attempt's own change, or one the
+    stopped attempt ($JUNGLE_BASE..$JUNGLE_HEAD) changed and no one has committed to since. What the developer commits
+    is theirs."""
     base, head = os.environ.get("JUNGLE_BASE", "HEAD"), os.environ.get("JUNGLE_HEAD", "HEAD")
     stopped = git_paths(cwd, "diff", "--no-renames", "--name-only", base, head)
     agents = lambda f: f in stopped and git(cwd, "--literal-pathspecs", "log", "-1", "--format=%an", f"{base}..HEAD", "--", f) == BOT_NAME  # noqa: E731
     dirty = uncommitted(cwd)
     git(cwd, "add", "-A")
     files = git_paths(cwd, "diff", "--cached", "--no-renames", "--name-only", base)
-    if bad := [f for f in files if not roles.in_scope(f, allowed) and (f in dirty or agents(f))]:
+    if allowed is not None and (bad := [f for f in files if not roles.in_scope(f, allowed) and (f in dirty or agents(f))]):
         raise GateError(f"files outside {allowed}: {bad}")
+    if bad := [f for f in files if roles.in_scope(f, denied) and (f in dirty or agents(f))]:
+        raise GateError(f"files in {list(denied)}, which this step may not change: {bad}")
     return files
 
 

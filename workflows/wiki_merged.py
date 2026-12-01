@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""What merged into each of `repos:` since the wiki last took it in, for the librarian, in the wiki repo.
+
+    run: python3 "$JUNGLE_WORKFLOW_DIR/wiki_merged.py"          # knowledge: what merged since the last run
+    run: python3 "$JUNGLE_WORKFLOW_DIR/wiki_merged.py" --seed   # wiki-seed: where the seed read the repo it names
+
+Each run writes $JUNGLE_CHANGE_DIR/merged.md: a `## <repo> @ <commit>` heading per repo, the commit it read up to,
+and under it a line per commit merged since the last run (a merged PR, on the main branch's first-parent line).
+merged.md merges into the wiki with the run's PR, so the next run starts from the newest commit any merged.md names
+for the repo: no state file. A repo no run or seed has named yet is skipped, until wiki-seed takes it in. With nothing
+merged anywhere it exits 1, and the run stops. Standard library only; `jungle sync` refreshes the clones.
+"""
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HEAD = re.compile(r"^## (\S+) @ ([0-9a-f]{40})$", re.M)
+
+
+def git(clone, *args) -> str:
+    return subprocess.run(["git", *args], cwd=clone, capture_output=True, text=True).stdout.strip()
+
+
+def main() -> int:
+    seed = "--seed" in sys.argv
+    sync = subprocess.run(["jungle", "sync"], capture_output=True, text=True)  # a failed refresh: the clones as they are
+    clones = [Path(line) for line in sync.stdout.splitlines() if line and Path(line).resolve() != Path.cwd().resolve()]  # not the wiki
+    taken = {}  # repo -> every commit an earlier run or seed read it up to
+    for m in HEAD.finditer("\n".join(p.read_text() for p in Path("changes").glob("*/merged.md"))):
+        taken.setdefault(m.group(1), []).append(m.group(2))
+    intent = Path(os.environ["JUNGLE_CHANGE_DIR"], "intent.md").read_text()
+    doc, report, found = ["# Seeded at" if seed else "# Merged since the last run", ""], [], 0
+    for clone in clones:
+        name, head = clone.name, git(clone, "rev-parse", "HEAD")
+        if seed:
+            if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", intent):  # the repo the intent names, by URL or name
+                doc += [f"## {name} @ {head}", ""]
+                report.append(f"{clone}: seeded at {head[:12]}")
+            continue
+        if name not in taken:
+            report.append(f"{clone}: not seeded yet; run wiki-seed for it first")
+            continue
+        since = max(taken[name], key=lambda c: int(git(clone, "rev-list", "--count", c) or 0))  # the newest
+        merged = git(clone, "log", "--first-parent", "--format=- %h %s", f"{since}..{head}").splitlines()
+        found += len(merged)
+        doc += [f"## {name} @ {head}", *merged, ""]
+        report.append(f"{clone}: {len(merged)} merged since {since[:12]}")
+    if seed and len(doc) == 2:
+        print(f"The intent names none of these repos, from repos: in .jungle/config.yaml: {', '.join(c.name for c in clones)}")
+        return 1
+    if not seed and not found:
+        print("Nothing has merged since the last run.", *report, sep="\n")  # the first line is the run's stop reason
+        return 1
+    Path(os.environ["JUNGLE_CHANGE_DIR"], "merged.md").write_text("\n".join(doc))
+    print(*report, *filter(None, [sync.stderr.strip()]), sep="\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

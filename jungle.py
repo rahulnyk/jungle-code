@@ -5,6 +5,7 @@
     jungle check [file ...]                  # no files: every agent and workflow this repo can use
     jungle check <doc> --template t          # a document's sections and word caps, from its template
     jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
+    jungle gate --except tests --expect pass # anything but tests/; .gitignore keeps .env, .venv/ and the like out
     jungle design "<what you want>"          # opens the designer in your harness, in the repo you're in
     jungle sync                              # refreshes the clones of the wiki and repos:, and prints where they are
 
@@ -187,15 +188,17 @@ def check_workflow(path: Path, repo=".") -> tuple[list[str], list[str]]:
     return errs, graph
 
 
-def gate(cwd: str, only: list[str], expect: str, test_cmd: str | None = None) -> tuple[bool, str]:
-    """A step's check: what changed is all under `only`, and the tests pass or fail as expected. `only` and the
-    test command come from the repo's config (`paths`, `test_cmd`). Passing, the report is the test run."""
-    only = [pipeline.config(cwd, "HEAD")["paths"].get(d, d) for d in only]
+def gate(cwd: str, only: list[str] | None, expect: str, test_cmd: str | None = None, exclude: list[str] = ()) -> tuple[bool, str]:
+    """A step's check: what changed is all under `only` (None: anywhere) and none of it under `exclude`, and the tests
+    pass or fail as expected. Folder names and the test command come from the repo's config (`paths`, `test_cmd`).
+    Passing, the report is the test run."""
+    paths = pipeline.config(cwd, "HEAD")["paths"]
+    only, exclude = [paths.get(d, d) for d in only] if only else None, [paths.get(d, d) for d in exclude]
     try:
-        files = pipeline.gate_scope(cwd, only)
+        files = pipeline.gate_scope(cwd, only, exclude)
     except pipeline.GateError as e:
         return False, str(e)
-    return tests(cwd, only, expect, files, test_cmd or pipeline.config(cwd, "HEAD")["test_cmd"])
+    return tests(cwd, only or ["the repo"], expect, files, test_cmd or pipeline.config(cwd, "HEAD")["test_cmd"])
 
 
 def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: str) -> tuple[bool, str]:
@@ -252,7 +255,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("files", nargs="*", type=Path, help="default: every agent and workflow this repo can use")
     c.add_argument("--template", help="check the files as documents against this template")
     g = sub.add_parser("gate", help="check what a step changed, and whether the tests pass or fail")
-    g.add_argument("--only", nargs="+", required=True, metavar="DIR", help="the only directories the step may change")
+    g.add_argument("--only", nargs="+", metavar="DIR", help="the only directories the step may change")
+    g.add_argument("--except", nargs="+", default=[], dest="exclude", metavar="DIR",
+                   help="directories the step may not change, such as tests; git already ignores what .gitignore names")
     g.add_argument("--expect", choices=["pass", "fail"], required=True, help="how the test suite should end")
     g.add_argument("--test-cmd", help="default: test_cmd in the repo's .jungle/config.yaml, or jungle.yaml")
     r = sub.add_parser("run", help="start or continue a change, in the git repo you're in")
@@ -279,7 +284,9 @@ def main(argv: list[str] | None = None) -> int:
               f"${sum(r[2] for r in rows):>8.2f}", sep="\n")
         return 0
     if a.cmd == "gate":
-        ok, report = gate(".", a.only, a.expect, a.test_cmd)
+        if not a.only and not a.exclude:
+            ap.error("gate needs --only, --except or both")
+        ok, report = gate(".", a.only, a.expect, a.test_cmd, a.exclude)
         print(report)
         return 0 if ok else 1
     if a.template:

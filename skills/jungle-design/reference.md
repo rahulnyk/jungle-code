@@ -15,7 +15,7 @@ Agents, workflows, templates and skills are looked up by name in three layers, f
 |---|---|---|
 | Repo | the target repo's `.jungle/` (`.jungle/agents/`, `.jungle/workflows/`, …), committed | one repo's own, or an override of a pack's or the engine's |
 | Pack | `$JUNGLE_PACK`, or else the folder `pack:` names in the repo's config (`agents/`, `workflows/`, …); neither, jungle-code's `jungle_pack/`, the example pack | an org's own |
-| Engine | jungle-code (`agents/`, `workflows/`, `templates/`, `skills/`) | the core agents (`designer`, `critic`, `reviewer`, `librarian`); the core workflows: `knowledge`, and `wiki-seed`, `wiki-compile` and `standards`, which run in the wiki repo; their templates, and the wiki page templates in `templates/wiki/` |
+| Engine | jungle-code (`agents/`, `workflows/`, `templates/`, `skills/`) | the core agents (`designer`, `critic`, `reviewer`, `librarian`); the core workflows `wiki-seed`, `knowledge` and `standards`, which run in the wiki repo; their templates, and the wiki page templates in `templates/wiki/` |
 
 `jungle design` tells you which layer to write to: the pack, when it's run in jungle-code or in the pack's own checkout, or else the repo's `.jungle/`. Core agents in jungle-code's own `agents/` change by hand, not through the designer.
 
@@ -135,8 +135,6 @@ An item is a heading that starts with its ID, a capital letter or letters and a 
 - AC-3: a partial refund settles in the original currency
 ```
 
-**Every workflow that leads to a PR ends with `workflow: knowledge`,** the core workflow in which the `librarian` writes `changes/<id>/knowledge.md`: what the change taught, as deltas to wiki pages, or "Nothing new." The developer reviews it with the code, in the PR. Give the step `needs` on the steps before it, so the librarian gets their records. The example pack's `tdd` ends with it, so a workflow that calls `tdd` doesn't add another.
-
 Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must need to see it, it must be plain data with a fixed meaning, and a `run` step mustn't already cover it.
 
 `jungle check` rejects unknown fields, names that don't exist, `needs` that wait on each other in a cycle, a `back_to` that isn't upstream or doesn't name a single agent, a human step without `back_to`, `for_each` anywhere but a `workflow` step, a `check` or `back_to` on a `workflow` step, and a workflow that calls itself. It prints the graph with a number per wave of steps that wait on the same things (the runner still takes them one at a time):
@@ -147,7 +145,7 @@ Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must ne
   3. review: reviewer  [back to green]
 ```
 
-`jungle gate --only <dir>... --expect pass|fail [--test-cmd …]` is the check for code steps. It fails if the step changed files outside `--only` (the run record doesn't count), or if the test suite didn't end as expected. `--only tests` means the repo's `paths.tests`, and the test command defaults to its `test_cmd`. With `--expect fail`, the step must have changed something, and the failing run must name the new test files (so a broken test command doesn't pass). Passing, it prints the test run. After a stop, the runner sets `JUNGLE_BASE`, so the check sees the step's whole change, the last attempt included. Only an agent's changes count against `--only`: an uncommitted file, or one the stopped attempt (up to `JUNGLE_HEAD`) changed that no one has committed to since. The developer's commits are theirs. A check never prompts. `paths` comes from the committed config, and the run's budget and rounds do too.
+`jungle gate --only <dir>... --expect pass|fail [--test-cmd …]` is the check for code steps. It fails if the step changed files outside `--only` (the run record doesn't count), or if the test suite didn't end as expected. `--except <dir>...` instead, or as well, names folders the step may not change, such as `--except tests` for a step that may change anything else; what `.gitignore` names, such as `.env` or `node_modules/`, is never in a step's change anyway. `--only tests` means the repo's `paths.tests`, and the test command defaults to its `test_cmd`. With `--expect fail`, the step must have changed something, and the failing run must name the new test files (so a broken test command doesn't pass). Passing, it prints the test run. After a stop, the runner sets `JUNGLE_BASE`, so the check sees the step's whole change, the last attempt included. Only an agent's changes count against `--only`: an uncommitted file, or one the stopped attempt (up to `JUNGLE_HEAD`) changed that no one has committed to since. The developer's commits are theirs. A check never prompts. `paths` comes from the committed config, and the run's budget and rounds do too.
 
 ### Checks
 

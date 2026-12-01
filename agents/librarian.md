@@ -1,6 +1,6 @@
 ---
 name: librarian
-description: Keeps the wiki. Writes a change's knowledge.md, seeds and compiles wiki pages, and drafts standards when an architect's workflow asks.
+description: Keeps the wiki. Seeds a repo's first pages, turns what merged across the repos into pages each week, and drafts standards when an architect's workflow asks.
 model: balanced
 effort: medium
 tools: write
