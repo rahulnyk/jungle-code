@@ -271,7 +271,7 @@ repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.
 
 **Routing**, first match wins: a `--model agent=…` flag, the step's `model`, the agent's `model`. A step whose check fails moves up one tier for its next round. That's all the routing; it adapts to task complexity without a classifier. Agents default to the cheapest tier that does the job, and the coach proposes tier changes from evals.
 
-**The ledger.** Each attempt's result line carries `harness`, `model`, `config` (the jungle-code SHA), `tokens`, `usd` and `secs`, including attempts that hit their cap. A run's header line has `jungle` and `pack`, the short SHAs of jungle-code and of the pack's checkout, each with `-dirty` if it has uncommitted changes; `pack` is `null` when the pack isn't a git checkout.
+**The ledger.** Each attempt's result line carries `harness`, `model`, `config` (the jungle-code SHA), `tokens`, `usd` and `secs`, including attempts that hit their cap. A run's header line has `jungle` and `pack`, the short SHAs of jungle-code and of the pack's checkout, each with `-dirty` if it has uncommitted changes (an engine installed as a tool records its release instead); `pack` is `null` when the pack isn't a git checkout.
 - `jungle cost [<id>] [--by change|agent|model|step|workflow]` reads the run records in `refs/jungle/runs/*`, fetched first, and any run in progress here. The PR gets one cost line.
 - **Budgets:** `budget_usd` per attempt in each agent file, and a total per change in config. Reaching it stops the run; the developer commits a higher budget to go on.
 - Codex and Gemini report tokens, which their adapters price from a pinned price table (Phase 4). Interactive sessions aren't costed yet.
@@ -432,7 +432,7 @@ The wiki lifecycle and the coach are workflows, run with `jungle run --workflow 
 
 ## 15. Adoption
 
-_Phase 2.5; none of this section is built yet._ A developer installs one tool and goes. Architects take on the setup, once per org. A team onboards its own repo with one command.
+_Phase 2.5; being built. Built so far: the engine installs as a tool, with no `.env`._ A developer installs one tool and goes. Architects take on the setup, once per org. A team onboards its own repo with one command.
 
 **The pieces.** Orgs never fork the engine: everything org-specific lives in one org repo.
 
@@ -518,7 +518,7 @@ Each phase is small, and its "done when" tests the substrate on real use.
 
 ### Phase 2.5: adoption
 The design is §15. The decisions behind it were made on 2026-12-01: the engine is hosted in its private repo for now, the pack and the wiki share one org repo, each team onboards its own repo, and the command is `jungle init`.
-- The engine installs as a tool. Its agents, workflows, templates, skills, example pack and `jungle.yaml` ship in the package, and releases are tags. Credentials come from the harness's login or the environment, so the engine's `.env` goes.
+- ✅ The engine installs as a tool. Its agents, workflows, templates, skills, example pack and `jungle.yaml` ship in the package, and releases are tags. Credentials come from the harness's login or the environment, so the engine's `.env` goes.
 - The org repo:
   - config's three layers;
   - `wiki:` dropped, because the wiki is the pack's clone;

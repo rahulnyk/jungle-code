@@ -366,3 +366,19 @@ def test_a_wiki_step_may_not_add_transient_lines(repo):
     pipeline.commit(str(repo), "a page from before the check")
     page.write_text(page.read_text().replace("Owns arithmetic.", "Owns arithmetic, and nothing else."))
     assert jungle.gate(str(repo), ["services"], "pass", pages) == (True, "ok: 1 pages fit their templates, with nothing transient")
+
+
+def test_the_engine_installs_as_a_tool_with_its_files(tmp_path):
+    """A wheel, installed in a venv of its own, finds its agents, workflows, templates, skills and example pack. uv's
+    cache supplies the dependencies, so it runs offline once `uv sync` has run."""
+    uv = ["uv", "--offline", "-q"]
+    if subprocess.run([*uv, "build", "--wheel", "-o", str(tmp_path), str(jungle.ROOT)]).returncode:
+        pytest.skip("can't build offline: hatchling isn't in uv's cache yet")
+    subprocess.run([*uv, "venv", str(tmp_path / "venv")], check=True)
+    subprocess.run([*uv, "export", "--frozen", "--no-dev", "--no-emit-project", "--no-hashes", "--project",
+                           str(jungle.ROOT), "-o", str(tmp_path / "pins.txt")], check=True)  # uv.lock's versions
+    subprocess.run([*uv, "pip", "install", "--python", str(tmp_path / "venv"), "-c", str(tmp_path / "pins.txt"),
+                    str(next(tmp_path.glob("*.whl")))], check=True)
+    r = subprocess.run([str(tmp_path / "venv/bin/jungle"), "check"], cwd=tmp_path, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "wiki-seed.yaml: ok" in r.stdout and "3. review: reviewer  [back to green]" in r.stdout

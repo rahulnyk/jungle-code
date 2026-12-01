@@ -18,6 +18,7 @@ import time
 from collections import namedtuple
 from contextlib import contextmanager
 from graphlib import TopologicalSorter
+from importlib import metadata
 from pathlib import Path
 
 import yaml
@@ -89,7 +90,7 @@ def sha(path) -> str | None:
     return None if r.returncode else r.stdout.strip() + ("-dirty" if git(path, "status", "--porcelain", "--", ".") else "")
 
 
-SHA = sha(ROOT)
+SHA = sha(ROOT) or metadata.version("jungle-code")  # installed as a tool, the release
 
 
 def exclude(cwd, pattern: str) -> None:

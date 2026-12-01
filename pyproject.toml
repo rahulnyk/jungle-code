@@ -12,11 +12,14 @@ dependencies = [
 jungle = "jungle:main"
 
 [build-system]
-requires = ["setuptools>=61"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
-[tool.setuptools]
-py-modules = ["jungle", "pipeline", "roles"]
+# The wheel keeps the repo's layout, so the engine finds its files beside its code, installed or not. Hatchling copies
+# what a symlink points to, as skills/jungle-wiki/templates. ponytail: top-level names, fine in `uv tool install`'s own
+# venv; nest them in a package if the engine is ever installed beside other packages.
+[tool.hatch.build.targets.wheel]
+only-include = ["jungle.py", "pipeline.py", "roles.py", "jungle.yaml", "agents", "workflows", "templates", "skills", "jungle_pack"]
 
 [dependency-groups]
 dev = ["pytest"]
