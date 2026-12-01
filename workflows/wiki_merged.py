@@ -9,6 +9,9 @@ and under it a line per commit merged since the last run (a merged PR, on the ma
 merged.md merges into the wiki with the run's PR, so the next run starts from the newest commit any merged.md names
 for the repo: no state file. A repo no run or seed has named yet is skipped, until wiki-seed takes it in. With nothing
 merged anywhere it exits 1, and the run stops. Standard library only; `jungle sync` refreshes the clones.
+
+With --seed, a git URL in the intent that `repos:` in the org config lacks is added to it first, so the seed's one PR
+takes the repo in with its first pages.
 """
 import os
 import re
@@ -17,6 +20,24 @@ import sys
 from pathlib import Path
 
 HEAD = re.compile(r"^## (\S+) @ ([0-9a-f]{40})$", re.M)
+URL = re.compile(r"(?:\w+://|[\w.-]+@[\w.-]+:)\S+")  # a git URL, as roles.URL has it
+
+
+def add_repo(url: str) -> None:
+    """Adds `url` to `repos:` in .jungle/config.yaml, as a flow list (`repos: [a, b]`) or a block one, or as a new key."""
+    p = Path(".jungle/config.yaml")
+    text = p.read_text() if p.is_file() else ""
+    if url in text:
+        return
+    if m := re.search(r"^repos:[ \t]*\[(.*?)\]", text, re.M):
+        items = [x.strip() for x in m.group(1).split(",") if x.strip()] + [url]
+        text = text[:m.start()] + f"repos: [{', '.join(items)}]" + text[m.end():]
+    elif m := re.search(r"^repos:[ \t]*(#.*)?$", text, re.M):
+        text = text[:m.end()] + f"\n  - {url}" + text[m.end():]
+    else:
+        text += ("\n" if text and not text.endswith("\n") else "") + f"repos: [{url}]\n"
+    p.parent.mkdir(exist_ok=True)
+    p.write_text(text)
 
 
 def git(clone, *args) -> str:
@@ -25,12 +46,14 @@ def git(clone, *args) -> str:
 
 def main() -> int:
     seed = "--seed" in sys.argv
+    intent = Path(os.environ["JUNGLE_CHANGE_DIR"], "intent.md").read_text()
+    if seed and (url := URL.search(intent)):
+        add_repo(url.group(0).rstrip(".,;)"))
     sync = subprocess.run(["jungle", "sync"], capture_output=True, text=True)  # a failed refresh: the clones as they are
     clones = [Path(line) for line in sync.stdout.splitlines() if line and Path(line).resolve() != Path.cwd().resolve()]  # not the org repo
     taken = {}  # repo -> every commit an earlier run or seed read it up to
     for m in HEAD.finditer("\n".join(p.read_text() for p in Path("changes").glob("*/merged.md"))):
         taken.setdefault(m.group(1), []).append(m.group(2))
-    intent = Path(os.environ["JUNGLE_CHANGE_DIR"], "intent.md").read_text()
     doc, report, found = ["# Seeded at" if seed else "# Merged since the last run", ""], [], 0
     for clone in clones:
         name, head = clone.name, git(clone, "rev-parse", "HEAD")

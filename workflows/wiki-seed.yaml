@@ -1,5 +1,5 @@
 name: wiki-seed
-description: Once per repo, in the org repo. A thin first layer from the repo the intent names, one of `repos:`, as one wiki PR. A service page and decisions from the repo's docs and ADRs; no standards.
+description: Once per repo, in the org repo. A thin first layer from the repo the intent names, by its git URL or as one of `repos:`, as one wiki PR, which adds the repo to `repos:`. A service page and decisions from the repo's docs and ADRs; no standards.
 steps:
   - id: sync
     run: python3 "$JUNGLE_WORKFLOW_DIR/wiki_merged.py" --seed   # where it read the repo, for knowledge's first run; its output names the clone

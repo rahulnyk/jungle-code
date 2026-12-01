@@ -333,7 +333,7 @@ The wiki is the feedback loop's memory: what changes taught the org, in a form t
 
 | Workflow | When | Does | Lands as |
 |---|---|---|---|
-| `wiki-seed` ✅ | once per repo, in the org repo, for one of its `repos:` | A thin layer from the repo's clone: one service page, plus a decision page for each decision its existing docs and ADRs record. No standards. Records the commit it read, where `knowledge` starts for that repo. Its check is `jungle gate --only services decisions`, then the `critic` with the knowledge rubric. | one wiki PR |
+| `wiki-seed` ✅ | once per repo, in the org repo, for the repo its intent names, by git URL or as one of `repos:` | Adds a URL it names to `repos:`, then writes a thin layer from the repo's clone: one service page, plus a decision page for each decision its existing docs and ADRs record. No standards. Records the commit it read, where `knowledge` starts for that repo. Its check is `jungle gate --only services decisions`, then the `critic` with the knowledge rubric. | one wiki PR |
 | `knowledge` ✅ | weekly, in the org repo, started by an architect (later, CI) | Lists the PRs merged into each of `repos:` since the last run, then reads each one's diff and change folder and writes what passes the five tests into pages, two edits to one page as one. Most PRs teach nothing new. Its check is `jungle gate` on every page folder but `standards/`, then the `critic` with the knowledge rubric. | one PR a week, merged by an architect |
 | `standards` ✅ | when an architect starts it, in the org repo | The intent says what to do: seed from the sources it names (an org guideline, a style guide, a page; never a repo's code), add one, change one or delete one. The librarian drafts against the `standard` template, and lists the pages that cite a changed or deleted standard in its questions, without editing them, so the architect sees them at the human step and the PR description lists them under *Still open*; the `critic` checks with a standards rubric (no duplicates, no conflicts, each checkable), `back_to` the librarian; the architect reviews at a human step. Its check is `jungle gate --only standards`. | one PR, merged by an architect |
 | `wiki-tidy` | monthly; not built, until there's something to tidy | Proposes deletions, merges and rewrites: pages that fail the five tests, duplicates, contradictions, pages no change has cited in 90 days | one tidy PR |
@@ -344,7 +344,7 @@ Every wiki step's gate checks each page it changed against its type's template, 
 
 **The weekly run.** An architect runs `jungle run --workflow knowledge "week $(date +%Y-%m-%d)"` in the org repo, and later CI does. Its first step, `workflows/wiki_merged.py`, writes `changes/<id>/merged.md`: per repo, the commit it read up to and a line per commit merged into the main branch since the last run, each a merged PR (the first-parent line, so merge commits and squashes both count). It needs no state file: the next run starts from the newest commit any merged `merged.md` names, and a repo's first run starts from where `wiki-seed` read it. A repo not seeded yet is skipped. What merges after a run starts goes in the next one; merge each week's PR before starting the next. The run starts from origin's main (§3), so an org repo checkout that isn't pulled doesn't take in a week twice. With nothing merged, the run stops, with nothing to review.
 
-An architect runs `jungle run --workflow standards "<intent>"` there, and `jungle run --workflow wiki-seed "seed <repo URL>"` once per repo.
+An architect runs `jungle run --workflow standards "<intent>"` there, and `jungle init <org repo URL>`, run by a team in its repo, runs `jungle run --workflow wiki-seed "seed <repo URL>"` there once per repo.
 
 **Keeping junk out.** Seed thin and grow by use. A page earns its place by being cited: documents cite the wiki pages they relied on, and tidy (not built) will count citations in merged change folders, so pages carry no tracking fields. When a step finds the wiki wrong, the code wins, and the next `knowledge` run corrects the page from what merged.
 
@@ -421,14 +421,14 @@ jungle cost [<id>] [--by …]
 jungle design "<what you want>"            # the designer, interactively
 jungle eval <agent> [--against <ref>]      # Phase 3
 jungle sync                                # refresh the clones of the org repo and repos:, and print where they are
-jungle init [<org repo URL>]               # Phase 2.5: set up the org, or onboard the repo you're in (§15)
+jungle init [<org repo URL>]               # set up the org repo, in an empty folder; or onboard the repo you're in (§15)
 ```
 
 The wiki lifecycle and the coach are workflows, run with `jungle run --workflow …`, not commands.
 
 ## 15. Adoption
 
-_Phase 2.5; being built. Built so far: the engine installs as a tool, with no `.env`; the org repo holds the pack, the org config and the wiki; the checks at `jungle run`'s start._ A developer installs one tool and goes. Architects take on the setup, once per org. A team onboards its own repo with one command.
+_Phase 2.5; built. Its done-when hasn't been run yet (§16)._ A developer installs one tool and goes. Architects take on the setup, once per org. A team onboards its own repo with one command.
 
 **The pieces.** Orgs never fork the engine: everything org-specific lives in one org repo.
 
@@ -465,7 +465,7 @@ jungle run "add refund limits"
 - **The gates keep the halves apart.** The wiki workflows' gates name only page folders, so a weekly run can't change an agent; a design is an ordinary PR to `agents/` or `workflows/`.
 - ✅ `~/.jungle/packs/` folds into `~/.jungle/cache/`. jungle-code's example pack stays: it's what a repo with no `pack:` runs, and what `jungle init` copies.
 
-**`jungle init`** is the designer, following a setup procedure in its skill. It runs interactively in Claude Code, which asks before each shell command, so the developer or architect approves every `gh` call (making a repo, setting branch protection) as it happens. It has two modes:
+✅ **`jungle init`** is the designer, following a setup procedure in its skill (`skills/jungle-design/setup.md`). Org mode runs in an empty folder, which becomes the org repo's checkout. It runs interactively in Claude Code, which asks before each shell command, so the developer or architect approves every `gh` call (making a repo, setting branch protection) as it happens. It has two modes:
 
 | | `jungle init`: the org, once, by an architect | `jungle init <org repo URL>`: a repo, once, by anyone on its team |
 |---|---|---|
@@ -521,7 +521,7 @@ The design is §15. The decisions behind it were made on 2026-12-01: the engine 
   - `~/.jungle/packs/` folded into `~/.jungle/cache/`;
   - the clone fast-forwarded at every run's start and by `jungle sync`.
 - ✅ At `jungle run`'s start, the prerequisite check (in the adapter) and the `engine:` warning.
-- `jungle init`, in both modes, with its setup procedure in `skills/jungle-design/`. `wiki-seed` adds its repo to `repos:`.
+- ✅ `jungle init`, in both modes, with its setup procedure in `skills/jungle-design/`. `wiki-seed` adds its repo to `repos:`.
 - ✅ §10, README and reference.md describe the org repo in place of the wiki repo.
 - **Done when:**
   - on a clean laptop, a developer goes from nothing to a PR in an onboarded repo with the install, a login and `jungle run`, with the minutes reported;

@@ -695,6 +695,16 @@ def test_wiki_seed_records_where_it_read_the_repo(wiki, tmp_path):
     assert f"{tmp_path}/home/.jungle/cache/product: seeded at {head[:12]}" in calls[0].prompt and "--only services decisions" in calls[0].prompt
 
 
+def test_wiki_seed_adds_its_repo_to_repos(wiki, tmp_path):
+    repo, product = wiki
+    other = upstream(tmp_path / "other", {"src/calc.py": CALC_SRC})
+    run, _ = fake({"librarian": [{"files": {"services/calc.md": SERVICE}}], "critic": [OK]})
+    out = go(repo, run, f"seed file://{other}.", workflow="wiki-seed")
+    assert out["status"] == "done", out["reason"]
+    assert Path(out["worktree"], ".jungle/config.yaml").read_text() == f"pack: .\nrepos: [file://{product}, file://{other}]\n"
+    assert f"## other @ {pipeline.git(other, 'rev-parse', 'HEAD')}" in Path(out["worktree"], f"changes/{out['change']}/merged.md").read_text()
+
+
 def test_knowledge_takes_in_what_merged_since_the_last_run(wiki):
     repo, product = wiki
     seed = fake({"librarian": [{"files": {"services/calc.md": SERVICE}}], "critic": [OK]})[0]

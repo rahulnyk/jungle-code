@@ -246,4 +246,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields. There's no `wiki-tidy` yet. Part of Phase 2.5 (ARCHITECTURE §15) isn't built either: there's no `jungle init` yet.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields. There's no `wiki-tidy` yet.

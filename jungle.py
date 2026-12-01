@@ -8,6 +8,7 @@
     jungle gate --except tests --expect pass # anything but tests/; .gitignore keeps .env, .venv/ and the like out
     jungle design "<what you want>"          # opens the designer in your harness, in the repo you're in
     jungle sync                              # refreshes the clones of the org repo and repos:, and prints where they are
+    jungle init [<org repo URL>]             # sets up the org repo, in an empty folder; or onboards the repo you're in
 
 `check` validates agent files (agents/*.md) and workflow files (workflows/*.yaml), and prints each
 workflow's step graph. Names are looked up in the repo's .jungle/, then the pack, then jungle-code.
@@ -262,10 +263,14 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--by", choices=["change", "agent", "model", "step", "workflow"], default="change")
     d = sub.add_parser("design", help="open the designer to write an agent, workflow or template, reusing what exists")
     d.add_argument("request", help="what you want, in a sentence or two")
+    i = sub.add_parser("init", help="set up the org repo, in an empty folder; or onboard the repo you're in")
+    i.add_argument("url", nargs="?", help="the org repo's git URL, to onboard the repo you're in; without it, set up the org repo")
     sub.add_parser("sync", help="refresh the clones of the org repo and of repos: in ~/.jungle/cache/, and print where they are")
     a = ap.parse_args(argv)
     if a.cmd == "design":
         return design(a.request)
+    if a.cmd == "init":
+        return init(a.url)
     if a.cmd == "sync":
         return sync(".")
     if a.cmd == "run":
@@ -308,12 +313,25 @@ def sync(cwd: str) -> int:
     return 0 if ok else 1
 
 
-def design(request: str) -> int:
-    """The designer, in the repo you're in: interactive in a terminal, headless without one."""
+def init(url: str | None) -> int:
+    """The designer, following a procedure in its skill's setup.md: with the org repo's URL, it onboards the repo you're
+    in; without one, it sets up the org repo in the folder you're in, which becomes its checkout."""
+    if not url and not pipeline.git_ok(".", "rev-parse", "--git-dir"):
+        pipeline.git(".", "init", "-q", "-b", "main")
+    engine = f"This engine is jungle-code {pipeline.VERSION}."
+    return design(f"Onboard the repo you're in onto the org repo {url}, following the repo procedure in the jungle-design "
+                  f"skill's setup.md. {engine}" if url else
+                  "Set up the org repo in the folder you're in, following the org procedure in the jungle-design skill's "
+                  f"setup.md. The example pack is in {roles.ENGINE / 'jungle_pack'}. {engine}", layer=False)
+
+
+def design(request: str, layer: bool = True) -> int:
+    """The designer, in the repo you're in: interactive in a terminal, headless without one. `layer` tells it which
+    layer to write to; `jungle init`'s procedures say for themselves."""
     repo = pipeline.git(".", "rev-parse", "--show-toplevel")
     role = roles.load_agent("designer", repo)
     m = pipeline.model(pipeline.config(repo), role.model)
-    prompt = f"{request}\n\n{where(repo)}"
+    prompt = f"{request}\n\n{where(repo)}" if layer else request
     with pipeline.skills(repo, role.skills):
         if sys.stdin.isatty() and sys.stdout.isatty():
             return roles.interactive("designer", prompt, repo, m)
