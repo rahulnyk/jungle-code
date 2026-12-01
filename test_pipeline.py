@@ -623,6 +623,20 @@ def test_run_records_ride_beside_the_change_and_continue_on_another_machine(repo
     assert pipeline.cost(str(repo)) == [("add-numbers", 4, 1.6)]  # fetched; the first run counts once
 
 
+def test_a_new_change_starts_from_origins_main_unless_the_checkout_has_commits_of_its_own(repo, tmp_path):
+    origin, other = tmp_path / "origin.git", tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", "--bare", repo, origin], check=True)
+    subprocess.run(["git", "remote", "add", "origin", origin], cwd=repo, check=True)
+    subprocess.run(["git", "clone", "-q", origin, other], check=True)
+    upstream(other, {"merged.md": "last week\n"})  # merged on origin, not pulled here
+    subprocess.run(["git", "push", "-q", "origin", "HEAD"], cwd=other, check=True)
+    assert Path(pipeline.worktree(str(repo), "behind", "a task"), "merged.md").is_file()
+    (repo / "mine.txt").write_text("unpushed\n")
+    pipeline.commit(repo, "mine", bot=False)  # diverged: the developer's commit wins
+    wt = pipeline.worktree(str(repo), "diverged", "a task")
+    assert Path(wt, "mine.txt").is_file() and not Path(wt, "merged.md").exists()
+
+
 def test_a_stop_counts_as_over_once_a_step_has_a_result_since(repo):
     r = pipeline.Runner.__new__(pipeline.Runner)
     r.rec = SimpleNamespace(lines=[{"run": "x"}, {"stop": "green"}])
