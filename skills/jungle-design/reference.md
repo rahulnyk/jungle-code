@@ -197,6 +197,7 @@ Three layers, each over the one before: `jungle.yaml` in jungle-code, the engine
 | `test_cmd` | `python -m pytest -q --continue-on-collection-errors` | what `jungle gate` runs. A test file that fails to import mustn't stop the others from running, or the `AC-n` check can't see them fail. |
 | `paths` | `{src: src, tests: tests}` | what `--only src` and `--only tests` mean |
 | `pack` | none | the org repo, which holds the pack and the wiki: a path from the repo's root (`~` allowed, `.` in the org repo), or a git URL, cloned into `~/.jungle/cache/<name>`. `jungle run` and `jungle sync` fast-forward the clone, and carry on with it as it was if they can't (offline). `$JUNGLE_PACK` overrides it. It's read only from the repo's own config. |
+| `engine` | none | in the org config: the oldest jungle-code the org repo needs, quoted, such as `"0.2.0"`. An older engine warns at `jungle run`'s start, naming `uv tool upgrade jungle-code`, and carries on. |
 | `repos` | `[]` | in the org config: the repos the wiki's workflows read across, as git URLs, such as `git@github.com:<org>/product.git`. `jungle sync` keeps clones of them in `~/.jungle/cache/`. |
 
 ## Templates: `templates/<path>`
@@ -245,4 +246,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields. There's no `wiki-tidy` yet. Part of Phase 2.5 (ARCHITECTURE §15) isn't built either: there's no `jungle init`, no prerequisite check and no `engine:` key yet.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields. There's no `wiki-tidy` yet. Part of Phase 2.5 (ARCHITECTURE §15) isn't built either: there's no `jungle init` yet.

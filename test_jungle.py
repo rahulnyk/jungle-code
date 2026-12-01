@@ -8,7 +8,9 @@ import pytest
 import jungle
 import pipeline
 import roles
-from test_pipeline import CALC_SRC, CALC_TEST, SERVICE, TEST_CMD, repo, upstream  # noqa: F401  (repo is a fixture)
+from unittest.mock import patch
+
+from test_pipeline import CALC_SRC, CALC_TEST, OK, SERVICE, TEST_CMD, fake, repo, upstream, workflows  # noqa: F401  (fixtures)
 
 
 def write(path, text):
@@ -384,3 +386,26 @@ def test_the_engine_installs_as_a_tool_with_its_files(tmp_path):
     r = subprocess.run([str(tmp_path / "venv/bin/jungle"), "check"], cwd=tmp_path, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "wiki-seed.yaml: ok" in r.stdout and "3. review: reviewer  [back to green]" in r.stdout
+
+
+def test_run_stops_with_the_commands_that_fix_what_the_machine_lacks(tmp_path, monkeypatch, capsys):
+    (tmp_path / "claude").write_text("#!/bin/sh\nexit 1\n")  # installed, not logged in; and no gh
+    (tmp_path / "claude").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert roles.missing() == ["claude isn't logged in: claude auth login, or set ANTHROPIC_API_KEY",
+                               "gh isn't installed: brew install gh, or see https://cli.github.com"]
+    assert jungle.main(["run", "anything"]) == 1 and "Fix these, then run again." in capsys.readouterr().out
+
+
+def test_an_older_engine_than_the_org_repo_needs_warns_and_carries_on(repo, workflows, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nengine: 0.10\n")  # YAML reads 0.10 as 0.1
+    workflows("look", [{"id": "look", "agent": "reviewer"}])
+    assert jungle.older("0.9.1", "0.10.0") and not jungle.older(pipeline.VERSION, "0.1")
+    run, _ = fake({"reviewer": [OK, OK]})
+    with patch.object(roles, "run_role", run):
+        assert jungle.main(["run", "look once", "--workflow", "look"]) == 0
+        assert "upgrade" not in capsys.readouterr().err
+        (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nengine: '99.0'\n")
+        assert jungle.main(["run", "look again", "--workflow", "look"]) == 0
+    assert f"needs jungle-code 99.0 or later, and this is {pipeline.VERSION}: run `uv tool upgrade jungle-code`" in capsys.readouterr().err

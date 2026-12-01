@@ -34,6 +34,7 @@ def blocker(issue):
 def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "WORKTREES", tmp_path / "worktrees")
     monkeypatch.delenv("JUNGLE_PACK", raising=False)  # the example pack, with tdd
+    monkeypatch.setattr(roles, "missing", lambda: [])  # the machine has the harness and gh, logged in
     r = tmp_path / "repo"
     (r / "src").mkdir(parents=True)
     (r / "tests").mkdir()

@@ -274,7 +274,7 @@ repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.
 
 ## 8. Harness adapters
 
-An adapter is `run(agent, prompt, cwd, model, resume) -> (text, usd, session_id, tokens, error)` and `interactive(agent, prompt, cwd, model, resume)`. `roles.py` is the Claude adapter; the second adapter (Phase 4) adds a dict keyed by `harness`. `interactive()` resumes a fork of the writer's session (`--fork-session` in the Claude adapter); an adapter whose harness can't fork opens a fresh session with the document and the open items instead.
+An adapter is `run(agent, prompt, cwd, model, resume) -> (text, usd, session_id, tokens, error)`, `interactive(agent, prompt, cwd, model, resume)`, and `missing()`, the prerequisite check: what the machine lacks for a run (the harness, logged in, and `gh`), as the commands that fix it. `roles.py` is the Claude adapter; the second adapter (Phase 4) adds a dict keyed by `harness`. `interactive()` resumes a fork of the writer's session (`--fork-session` in the Claude adapter); an adapter whose harness can't fork opens a fresh session with the document and the open items instead.
 
 | | Claude Code | Codex | Gemini CLI |
 |---|---|---|---|
@@ -428,7 +428,7 @@ The wiki lifecycle and the coach are workflows, run with `jungle run --workflow 
 
 ## 15. Adoption
 
-_Phase 2.5; being built. Built so far: the engine installs as a tool, with no `.env`; the org repo holds the pack, the org config and the wiki._ A developer installs one tool and goes. Architects take on the setup, once per org. A team onboards its own repo with one command.
+_Phase 2.5; being built. Built so far: the engine installs as a tool, with no `.env`; the org repo holds the pack, the org config and the wiki; the checks at `jungle run`'s start._ A developer installs one tool and goes. Architects take on the setup, once per org. A team onboards its own repo with one command.
 
 **The pieces.** Orgs never fork the engine: everything org-specific lives in one org repo.
 
@@ -447,7 +447,7 @@ claude                                                                   # log i
 jungle run "add refund limits"
 ```
 
-`jungle run` starts with two checks, run by code. **Prerequisites:** the adapter says whether its harness is installed and logged in, and whether `gh` is; if not, the run stops with the command that fixes it. **The engine's version:** `engine:` in the org config names the oldest jungle-code the org repo needs; an older install warns, naming `uv tool upgrade jungle-code`, and carries on.
+✅ `jungle run` starts with two checks, run by code. **Prerequisites:** the adapter says whether its harness is installed and logged in, and whether `gh` is; if not, the run stops with the command that fixes it. **The engine's version:** `engine:` in the org config names the oldest jungle-code the org repo needs; an older install warns, naming `uv tool upgrade jungle-code`, and carries on.
 
 **The org repo** holds the pack and the wiki, which have the same readers (every step) and the same owners (architects):
 
@@ -520,7 +520,7 @@ The design is §15. The decisions behind it were made on 2026-12-01: the engine 
   - `wiki:` dropped, because the wiki is the pack's clone;
   - `~/.jungle/packs/` folded into `~/.jungle/cache/`;
   - the clone fast-forwarded at every run's start and by `jungle sync`.
-- At `jungle run`'s start, the prerequisite check (in the adapter) and the `engine:` warning.
+- ✅ At `jungle run`'s start, the prerequisite check (in the adapter) and the `engine:` warning.
 - `jungle init`, in both modes, with its setup procedure in `skills/jungle-design/`. `wiki-seed` adds its repo to `repos:`.
 - ✅ §10, README and reference.md describe the org repo in place of the wiki repo.
 - **Done when:**

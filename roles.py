@@ -2,6 +2,7 @@
 The only file that talks to a model. find() looks up agents, workflows, templates and skills."""
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -108,6 +109,18 @@ def load_agent(name: str, repo=".") -> Role:
     if path is None:
         raise FileNotFoundError(f"no agent {name!r} in .jungle/agents/, the pack's agents/ or jungle-code's")
     return read_agent(path)
+
+
+NEEDS = [  # what a run needs on the machine: (the command that answers 0 when it's ready, to install it, to log in)
+    (["claude", "auth", "status"], "curl -fsSL https://claude.ai/install.sh | bash", "claude auth login, or set ANTHROPIC_API_KEY"),
+    (["gh", "auth", "status"], "brew install gh, or see https://cli.github.com", "gh auth login"),
+]
+
+
+def missing() -> list[str]:
+    """What this machine lacks for a run, as the commands that fix it: the harness, logged in, and gh."""
+    return [f"{cmd[0]} isn't installed: {install}" if not shutil.which(cmd[0]) else f"{cmd[0]} isn't logged in: {login}"
+            for cmd, install, login in NEEDS if not shutil.which(cmd[0]) or subprocess.run(cmd, capture_output=True).returncode]
 
 
 @dataclass
