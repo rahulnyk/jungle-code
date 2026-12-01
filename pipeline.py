@@ -90,7 +90,8 @@ def sha(path) -> str | None:
     return None if r.returncode else r.stdout.strip() + ("-dirty" if git(path, "status", "--porcelain", "--", ".") else "")
 
 
-SHA = sha(ROOT) or metadata.version("jungle-code")  # installed as a tool, the release
+VERSION = metadata.version("jungle-code")
+SHA = sha(ROOT) or VERSION  # installed as a tool, the release
 
 
 def exclude(cwd, pattern: str) -> None:

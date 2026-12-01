@@ -58,7 +58,7 @@ uv tool install git+ssh://git@github.com/<owner>/jungle-code.git@<tag>
 uv tool upgrade jungle-code         # later, for a newer release
 ```
 
-Credentials are the harness's: log in to Claude Code once (`claude`), or set `ANTHROPIC_API_KEY` in your environment. Jungle Code keeps none of its own.
+Credentials are the harness's: log in to Claude Code once (`claude`), or set `ANTHROPIC_API_KEY` in your environment. Jungle Code keeps none of its own. `jungle run` checks first that Claude Code and `gh` are installed and logged in, and if not, stops with the command that fixes it. It warns, and carries on, when the org repo's `engine:` names a newer jungle-code than yours.
 
 To work on jungle-code itself:
 

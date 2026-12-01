@@ -16,6 +16,7 @@ The formats are in skills/jungle-design/reference.md.
 import asyncio
 import argparse
 import os
+import re
 import sys
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
@@ -330,9 +331,22 @@ def where(repo) -> str:
             "workflows/, templates/ and evals/ folders, and nowhere else.")
 
 
+def older(v: str, than: str) -> bool:
+    """Whether version `v` comes before `than`, such as 0.9.1 before 0.10."""
+    def nums(x):
+        return [int(n) for n in re.findall(r"\d+", x)]
+    return nums(v) < nums(than)
+
+
 def run(a) -> int:
+    if fix := roles.missing():
+        print(*fix, "Fix these, then run again.", sep="\n")
+        return 1
     repo = pipeline.git(".", "rev-parse", "--show-toplevel")
     roles.pack(repo, fresh=True)  # the org's latest agents, workflows and wiki, before anything reads them
+    if older(pipeline.VERSION, need := str(pipeline.config(repo).get("engine") or 0)):
+        print(f"The org repo needs jungle-code {need} or later, and this is {pipeline.VERSION}: run `uv tool upgrade "
+              "jungle-code`. Carrying on.", file=sys.stderr)
     models = dict(m.split("=", 1) for m in a.model if "=" in m)
     if bad := [m for m in a.model if "=" not in m] + sorted(set(models) - {Path(n).stem for n in roles.every(repo, "agents", "*.md")}):
         print(f"--model takes AGENT=MODEL for an agent this repo can use: {bad}")
