@@ -1,5 +1,5 @@
 name: standards
-description: An architect's change to standards/, in the wiki repo. The intent says what to do - seed from the sources it names, add, change or delete - and architects review and merge, as CODEOWNERS of standards/.
+description: An architect's change to standards/, in the org repo. The intent says what to do - seed from the sources it names, add, change or delete - and architects review and merge, as CODEOWNERS of standards/.
 steps:
   - id: draft
     agent: librarian

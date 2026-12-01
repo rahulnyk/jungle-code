@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What merged into each of `repos:` since the wiki last took it in, for the librarian, in the wiki repo.
+"""What merged into each of `repos:` since the wiki last took it in, for the librarian, in the org repo.
 
     run: python3 "$JUNGLE_WORKFLOW_DIR/wiki_merged.py"          # knowledge: what merged since the last run
     run: python3 "$JUNGLE_WORKFLOW_DIR/wiki_merged.py" --seed   # wiki-seed: where the seed read the repo it names
@@ -26,7 +26,7 @@ def git(clone, *args) -> str:
 def main() -> int:
     seed = "--seed" in sys.argv
     sync = subprocess.run(["jungle", "sync"], capture_output=True, text=True)  # a failed refresh: the clones as they are
-    clones = [Path(line) for line in sync.stdout.splitlines() if line and Path(line).resolve() != Path.cwd().resolve()]  # not the wiki
+    clones = [Path(line) for line in sync.stdout.splitlines() if line and Path(line).resolve() != Path.cwd().resolve()]  # not the org repo
     taken = {}  # repo -> every commit an earlier run or seed read it up to
     for m in HEAD.finditer("\n".join(p.read_text() for p in Path("changes").glob("*/merged.md"))):
         taken.setdefault(m.group(1), []).append(m.group(2))

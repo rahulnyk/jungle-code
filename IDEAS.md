@@ -44,4 +44,3 @@ From mattpocock/skills, if evals keep them: `grill-with-docs` (intent capture), 
 - A Gemini CLI adapter after Codex, then CI running the scheduled workflows.
 - Dashboards: all three harnesses export OpenTelemetry, so they can feed Langfuse. The ledger stays the record.
 - An OS keychain, if environment variables stop being enough for token-based MCP servers.
-- `jungle sync` refreshing a pack cloned from a git URL too, if pulling it by hand turns out to be a chore.

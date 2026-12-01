@@ -356,7 +356,6 @@ def test_a_document_is_checked_against_its_template_and_a_critic_gets_a_rubric(r
     (repo / ".jungle/templates").mkdir()
     (repo / ".jungle/templates/spec.md").write_text("# Spec\n\n## Why <!-- 5 words -->\nThe problem.\n\n## Open questions\n")
     (repo / ".jungle/templates/spec_rubric.md").write_text("# Spec rubric\n- Every claim about today's code is checked.\n")
-    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nwiki: ~/wiki\n")
     workflows("spec", [{"id": "spec", "agent": "dev_green", "template": "spec.md"},
                        {"id": "critique", "agent": "critic", "template": "spec_rubric.md", "needs": ["spec"], "back_to": "spec"},
                        {"id": "show", "run": 'echo "$JUNGLE_CHANGE $JUNGLE_STEP"; wc -w < "$JUNGLE_CHANGE_DIR/spec.md"', "needs": ["critique"]}])
@@ -367,7 +366,7 @@ def test_a_document_is_checked_against_its_template_and_a_critic_gets_a_rubric(r
     assert out["status"] == "done" and [c.name for c in calls] == ["dev_green", "dev_green", "critic"]
     assert "no `## Open questions` section" in calls[1].prompt and "`Why` has 6 words, over the template's cap of 5" in calls[1].prompt
     assert "Judge the work against this rubric" in calls[2].prompt and "write the result" not in calls[2].prompt
-    assert f"The team's wiki is in {Path.home()}/wiki." in calls[0].prompt
+    assert "The team's wiki" not in calls[0].prompt  # the example pack has no pages
     assert next(x for x in record(out) if x.get("step") == "show")["output"]["summary"].split() == ["add-numbers", "show", "12"]
 
 
@@ -441,30 +440,38 @@ def test_pack_comes_from_config(repo, tmp_path, monkeypatch):
     (src / "agents/a.md").write_text("a\n")
     for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", "a"]):
         subprocess.run(["git", *cmd], cwd=src, check=True)
-    monkeypatch.setattr(roles, "PACKS", tmp_path / "home/.jungle/packs")
-    clone = tmp_path / "home/.jungle/packs/org-pack"
+    monkeypatch.setattr(roles, "CACHE", tmp_path / "home/.jungle/cache")
+    clone = tmp_path / "home/.jungle/cache/org-pack"
     assert use(f"file://{src}") == clone and (clone / "agents/a.md").is_file()
     (src / "agents/b.md").write_text("b\n")
     subprocess.run(["git", "add", "-A"], cwd=src)
     subprocess.run(["git", "-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", "b"], cwd=src)
-    assert roles.pack(repo) == clone and not (clone / "agents/b.md").exists()  # the clone is used as it is
+    assert roles.pack(repo) == clone and not (clone / "agents/b.md").exists()  # refreshed only when asked, as at a run's start
     with pytest.raises(SystemExit, match="can't clone"):
         use(f"file://{tmp_path}/missing.git")
 
 
-def test_the_wiki_is_a_clone_refreshed_at_the_start_of_a_run(repo, workflows, tmp_path, monkeypatch, capsys):
-    src = upstream(tmp_path / "wiki", {"services/a.md": "a\n"})
+def test_the_org_repo_is_a_clone_refreshed_at_the_start_of_a_run(repo, workflows, tmp_path, monkeypatch, capsys):
+    """`pack:` as a git URL names the org repo: its config is the middle layer, its page folders are the wiki every
+    prompt names, and `jungle run` fast-forwards its clone first, or carries on offline."""
+    import jungle
+    org = upstream(tmp_path / "org", {".jungle/config.yaml": "pack: .\nrounds: 5\nrepos: [x]\n", "services/a.md": "a\n"})
     monkeypatch.setattr(roles, "CACHE", tmp_path / "cache")
-    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nwiki: file://{src}\n")
+    monkeypatch.chdir(repo)
+    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\npack: file://{org}\nrounds: 2\n")
     workflows("look", [{"id": "look", "agent": "reviewer"}])
+    cfg = pipeline.config(repo)
+    assert (cfg["harness"], cfg["repos"], cfg["rounds"], cfg["pack"]) == ("claude", ["x"], 2, f"file://{org}")  # engine, org, repo
     run, calls = fake({"reviewer": [OK, OK, OK]})
-    assert go(repo, run, "look once", workflow="look")["status"] == "done"
-    assert f"The team's wiki is in {tmp_path}/cache/wiki." in calls[0].prompt and (tmp_path / "cache/wiki/services/a.md").is_file()
-    upstream(src, {"services/b.md": "b\n"})
-    go(repo, run, "look twice", workflow="look")
-    assert (tmp_path / "cache/wiki/services/b.md").is_file()  # fetched and fast-forwarded
-    shutil.rmtree(src)  # offline: the run warns and carries on with the clone as it was
-    assert go(repo, run, "look offline", workflow="look")["status"] == "done" and "wiki: can't fetch" in capsys.readouterr().out
+    with patch.object(roles, "run_role", run):
+        assert jungle.main(["run", "look once", "--workflow", "look"]) == 0
+        assert f"The team's wiki is in {tmp_path}/cache/org." in calls[0].prompt
+        upstream(org, {"services/b.md": "b\n"})
+        assert jungle.main(["run", "look twice", "--workflow", "look"]) == 0
+        assert (tmp_path / "cache/org/services/b.md").is_file()  # fetched and fast-forwarded
+        shutil.rmtree(org)
+        assert jungle.main(["run", "look offline", "--workflow", "look"]) == 0
+    assert "pack: can't fetch" in capsys.readouterr().err
 
 
 def test_model_tiers():
@@ -668,12 +675,12 @@ add() never rounds.
 
 @pytest.fixture
 def wiki(repo, tmp_path, monkeypatch):
-    """The repo as a wiki repo, and the product repo in its `repos:`. `jungle sync`, a subprocess, clones under $HOME."""
+    """The repo as the org repo, and the product repo in its `repos:`. `jungle sync`, a subprocess, clones under $HOME."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(roles, "CACHE", tmp_path / "home/.jungle/cache")
     product = upstream(tmp_path / "product", {"src/calc.py": CALC_SRC})
-    (repo / ".jungle/config.yaml").write_text(f"wiki: .\nrepos: [file://{product}]\n")
-    pipeline.commit(repo, "the wiki", bot=False)
+    (repo / ".jungle/config.yaml").write_text(f"pack: .\nrepos: [file://{product}]\n")
+    pipeline.commit(repo, "the org repo", bot=False)
     return repo, product
 
 

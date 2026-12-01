@@ -31,15 +31,15 @@ Agents only edit files and write their step output. The runner makes the worktre
 | File | What it is |
 |---|---|
 | `agents/*.md` | The core agents, one file each: frontmatter (model, effort, tools, budget) and its prompt |
-| `workflows/` | The core workflows, run in the wiki repo: `wiki-seed`, `knowledge` and `standards`; and their scripts, `wiki_merged.py` and `wiki_pages.py` |
+| `workflows/` | The core workflows, run in the org repo: `wiki-seed`, `knowledge` and `standards`; and their scripts, `wiki_merged.py` and `wiki_pages.py` |
 | `templates/` | The core templates: `standards_rubric.md` and `knowledge_rubric.md` (the critic's, for standards and for pages), and the six wiki page types in `templates/wiki/` (OKF frontmatter, sections, word caps) |
 | `skills/jungle-wiki/` | The librarian's skill: page types, the five tests a page must pass, the rules, how to cite |
 | `roles.py` | Reads agent files; `run_role()` and `interactive()` are the only code that calls a model |
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |
 | `jungle_pack/` | The example pack: `dev_red` and `dev_green`, and the `tdd` workflow (red → green → review) with `tdd_red.py`, its red check. It's the pack unless a repo's config names your org's |
 | `pyproject.toml` | The package: the engine's code and its files, built with hatchling so the wheel keeps the repo's layout |
-| `jungle.yaml` | Team defaults: the harness and its model tiers, rounds, the change budget, the test command and paths. A repo's `.jungle/config.yaml` overrides them |
-| `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check), `design`, and `sync` (refreshes the clones of the wiki and `repos:`) |
+| `jungle.yaml` | The engine's defaults: the harness and its model tiers, rounds, the change budget, the test command and paths. The org config overrides them, and a repo's `.jungle/config.yaml` overrides that |
+| `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check), `design`, and `sync` (refreshes the clones of the org repo and `repos:`) |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
 | `skills/jungle-design/reference.md` | Every file format, how steps pass information, and the script contract, for people and the `designer` |
 | `skills/jungle-design/script_template.py` | The start of every check or `run` script |
@@ -85,23 +85,23 @@ The output shows the status (`done` or `stopped`, and why), the change's worktre
 
 ## Your own agents and workflows
 
-Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/` first, then in the pack, then in jungle-code. The pack is your org's, named by `pack:` in the repo's `.jungle/config.yaml` (a path from the repo's root, or a git URL, cloned once into `~/.jungle/packs/`), or else the example pack in `jungle_pack/`. `$JUNGLE_PACK` overrides it, to try a local pack. `jungle design "<what you want>"` tells the designer where to write: into the pack when you run it in jungle-code or in the pack's own checkout, and into the repo's `.jungle/` anywhere else. A pack's own checkout has `pack: .` in its `.jungle/config.yaml`. Commit the files before `jungle run` uses them. Without a terminal, the designer runs headless and lists its assumptions.
+Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/` first, then in the pack, then in jungle-code. The pack is your org repo, named by `pack:` in the repo's `.jungle/config.yaml` (a path from the repo's root, or a git URL, cloned into `~/.jungle/cache/` and fast-forwarded at the start of every run), or else the example pack in `jungle_pack/`. `$JUNGLE_PACK` overrides it, to try a local pack. `jungle design "<what you want>"` tells the designer where to write: into the pack when you run it in jungle-code or in the pack's own checkout, and into the repo's `.jungle/` anywhere else. The org repo has `pack: .` in its own `.jungle/config.yaml`, the org config, whose keys sit between `jungle.yaml` and each repo's. Commit the files before `jungle run` uses them. Without a terminal, the designer runs headless and lists its assumptions.
 
 ## The wiki
 
-The wiki is its own repo of OKF pages (`services/`, `features/`, `decisions/`, `standards/`, `lessons/`, `concepts/`), kept by the `librarian`. Once a week, an architect runs `knowledge`: the librarian reads the PRs merged across the repos since the last run, writes what's worth keeping into pages, and opens one PR for the architect to merge. Set it up once:
+The wiki lives in the org repo, beside the pack: OKF pages in `services/`, `features/`, `decisions/`, `standards/`, `lessons/` and `concepts/`, kept by the `librarian`. Every step's prompt names the org repo's clone when it has pages. Once a week, an architect runs `knowledge`: the librarian reads the PRs merged across the repos since the last run, writes what's worth keeping into pages, and opens one PR for the architect to merge. Set it up once:
 
 ```bash
 # in each code repo's .jungle/config.yaml
-wiki: git@github.com:<org>/wiki.git
-# in the wiki repo's .jungle/config.yaml
-wiki: .
+pack: git@github.com:<org>/jungle.git
+# in the org repo's .jungle/config.yaml, the org config
+pack: .
 repos: [git@github.com:<org>/product.git]
-# in the wiki repo's .github/CODEOWNERS
-/standards/ @<org>/architects
+# in the org repo's .github/CODEOWNERS
+* @<org>/architects
 ```
 
-Then, in the wiki repo:
+Then, in the org repo:
 
 ```bash
 jungle sync                                                          # clones of the repos, in ~/.jungle/cache/
@@ -124,7 +124,7 @@ An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. 
 - ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
 - ✅ **Phase 1:** the substrate: cleanups, the pack lookup, model tiers, the `critic` and the document check, `wiki:` and `repos:`, the example pack, the step contract, and run records beside the change. Its "done when" is met: a designed writer → critic → human workflow ran end to end
 - ✅ **Phase 2:** the wiki and the `librarian`: `wiki:` as a git URL, and `jungle sync`; the page templates, the `librarian`, and `wiki-seed`, the weekly `knowledge` run and `standards`. Its "done when" is met: standards seeded, changed and deleted, a repo seeded, what merged there turned into wiki pages an architect merged, and a later change citing a page
-- **Phase 2.5:** adoption, being built. ✅ The engine installs as a tool, and developers install and go. The pack and the wiki share one org repo, which holds the org's config. `jungle init` sets up the org (architects) or onboards a repo (any developer on its team)
+- **Phase 2.5:** adoption, being built. ✅ The engine installs as a tool, and developers install and go. ✅ The pack and the wiki share one org repo, which holds the org's config. `jungle init` sets up the org (architects) or onboards a repo (any developer on its team)
 - **Phase 3:** evals and the `coach`
 - **Phase 4:** the Codex adapter and MCP servers, then Gemini
 

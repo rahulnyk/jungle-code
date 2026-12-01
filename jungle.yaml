@@ -1,4 +1,5 @@
-# Team defaults. A target repo's .jungle/config.yaml can override any key; maps merge one level deep.
+# The engine's defaults. The org config (the org repo's .jungle/config.yaml) overrides any key, and a repo's own
+# .jungle/config.yaml overrides that; maps merge one level deep. `pack:` is read only from the repo's own.
 harness: claude                 # the adapter that runs agents
 tiers:                          # what an agent's `model: fast | balanced | deep` means, per harness
   claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-5, deep: claude-opus-5-5}
@@ -6,5 +7,4 @@ rounds: 3                       # how often a step runs, for its check or its ba
 budget_usd: {change: 40}        # a change's run stops for the developer once its record has spent this
 test_cmd: python -m pytest -q --continue-on-collection-errors   # what `jungle gate` runs
 paths: {src: src, tests: tests} # what `jungle gate --only src` or `--only tests` means
-wiki:                           # the team's wiki: an absolute path, `.` in the wiki repo, or a git URL kept in ~/.jungle/cache/; every step's prompt names it
 repos: []                       # the repos the wiki's workflows read across, as git URLs, such as git@github.com:<org>/product.git

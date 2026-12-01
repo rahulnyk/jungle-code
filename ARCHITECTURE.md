@@ -27,10 +27,10 @@ Three layers, first match wins:
 | Layer | Where | Holds |
 |---|---|---|
 | **Repo** | the target repo's `.jungle/` | `config.yaml`, and rare overrides of agents, workflows and templates |
-| **Pack** | an org's own repo, named by `pack:` in the repo's config (a path, or a git URL cloned once into `~/.jungle/packs/`); `$JUNGLE_PACK` overrides it, to try a pack; neither, the example pack in jungle-code's `jungle_pack/`. From Phase 2.5, the org repo, which holds the wiki too (§15) | the org's agents, workflows, templates, skills and evals |
+| **Pack** | the org repo (§15), named by `pack:` in the repo's own config: a path, or a git URL cloned into `~/.jungle/cache/` and fast-forwarded at every run's start. `$JUNGLE_PACK` overrides it, to try a pack; neither, the example pack in jungle-code's `jungle_pack/` | the org config, and the org's agents, workflows, templates, skills and evals; beside them, the wiki |
 | **Engine** | jungle-code | the runner, the CLI, the adapters, the core agents and their workflows, and the defaults in `jungle.yaml` |
 
-Agents, workflows, templates and skills are looked up by name through the three layers, and `jungle check` uses the same lookup.
+Agents, workflows, templates and skills are looked up by name through the three layers, and `jungle check` uses the same lookup. Config has the same three layers: `jungle.yaml`, the org config, then the repo's.
 
 The parts, and what passes between them:
 
@@ -44,13 +44,15 @@ flowchart TD
         core["Core agents and workflows<br>designer · critic · reviewer<br>librarian · coach<br>wiki page templates"]
     end
 
-    subgraph pack["Org pack · pack: in config"]
-        packfiles["The org's agents · workflows<br>templates · skills · evals"]
+    subgraph org["Org repo · pack: in config"]
+        packfiles["The pack: org config · agents<br>workflows · templates · skills · evals"]
+        pages["The wiki: OKF pages<br>service · feature · decision<br>lesson · concept"]
+        standards["standards/<br>owned by architects"]
     end
 
     subgraph laptop["Laptop or CI machine"]
         harness["Coding harness<br>Claude Code · Codex · Gemini CLI<br>with its own logins"]
-        cache[("~/.jungle<br>worktrees · wiki clone")]
+        cache[("~/.jungle<br>worktrees · org repo clone")]
     end
 
     mcp(["MCP servers<br>Jira · Confluence · …"])
@@ -60,11 +62,6 @@ flowchart TD
         change["changes/‹id›/<br>intent · documents"]
         runs["refs/jungle/runs/‹id›<br>run records"]
         code["Code · AGENTS.md"]
-    end
-
-    subgraph wiki["Wiki repo · the Law of the Jungle"]
-        pages["OKF pages<br>service · feature · decision<br>lesson · concept"]
-        standards["standards/<br>owned by architects"]
     end
 
     dev -->|"jungle run<br>human steps"| runner
@@ -257,7 +254,7 @@ A template makes one agent serve many documents: a writer agent can fill a PRD, 
 **Tiers** keep agents independent of the harness:
 
 ```yaml
-# jungle.yaml: team defaults; a repo's .jungle/config.yaml overrides any key
+# jungle.yaml: the engine's defaults; the org config overrides any key, and a repo's .jungle/config.yaml overrides that
 harness: claude
 tiers:
   claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-5, deep: claude-opus-5-5}
@@ -265,8 +262,7 @@ rounds: 3
 budget_usd: {change: 40}
 test_cmd: python -m pytest -q
 paths: {src: src, tests: tests}
-wiki: git@github.com:<org>/wiki.git   # Phase 2.5 drops it: the wiki is the org repo (§15)
-repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.git]
+repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.git]   # in the org config
 ```
 
 **Routing**, first match wins: a `--model agent=…` flag, the step's `model`, the agent's `model`. A step whose check fails moves up one tier for its next round. That's all the routing; it adapts to task complexity without a classifier. Agents default to the cheapest tier that does the job, and the coach proposes tier changes from evals.
@@ -309,17 +305,17 @@ Four rules keep adapters small:
 | Blocker or major findings | `back_to` the writer; after the last round they travel forward |
 | The change budget | the run stops |
 
-**The developer is the one person in a run.** They answer open questions at a human step, fix or drop a change when a check keeps failing or the budget runs out, and give a `needs_input` step what it can't get itself. Everything else uses reviews the team already has: code review on the PR, CODEOWNERS for flagged dependency changes, architects for the wiki: the weekly `knowledge` PR, and standards (CODEOWNERS of the wiki's `standards/`), and the pack's owner for coach PRs.
+**The developer is the one person in a run.** They answer open questions at a human step, fix or drop a change when a check keeps failing or the budget runs out, and give a `needs_input` step what it can't get itself. Everything else uses reviews the team already has: code review on the PR, CODEOWNERS for flagged dependency changes, architects for the wiki: the weekly `knowledge` PR, and standards (CODEOWNERS of the org repo's `standards/`), and the pack's owner for coach PRs.
 
 ## 10. The wiki (the Law of the Jungle)
 
-The wiki is the feedback loop's memory: what changes taught the org, in a form the next change can use. It's one repo of OKF v0.2 pages, read by every step as plain files and written only by the librarian, through PRs. Standards change only when an architect asks.
+The wiki is the feedback loop's memory: what changes taught the org, in a form the next change can use. It's the OKF v0.2 pages in the org repo, beside the pack (§15), read by every step as plain files and written only by the librarian, through PRs. Standards change only when an architect asks.
 
 **Structure.**
 - ✅ **Six page types:** `service`, `feature`, `decision`, `standard`, `lesson`, `concept`, each in its own folder (`services/`, …). Each is a template in the engine's `templates/wiki/`: OKF's `type`, `title` and `description`, the type's own fields (a service has `repo`, `owner_team` and `depends_on`), its sections and word caps. `jungle check <page> --template wiki/<type>.md` checks a page's frontmatter keys, sections and caps; there's no separate wiki checker.
 - ✅ **Citations** are plain links to a page's path from the wiki's root, such as `[payments](services/payments.md)`, in the documents that rely on it. Pages link each other OKF's way, `/services/ledger.md`.
 - **No bookkeeping:** no author, approval or source fields. Git has them.
-- ✅ **`standards/` belongs to the architects.** Only an architect starts a change to it, with the core `standards` workflow (below). A CODEOWNERS entry for `standards/` in the wiki repo makes architects the required reviewers, and an architect merges. Standards never come from a repo, and no other workflow writes, proposes or seeds one: not `wiki-seed`, not `knowledge`. Every other agent only reads them; a critic step with a standards rubric applies them to plans and diffs.
+- ✅ **`standards/` belongs to the architects.** Only an architect starts a change to it, with the core `standards` workflow (below). A CODEOWNERS entry for `standards/` in the org repo makes architects the required reviewers, and an architect merges. Standards never come from a repo, and no other workflow writes, proposes or seeds one: not `wiki-seed`, not `knowledge`. Every other agent only reads them; a critic step with a standards rubric applies them to plans and diffs.
 - **The wiki is about the system, not the agents.** Lessons about agent behaviour go to `AGENTS.md` and prompts, through the coach.
 
 **What qualifies:** a page must pass all five tests. A future spec or plan would need it; it makes sense to someone who never saw the change; the code can't tell you (the why, invariants, boundaries, rejected options); it's still true after merge; it would change a future requirement, design or estimate. Leaving a PR out is the default.
@@ -337,22 +333,22 @@ The wiki is the feedback loop's memory: what changes taught the org, in a form t
 
 | Workflow | When | Does | Lands as |
 |---|---|---|---|
-| `wiki-seed` ✅ | once per repo, in the wiki repo, for one of its `repos:` | A thin layer from the repo's clone: one service page, plus a decision page for each decision its existing docs and ADRs record. No standards. Records the commit it read, where `knowledge` starts for that repo. Its check is `jungle gate --only services decisions`, then the `critic` with the knowledge rubric. | one wiki PR |
-| `knowledge` ✅ | weekly, in the wiki repo, started by an architect (later, CI) | Lists the PRs merged into each of `repos:` since the last run, then reads each one's diff and change folder and writes what passes the five tests into pages, two edits to one page as one. Most PRs teach nothing new. Its check is `jungle gate` on every page folder but `standards/`, then the `critic` with the knowledge rubric. | one PR a week, merged by an architect |
-| `standards` ✅ | when an architect starts it, in the wiki repo | The intent says what to do: seed from the sources it names (an org guideline, a style guide, a page; never a repo's code), add one, change one or delete one. The librarian drafts against the `standard` template, and lists the pages that cite a changed or deleted standard in its questions, without editing them, so the architect sees them at the human step and the PR description lists them under *Still open*; the `critic` checks with a standards rubric (no duplicates, no conflicts, each checkable), `back_to` the librarian; the architect reviews at a human step. Its check is `jungle gate --only standards`. | one PR, merged by an architect |
+| `wiki-seed` ✅ | once per repo, in the org repo, for one of its `repos:` | A thin layer from the repo's clone: one service page, plus a decision page for each decision its existing docs and ADRs record. No standards. Records the commit it read, where `knowledge` starts for that repo. Its check is `jungle gate --only services decisions`, then the `critic` with the knowledge rubric. | one wiki PR |
+| `knowledge` ✅ | weekly, in the org repo, started by an architect (later, CI) | Lists the PRs merged into each of `repos:` since the last run, then reads each one's diff and change folder and writes what passes the five tests into pages, two edits to one page as one. Most PRs teach nothing new. Its check is `jungle gate` on every page folder but `standards/`, then the `critic` with the knowledge rubric. | one PR a week, merged by an architect |
+| `standards` ✅ | when an architect starts it, in the org repo | The intent says what to do: seed from the sources it names (an org guideline, a style guide, a page; never a repo's code), add one, change one or delete one. The librarian drafts against the `standard` template, and lists the pages that cite a changed or deleted standard in its questions, without editing them, so the architect sees them at the human step and the PR description lists them under *Still open*; the `critic` checks with a standards rubric (no duplicates, no conflicts, each checkable), `back_to` the librarian; the architect reviews at a human step. Its check is `jungle gate --only standards`. | one PR, merged by an architect |
 | `wiki-tidy` | monthly; not built, until there's something to tidy | Proposes deletions, merges and rewrites: pages that fail the five tests, duplicates, contradictions, pages no change has cited in 90 days | one tidy PR |
 
 Every wiki step's gate checks each page it changed against its type's template, and the lines it added for transient markers, through `workflows/wiki_pages.py`, its test command.
 
-**The wiki repo** has a `.jungle/config.yaml` with `wiki: .` and `repos:`, and a CODEOWNERS line for `standards/`. Phase 2.5 moves the wiki into the org repo, beside the pack, where `pack: .` replaces `wiki: .` (§15). Its workflows run there as changes, so it gets a `changes/` folder from the runner, like any repo, holding each run's intent and `merged.md`. (Strict OKF conformance wants frontmatter on every `.md` in the bundle; an OKF tool that cares would read the six page folders only.)
+**The org repo** (§15) holds the wiki beside the pack. Its `.jungle/config.yaml`, the org config, has `pack: .` and `repos:`, and its CODEOWNERS names architects, `standards/` included. The wiki's workflows run there as changes, so it gets a `changes/` folder from the runner, like any repo, holding each run's intent and `merged.md`. (Strict OKF conformance wants frontmatter on every `.md` in the bundle; an OKF tool that cares would read the six page folders only.)
 
-**The weekly run.** An architect runs `jungle run --workflow knowledge "week $(date +%Y-%m-%d)"` in the wiki repo, and later CI does. Its first step, `workflows/wiki_merged.py`, writes `changes/<id>/merged.md`: per repo, the commit it read up to and a line per commit merged into the main branch since the last run, each a merged PR (the first-parent line, so merge commits and squashes both count). It needs no state file: the next run starts from the newest commit any merged `merged.md` names, and a repo's first run starts from where `wiki-seed` read it. A repo not seeded yet is skipped. What merges after a run starts goes in the next one; merge each week's PR before starting the next. The run starts from origin's main (§3), so a wiki checkout that isn't pulled doesn't take in a week twice. With nothing merged, the run stops, with nothing to review.
+**The weekly run.** An architect runs `jungle run --workflow knowledge "week $(date +%Y-%m-%d)"` in the org repo, and later CI does. Its first step, `workflows/wiki_merged.py`, writes `changes/<id>/merged.md`: per repo, the commit it read up to and a line per commit merged into the main branch since the last run, each a merged PR (the first-parent line, so merge commits and squashes both count). It needs no state file: the next run starts from the newest commit any merged `merged.md` names, and a repo's first run starts from where `wiki-seed` read it. A repo not seeded yet is skipped. What merges after a run starts goes in the next one; merge each week's PR before starting the next. The run starts from origin's main (§3), so an org repo checkout that isn't pulled doesn't take in a week twice. With nothing merged, the run stops, with nothing to review.
 
 An architect runs `jungle run --workflow standards "<intent>"` there, and `jungle run --workflow wiki-seed "seed <repo URL>"` once per repo.
 
 **Keeping junk out.** Seed thin and grow by use. A page earns its place by being cited: documents cite the wiki pages they relied on, and tidy (not built) will count citations in merged change folders, so pages carry no tracking fields. When a step finds the wiki wrong, the code wins, and the next `knowledge` run corrects the page from what merged.
 
-**Access** ✅. `wiki:` is an absolute path (`~` allowed), `.` in the wiki's own repo, or a git URL, as `pack:` is. A relative path resolves inside the run's worktree, so `../wiki` finds nothing. `jungle sync` keeps read-only clones of the wiki and of `repos:` in `~/.jungle/cache/` (fetch, then fast-forward), and prints where each is. `jungle run` refreshes the wiki clone at start, and if it can't, warns and carries on with the clone as it was: offline is fine. Every step's prompt names the clone, and agents grep it like any folder. An MCP search server comes in only if grep stops being enough.
+**Access** ✅. The wiki is the pack's clone: one key, one clone, one refresh. `jungle run` fast-forwards the org repo's clone in `~/.jungle/cache/` at start, and if it can't, warns and carries on with the clone as it was: offline is fine. `jungle sync` does the same, and keeps read-only clones of `repos:` beside it, printing where each is. When the org repo has page folders, every step's prompt names its folder, and agents grep it like any folder. An MCP search server comes in only if grep stops being enough.
 
 ## 11. The learning loop
 
@@ -402,13 +398,13 @@ checks:
 | What | Where |
 |---|---|
 | The engine: runner, CLI, adapters, core agents and workflows, templates, `jungle.yaml` | jungle-code |
-| An org's agents, workflows, templates, skills and evals | the pack, named by `pack:` in a repo's config, or the example pack in `jungle_pack/` |
+| The org config, and an org's agents, workflows, templates, skills and evals | the org repo, the pack, named by `pack:` in a repo's config; or the example pack in `jungle_pack/` |
 | A repo's conventions for agents | the repo's `AGENTS.md` |
 | A repo's settings and overrides | the repo's `.jungle/` |
 | A change: `intent.md` and its documents | `changes/<id>/` on `jungle/<id>`, merged with the PR |
 | A change's run records | the side ref `refs/jungle/runs/<id>` in the target repo, pushed at each checkpoint; in the worktree's `.jungle/runs/<id>/` between them |
-| The wiki | its own repo, named by `wiki:`, with `wiki: .` and `repos:` in its own `.jungle/config.yaml`, CODEOWNERS for `standards/`, and its runs in `changes/`. From Phase 2.5, the org repo, beside the pack (§15) |
-| Worktrees, clones of packs, the wiki and `repos:`, harness sessions | the laptop: `~/.jungle/`; safe to delete once pushed |
+| The wiki | the org repo's page folders, beside the pack, with CODEOWNERS for `standards/` and its runs in `changes/` (§15) |
+| Worktrees, clones of the org repo and `repos:`, harness sessions | the laptop: `~/.jungle/`; safe to delete once pushed |
 | Credentials | the harness's own store, or the environment. Never jungle's, never a repo. |
 
 - **A run is one file,** `runs/<n>-<UTC time>.jsonl`: a header line with the SHAs of jungle-code and the pack (§7), then for each attempt a `started` line and a result line (the ledger), and a `stop` line with its reason. A repo's own `.jungle/` overrides need no SHA: the branch's commits have them.
@@ -424,7 +420,7 @@ jungle gate --only <dir> | --except <dir> --expect pass|fail   # a code step's c
 jungle cost [<id>] [--by …]
 jungle design "<what you want>"            # the designer, interactively
 jungle eval <agent> [--against <ref>]      # Phase 3
-jungle sync                                # refresh the clones of the wiki and repos:, and print where they are
+jungle sync                                # refresh the clones of the org repo and repos:, and print where they are
 jungle init [<org repo URL>]               # Phase 2.5: set up the org, or onboard the repo you're in (§15)
 ```
 
@@ -432,7 +428,7 @@ The wiki lifecycle and the coach are workflows, run with `jungle run --workflow 
 
 ## 15. Adoption
 
-_Phase 2.5; being built. Built so far: the engine installs as a tool, with no `.env`._ A developer installs one tool and goes. Architects take on the setup, once per org. A team onboards its own repo with one command.
+_Phase 2.5; being built. Built so far: the engine installs as a tool, with no `.env`; the org repo holds the pack, the org config and the wiki._ A developer installs one tool and goes. Architects take on the setup, once per org. A team onboards its own repo with one command.
 
 **The pieces.** Orgs never fork the engine: everything org-specific lives in one org repo.
 
@@ -464,10 +460,10 @@ jungle run "add refund limits"
 └── changes/              # runs made here: standards, seeds, the weekly knowledge run, designs
 ```
 
-- **The `wiki:` key goes.** The wiki is the pack's clone, and every step's prompt names it when the pack has pages. That's one key, one clone and one refresh where there were two.
-- **Config has three layers,** as agents and workflows do: jungle-code's `jungle.yaml`, then the org repo's `.jungle/config.yaml`, then the repo's. `pack:` is read only from the repo you're in, or `$JUNGLE_PACK`. In the org repo the last two layers are the same file.
+- ✅ **The `wiki:` key goes.** The wiki is the pack's clone, and every step's prompt names it when the pack has pages. That's one key, one clone and one refresh where there were two.
+- ✅ **Config has three layers,** as agents and workflows do: jungle-code's `jungle.yaml`, then the org repo's `.jungle/config.yaml`, then the repo's. `pack:` is read only from the repo you're in, or `$JUNGLE_PACK`. In the org repo the last two layers are the same file.
 - **The gates keep the halves apart.** The wiki workflows' gates name only page folders, so a weekly run can't change an agent; a design is an ordinary PR to `agents/` or `workflows/`.
-- `~/.jungle/packs/` folds into `~/.jungle/cache/`. jungle-code's example pack stays: it's what a repo with no `pack:` runs, and what `jungle init` copies.
+- ✅ `~/.jungle/packs/` folds into `~/.jungle/cache/`. jungle-code's example pack stays: it's what a repo with no `pack:` runs, and what `jungle init` copies.
 
 **`jungle init`** is the designer, following a setup procedure in its skill. It runs interactively in Claude Code, which asks before each shell command, so the developer or architect approves every `gh` call (making a repo, setting branch protection) as it happens. It has two modes:
 
@@ -519,14 +515,14 @@ Each phase is small, and its "done when" tests the substrate on real use.
 ### Phase 2.5: adoption
 The design is §15. The decisions behind it were made on 2026-12-01: the engine is hosted in its private repo for now, the pack and the wiki share one org repo, each team onboards its own repo, and the command is `jungle init`.
 - ✅ The engine installs as a tool. Its agents, workflows, templates, skills, example pack and `jungle.yaml` ship in the package, and releases are tags. Credentials come from the harness's login or the environment, so the engine's `.env` goes.
-- The org repo:
+- ✅ The org repo:
   - config's three layers;
   - `wiki:` dropped, because the wiki is the pack's clone;
   - `~/.jungle/packs/` folded into `~/.jungle/cache/`;
   - the clone fast-forwarded at every run's start and by `jungle sync`.
 - At `jungle run`'s start, the prerequisite check (in the adapter) and the `engine:` warning.
 - `jungle init`, in both modes, with its setup procedure in `skills/jungle-design/`. `wiki-seed` adds its repo to `repos:`.
-- §10, README and reference.md describe the org repo in place of the wiki repo.
+- ✅ §10, README and reference.md describe the org repo in place of the wiki repo.
 - **Done when:**
   - on a clean laptop, a developer goes from nothing to a PR in an onboarded repo with the install, a login and `jungle run`, with the minutes reported;
   - in a scratch GitHub org, an architect runs `jungle init`, and a team onboards two repos with `jungle init <url>`, both seeded into the wiki and merged, with time and cost reported;
