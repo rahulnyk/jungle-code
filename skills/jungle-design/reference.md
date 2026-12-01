@@ -197,7 +197,7 @@ A failed `run` step with a `back_to` sends its findings there, or its report as 
 | `test_cmd` | `python -m pytest -q --continue-on-collection-errors` | what `jungle gate` runs. A test file that fails to import mustn't stop the others from running, or the `AC-n` check can't see them fail. |
 | `paths` | `{src: src, tests: tests}` | what `--only src` and `--only tests` mean |
 | `pack` | none | the org's pack: a path from the repo's root (`~` allowed, `.` when the repo is the pack), or a git URL, cloned into `~/.jungle/packs/<name>` on first use. `$JUNGLE_PACK` overrides it. Only a repo's config sets it. |
-| `wiki` | none | the team's wiki: a path from the repo's root (`~` allowed, `.` in the wiki's own repo), or a git URL, cloned into `~/.jungle/cache/<name>`. `jungle run` refreshes the clone at start, and carries on with it as it was if it can't (offline). Every step's prompt says where it is. |
+| `wiki` | none | the team's wiki: an absolute path (`~` allowed), `.` in the wiki's own repo, or a git URL; a relative path resolves inside the run's worktree, so `../wiki` finds nothing. A git URL is cloned into `~/.jungle/cache/<name>`. `jungle run` refreshes the clone at start, and carries on with it as it was if it can't (offline). Every step's prompt says where it is. |
 | `repos` | `[]` | the repos the wiki's workflows read across, as git URLs, such as `git@github.com:<org>/product.git`. `jungle sync` keeps clones of them in `~/.jungle/cache/`. |
 
 ## Templates: `templates/<path>`

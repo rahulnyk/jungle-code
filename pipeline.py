@@ -821,6 +821,15 @@ def fetch(repo: str, branch: str) -> bool:
     return git_ok(repo, "fetch", "-q", "origin", f"+{branch}:refs/remotes/origin/{branch}")
 
 
+def start(repo: str) -> str:
+    """Where a new change's branch starts: origin's default branch when this checkout is only behind it, so a run
+    never redoes what has already merged, such as last week's knowledge run; else HEAD, with the developer's commits."""
+    if "origin" in git(repo, "remote").split() and git_ok(repo, "fetch", "-q", "origin", "HEAD") \
+            and git_ok(repo, "merge-base", "--is-ancestor", "HEAD", "FETCH_HEAD"):
+        return git(repo, "rev-parse", "FETCH_HEAD")
+    return "HEAD"  # offline, no origin, or local commits origin lacks
+
+
 def worktree(repo: str, change: str, task: str | None) -> str:
     """The change's worktree, on branch jungle/<id>: found, made, or brought up to date with origin's."""
     branch = f"jungle/{change}"
@@ -836,7 +845,7 @@ def worktree(repo: str, change: str, task: str | None) -> str:
         if local or remote:
             git(repo, "worktree", "add", "-q", *([] if local else ["-b", branch]), str(wt), branch if local else f"origin/{branch}")
         else:
-            git(repo, "worktree", "add", "-q", "-b", branch, str(wt))
+            git(repo, "worktree", "add", "-q", "-b", branch, str(wt), start(repo))
             src, dst = Path(repo, "changes", change), Path(wt, "changes", change)
             if src.is_dir():  # the intent may not be committed yet
                 shutil.copytree(src, dst, dirs_exist_ok=True)

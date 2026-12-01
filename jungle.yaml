@@ -6,5 +6,5 @@ rounds: 3                       # how often a step runs, for its check or its ba
 budget_usd: {change: 40}        # a change's run stops for the developer once its record has spent this
 test_cmd: python -m pytest -q --continue-on-collection-errors   # what `jungle gate` runs
 paths: {src: src, tests: tests} # what `jungle gate --only src` or `--only tests` means
-wiki:                           # the team's wiki: a path, or a git URL kept in ~/.jungle/cache/; every step's prompt names it
+wiki:                           # the team's wiki: an absolute path, `.` in the wiki repo, or a git URL kept in ~/.jungle/cache/; every step's prompt names it
 repos: []                       # the repos the wiki's workflows read across, as git URLs, such as git@github.com:<org>/product.git
