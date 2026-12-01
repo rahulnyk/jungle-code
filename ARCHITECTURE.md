@@ -1,6 +1,6 @@
 # Jungle Code — Architecture
 
-_Status: revised 2026-11-30 · Substrate first. Jungle-code builds the engine: the runner, the checks, state in git, the harness adapters, cost and model routing. It also ships five core agents, and the wiki and learning loop they run. Everything else (spec workflows, triage, security and the like) is built on demand by the `designer` from the formats below. Ideas for those are in [IDEAS.md](IDEAS.md), as requests, not commitments._
+_Status: revised 2026-12-01 · Substrate first. Jungle-code builds the engine: the runner, the checks, state in git, the harness adapters, cost and model routing. It also ships five core agents, and the wiki and learning loop they run. Everything else (spec workflows, triage, security and the like) is built on demand by the `designer` from the formats below. Ideas for those are in [IDEAS.md](IDEAS.md), as requests, not commitments._
 
 Jungle Code takes a change from an intent to merged code and updated knowledge. Agents run in whichever coding harness is configured: Claude Code today, then Codex and Gemini CLI. Each step leaves a file in git. One developer drives each change and answers the questions agents raise. Every merged change feeds the wiki, and every run feeds the coach, which improves the agents under evals.
 
@@ -27,7 +27,7 @@ Three layers, first match wins:
 | Layer | Where | Holds |
 |---|---|---|
 | **Repo** | the target repo's `.jungle/` | `config.yaml`, and rare overrides of agents, workflows and templates |
-| **Pack** | an org's own repo, named by `pack:` in the repo's config (a path, or a git URL cloned once into `~/.jungle/packs/`); `$JUNGLE_PACK` overrides it, to try a pack; neither, the example pack in jungle-code's `jungle_pack/` | the org's agents, workflows, templates, skills and evals |
+| **Pack** | an org's own repo, named by `pack:` in the repo's config (a path, or a git URL cloned once into `~/.jungle/packs/`); `$JUNGLE_PACK` overrides it, to try a pack; neither, the example pack in jungle-code's `jungle_pack/`. From Phase 2.5, the org repo, which holds the wiki too (§15) | the org's agents, workflows, templates, skills and evals |
 | **Engine** | jungle-code | the runner, the CLI, the adapters, the core agents and their workflows, and the defaults in `jungle.yaml` |
 
 Agents, workflows, templates and skills are looked up by name through the three layers, and `jungle check` uses the same lookup.
@@ -206,7 +206,7 @@ A failed check runs the step again with the report, as for an agent. A failed `r
 
 **The runner's limits.** It never gets conditions or expressions in YAML, loops without a limit, steps created at run time, timers (cron and CI do that), a checkpoint step or field, state that isn't pushed at a checkpoint, or workers on other machines.
 
-**Adding a field.** It must pass Archon's three questions: does the runner need to see it to manage the run; is it plain data with a fixed meaning; and could a `run` step already do it? Look again at a library (§16) when a field needs an expression, or when `Runner` and `Record` pass about 500 lines.
+**Adding a field.** It must pass Archon's three questions: does the runner need to see it to manage the run; is it plain data with a fixed meaning; and could a `run` step already do it? Look again at a library (§17) when a field needs an expression, or when `Runner` and `Record` pass about 500 lines.
 
 ## 5. Agents
 
@@ -265,7 +265,7 @@ rounds: 3
 budget_usd: {change: 40}
 test_cmd: python -m pytest -q
 paths: {src: src, tests: tests}
-wiki: git@github.com:<org>/wiki.git
+wiki: git@github.com:<org>/wiki.git   # Phase 2.5 drops it: the wiki is the org repo (§15)
 repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.git]
 ```
 
@@ -344,7 +344,7 @@ The wiki is the feedback loop's memory: what changes taught the org, in a form t
 
 Every wiki step's gate checks each page it changed against its type's template, and the lines it added for transient markers, through `workflows/wiki_pages.py`, its test command.
 
-**The wiki repo** has a `.jungle/config.yaml` with `wiki: .` and `repos:`, and a CODEOWNERS line for `standards/`. Its workflows run there as changes, so it gets a `changes/` folder from the runner, like any repo, holding each run's intent and `merged.md`. (Strict OKF conformance wants frontmatter on every `.md` in the bundle; an OKF tool that cares would read the six page folders only.)
+**The wiki repo** has a `.jungle/config.yaml` with `wiki: .` and `repos:`, and a CODEOWNERS line for `standards/`. Phase 2.5 moves the wiki into the org repo, beside the pack, where `pack: .` replaces `wiki: .` (§15). Its workflows run there as changes, so it gets a `changes/` folder from the runner, like any repo, holding each run's intent and `merged.md`. (Strict OKF conformance wants frontmatter on every `.md` in the bundle; an OKF tool that cares would read the six page folders only.)
 
 **The weekly run.** An architect runs `jungle run --workflow knowledge "week $(date +%Y-%m-%d)"` in the wiki repo, and later CI does. Its first step, `workflows/wiki_merged.py`, writes `changes/<id>/merged.md`: per repo, the commit it read up to and a line per commit merged into the main branch since the last run, each a merged PR (the first-parent line, so merge commits and squashes both count). It needs no state file: the next run starts from the newest commit any merged `merged.md` names, and a repo's first run starts from where `wiki-seed` read it. A repo not seeded yet is skipped. What merges after a run starts goes in the next one; merge each week's PR before starting the next. The run starts from origin's main (§3), so a wiki checkout that isn't pulled doesn't take in a week twice. With nothing merged, the run stops, with nothing to review.
 
@@ -407,7 +407,7 @@ checks:
 | A repo's settings and overrides | the repo's `.jungle/` |
 | A change: `intent.md` and its documents | `changes/<id>/` on `jungle/<id>`, merged with the PR |
 | A change's run records | the side ref `refs/jungle/runs/<id>` in the target repo, pushed at each checkpoint; in the worktree's `.jungle/runs/<id>/` between them |
-| The wiki | its own repo, named by `wiki:`, with `wiki: .` and `repos:` in its own `.jungle/config.yaml`, CODEOWNERS for `standards/`, and its batches in `changes/` |
+| The wiki | its own repo, named by `wiki:`, with `wiki: .` and `repos:` in its own `.jungle/config.yaml`, CODEOWNERS for `standards/`, and its runs in `changes/`. From Phase 2.5, the org repo, beside the pack (§15) |
 | Worktrees, clones of packs, the wiki and `repos:`, harness sessions | the laptop: `~/.jungle/`; safe to delete once pushed |
 | Credentials | the harness's own store, or the environment. Never jungle's, never a repo. |
 
@@ -425,11 +425,64 @@ jungle cost [<id>] [--by …]
 jungle design "<what you want>"            # the designer, interactively
 jungle eval <agent> [--against <ref>]      # Phase 3
 jungle sync                                # refresh the clones of the wiki and repos:, and print where they are
+jungle init [<org repo URL>]               # Phase 2.5: set up the org, or onboard the repo you're in (§15)
 ```
 
 The wiki lifecycle and the coach are workflows, run with `jungle run --workflow …`, not commands.
 
-## 15. Build plan
+## 15. Adoption
+
+_Phase 2.5; none of this section is built yet._ A developer installs one tool and goes. Architects take on the setup, once per org. A team onboards its own repo with one command.
+
+**The pieces.** Orgs never fork the engine: everything org-specific lives in one org repo.
+
+| Piece | Where | Owner | Reaches a developer by |
+|---|---|---|---|
+| The engine | jungle-code: a private repo for now, with tagged releases | its maintainers | `uv tool install git+ssh://git@github.com/<owner>/jungle-code.git@<tag>`; `uv tool upgrade jungle-code` |
+| The org repo: pack and wiki | `<org>/jungle` | architects, by CODEOWNERS | cloned into `~/.jungle/cache/` on first use, and fast-forwarded at the start of every run |
+| A repo's config | the repo's `.jungle/config.yaml` | the repo's team | `jungle init <org repo URL>`, merged as a PR |
+| Credentials | the harness's own login | each developer | `claude`, once. No `.env` in the engine |
+
+**The developer.** In a repo that's been onboarded:
+
+```bash
+uv tool install git+ssh://git@github.com/<owner>/jungle-code.git@<tag>   # once
+claude                                                                   # log in once
+jungle run "add refund limits"
+```
+
+`jungle run` starts with two checks, run by code. **Prerequisites:** the adapter says whether its harness is installed and logged in, and whether `gh` is; if not, the run stops with the command that fixes it. **The engine's version:** `engine:` in the org config names the oldest jungle-code the org repo needs; an older install warns, naming `uv tool upgrade jungle-code`, and carries on.
+
+**The org repo** holds the pack and the wiki, which have the same readers (every step) and the same owners (architects):
+
+```
+<org>/jungle
+├── .jungle/config.yaml   # the org config: pack: ., harness, tiers, budget, rounds, repos:, engine:
+├── .github/CODEOWNERS    # architects
+├── agents/ workflows/ templates/ skills/ evals/                    # the pack
+├── services/ features/ decisions/ standards/ lessons/ concepts/   # the wiki
+└── changes/              # runs made here: standards, seeds, the weekly knowledge run, designs
+```
+
+- **The `wiki:` key goes.** The wiki is the pack's clone, and every step's prompt names it when the pack has pages. That's one key, one clone and one refresh where there were two.
+- **Config has three layers,** as agents and workflows do: jungle-code's `jungle.yaml`, then the org repo's `.jungle/config.yaml`, then the repo's. `pack:` is read only from the repo you're in, or `$JUNGLE_PACK`. In the org repo the last two layers are the same file.
+- **The gates keep the halves apart.** The wiki workflows' gates name only page folders, so a weekly run can't change an agent; a design is an ordinary PR to `agents/` or `workflows/`.
+- `~/.jungle/packs/` folds into `~/.jungle/cache/`. jungle-code's example pack stays: it's what a repo with no `pack:` runs, and what `jungle init` copies.
+
+**`jungle init`** is the designer, following a setup procedure in its skill. It runs interactively in Claude Code, which asks before each shell command, so the developer or architect approves every `gh` call (making a repo, setting branch protection) as it happens. It has two modes:
+
+| | `jungle init`: the org, once, by an architect | `jungle init <org repo URL>`: a repo, once, by anyone on its team |
+|---|---|---|
+| Writes | `<org>/jungle`, from the example pack: the org config, CODEOWNERS, and branch protection requiring code owners' review | the repo's `.jungle/config.yaml`: `pack:`, and the `test_cmd` and `paths` it finds in the repo |
+| Proves | `jungle check` passes | the test command passes on the main branch, its output names the test files (red's check needs that), and `jungle check` passes |
+| Lands as | the repo, then a `standards` run on a source the architect names | a PR to the repo, which the team merges; and a `wiki-seed` run from the org repo's clone, whose one PR adds the repo to `repos:` with its first pages, for architects to merge |
+| Ends with | "Anything you need on day one?", carrying on as the designer | the install line for the rest of the team |
+
+**Workflows and agents** aren't part of setup. The example `tdd`, copied into the org repo, is the org's to change, and it's enough to start. Anything else is designed when a team needs it: an architect runs `jungle design "<what>"` in their checkout of the org repo, and the PR reaches every developer's next run, with nothing for them to do. A team can design in its own repo's `.jungle/`, and architects move what's useful to others into the org repo.
+
+**Updates.** Merged changes to the org repo reach a developer at their next run, and the run's header records the org repo's SHA, as it does the pack's today. A change continued after the org repo moved runs its remaining steps with the new one. The engine updates with `uv tool upgrade`, prompted by the `engine:` warning.
+
+## 16. Build plan
 
 Each phase is small, and its "done when" tests the substrate on real use.
 
@@ -463,6 +516,22 @@ Each phase is small, and its "done when" tests the substrate on real use.
 - ✅ **The weekly design, run for real** on 2026-12-01, on the same repos. `wiki-seed` seeded `product` and recorded the commit it read. A developer's hand-made PR merged there (refunds after 30 days become store credit, because the card processor rejects older refunds). `jungle run --workflow knowledge "week 2026-12-01"` listed that one PR, and the librarian turned it into a feature page and a decision page, for $0.08; an architect merged the one PR. jungle-code, seeded before seeds recorded a commit, was skipped until it's seeded again. Green's `--except tests` ran in tests only.
 - ✅ **The transient-information gates, run for real** on 2026-12-01: a hand-made PR capped instalment plans at 12, with "finance is still deciding" about 24 and a ticket number in its comment. The librarian kept both off the page and put them in its questions. The critic sent the page back twice, for a claimed invariant the code doesn't enforce, a section restating the code, and an unconfirmed requirement, then passed it: $0.72 for the week, against $0.08 for a page that passed first time.
 
+### Phase 2.5: adoption
+The design is §15. The decisions behind it were made on 2026-12-01: the engine is hosted in its private repo for now, the pack and the wiki share one org repo, each team onboards its own repo, and the command is `jungle init`.
+- The engine installs as a tool. Its agents, workflows, templates, skills, example pack and `jungle.yaml` ship in the package, and releases are tags. Credentials come from the harness's login or the environment, so the engine's `.env` goes.
+- The org repo:
+  - config's three layers;
+  - `wiki:` dropped, because the wiki is the pack's clone;
+  - `~/.jungle/packs/` folded into `~/.jungle/cache/`;
+  - the clone fast-forwarded at every run's start and by `jungle sync`.
+- At `jungle run`'s start, the prerequisite check (in the adapter) and the `engine:` warning.
+- `jungle init`, in both modes, with its setup procedure in `skills/jungle-design/`. `wiki-seed` adds its repo to `repos:`.
+- §10, README and reference.md describe the org repo in place of the wiki repo.
+- **Done when:**
+  - on a clean laptop, a developer goes from nothing to a PR in an onboarded repo with the install, a login and `jungle run`, with the minutes reported;
+  - in a scratch GitHub org, an architect runs `jungle init`, and a team onboards two repos with `jungle init <url>`, both seeded into the wiki and merged, with time and cost reported;
+  - a workflow an architect designs in the org repo reaches a developer's next run without the developer doing anything.
+
 ### Phase 3: evals and the coach
 - `jungle eval`, and 5–10 cases per core agent from real work.
 - The `coach` and the `improve` workflow.
@@ -474,7 +543,7 @@ Each phase is small, and its "done when" tests the substrate on real use.
 
 After Phase 4 there are no more phases. Workflows such as spec writing, triage and security are designer requests, picked up when needed ([IDEAS.md](IDEAS.md)).
 
-## 16. Decided against, for now
+## 17. Decided against, for now
 
 - **A built-in roster of process agents** (PRD writer, planner, triage, …) and **two competing TDD flavours** to compare (2026-11-28). The designer builds them on demand; see IDEAS.md.
 - **Our own MCP credential store and login commands** (2026-11-28). The harnesses already do the standard OAuth flow and store tokens.
@@ -495,4 +564,8 @@ After Phase 4 there are no more phases. Workflows such as spec writing, triage a
 - **A branch and PR per piece of work, or steps running at the same time.** Pieces run one after another on the change's branch; only a list of agents runs side by side.
 - **Provenance fields or approval logs in wiki pages.** Git has them.
 - **A `knowledge.md` per change, written at the end of `tdd` and folded into batches** (built in Phase 2, replaced 2026-12-01). It ran after every piece of a plan, and the wiki shouldn't change that often. One weekly `knowledge` run reads the merged PRs instead, and an architect merges one PR.
+- **Forking the engine per org** (2026-12-01). Everything org-specific lives in the org repo (§15).
+- **A wiki repo separate from the pack** (2026-12-01). The two have the same readers and the same owners. One repo needs one key, one clone and one refresh.
+- **Architects onboarding repos in bulk** (2026-12-01). A team onboards its own repo with `jungle init <url>`, and architects merge its wiki PR.
+- **Designing an org's workflows during setup** (2026-12-01). The example `tdd` is enough to start; anything else is designed when a team asks for it.
 - **The Agent Client Protocol for adapters:** worth another look past four adapters.

@@ -52,7 +52,7 @@ Jungle Code is a substrate. Read ARCHITECTURE.md before changing anything; it's 
 - The pack is named by `pack:` in the repo's config. `$JUNGLE_PACK` overrides it, to try a pack. Run records carry the pack's SHA.
 
 ## The wiki
-- The wiki is OKF v0.2 typed pages, in their own repo.
+- The wiki is OKF v0.2 typed pages. Today they're in their own repo; from Phase 2.5, they're in the org repo, beside the pack.
 - No bookkeeping: no author, approval, source or tracking fields. Git has them.
 - Knowledge comes from one `knowledge` workflow.
   - An architect runs it weekly (later, CI), in the wiki repo, over the PRs merged since the last run.
@@ -65,6 +65,11 @@ Jungle Code is a substrate. Read ARCHITECTURE.md before changing anything; it's 
   - Standards are never taken from a repo.
   - No other workflow writes or proposes one.
 - The coach and the librarian are core. The wiki is the feedback loop's memory.
+
+## Adoption
+- Developers install and go: one install, the harness's login, then `jungle run`. Setup belongs to architects and `jungle init`.
+- A team onboards its own repo with `jungle init <org repo URL>`.
+- Orgs never fork the engine. Everything org-specific lives in the org repo: the pack, its config and the wiki.
 
 ## Signals, not limits
 - **Runner + Record size.** Notice when they pass about 500 lines, and explain in the PR why the code belongs there rather than in a script, workflow or skill.
