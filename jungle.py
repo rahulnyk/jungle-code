@@ -218,15 +218,6 @@ def visible(repo) -> list[Path]:
     return [*roles.every(repo, "agents", "*.md").values(), *roles.every(repo, "workflows", "*.y*ml").values()]
 
 
-def load_env() -> None:
-    """The model API key, from jungle-code's .env if there is one, until the credentials file (Phase 3)."""
-    p = ROOT / ".env"
-    for line in p.read_text().splitlines() if p.is_file() else []:
-        k, sep, v = line.partition("=")
-        if sep and not k.strip().startswith("#"):
-            os.environ.setdefault(k.strip(), v.strip().strip("'\""))
-
-
 def check(files: list[Path]) -> bool:
     """Prints a line per problem, or `ok` and any step graph. Returns True if every file passed."""
     ok = True
@@ -317,7 +308,6 @@ def sync(cwd: str) -> int:
 
 def design(request: str) -> int:
     """The designer, in the repo you're in: interactive in a terminal, headless without one."""
-    load_env()
     repo = pipeline.git(".", "rev-parse", "--show-toplevel")
     role = roles.load_agent("designer", repo)
     m = pipeline.model(pipeline.config(repo), role.model)
@@ -348,7 +338,6 @@ def run(a) -> int:
     if errs := [f"{shown(p)}: {e}" for p in roles.every(repo, "workflows", "*.y*ml").values() for e in check_workflow(p, repo)[0]]:
         print(*errs, "Fix these with `jungle check` first.", sep="\n")
         return 1
-    load_env()
     out = pipeline.run(".", a.change, a.workflow, a.no_chat, models)
     print(f"{out['status']}: {out['reason'] or out['branch']}", f"worktree: {out['worktree']}", f"spent: ${out['usd']:.2f}",
           *([f"PR: {out['pr']}"] if out.get("pr") else []), *(["still open:", *(f"- {x}" for x in out["open"])] if out["open"] else []),

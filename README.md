@@ -37,6 +37,7 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `roles.py` | Reads agent files; `run_role()` and `interactive()` are the only code that calls a model |
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |
 | `jungle_pack/` | The example pack: `dev_red` and `dev_green`, and the `tdd` workflow (red → green → review) with `tdd_red.py`, its red check. It's the pack unless a repo's config names your org's |
+| `pyproject.toml` | The package: the engine's code and its files, built with hatchling so the wheel keeps the repo's layout |
 | `jungle.yaml` | Team defaults: the harness and its model tiers, rounds, the change budget, the test command and paths. A repo's `.jungle/config.yaml` overrides them |
 | `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check), `design`, and `sync` (refreshes the clones of the wiki and `repos:`) |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
@@ -50,23 +51,23 @@ Agents only edit files and write their step output. The runner makes the worktre
 
 ## Setup
 
+Install the engine once, as a tool. Its agents, workflows, templates, skills, example pack and `jungle.yaml` come with it, and a release is a tag:
+
+```bash
+uv tool install git+ssh://git@github.com/<owner>/jungle-code.git@<tag>
+uv tool upgrade jungle-code         # later, for a newer release
+```
+
+Credentials are the harness's: log in to Claude Code once (`claude`), or set `ANTHROPIC_API_KEY` in your environment. Jungle Code keeps none of its own.
+
+To work on jungle-code itself:
+
 ```bash
 uv sync
 uv run pytest -q                    # offline, costs nothing
 uv run jungle check                 # after editing an agent or workflow
 uv run jungle design "<what you want>"   # the designer, in Claude Code, writes an agent, workflow or template here
-```
-
-`jungle run` works on the git repo you're in, so install the CLI once to use it from any repo. The install is editable, so it follows this checkout:
-
-```bash
-uv tool install -e .                # or, from the target repo: uv run --project <jungle-code> jungle run ...
-```
-
-The API key goes in `.env` at the root of jungle-code, unless Claude Code is already logged in. Git ignores that file, and `jungle run` and `jungle design` load it:
-
-```bash
-echo 'ANTHROPIC_API_KEY=sk-ant-...' > .env && chmod 600 .env
+uv tool install -e .                # a `jungle` on your PATH that follows this checkout
 ```
 
 ## Try it on a demo repo
@@ -123,7 +124,7 @@ An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. 
 - ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
 - ✅ **Phase 1:** the substrate: cleanups, the pack lookup, model tiers, the `critic` and the document check, `wiki:` and `repos:`, the example pack, the step contract, and run records beside the change. Its "done when" is met: a designed writer → critic → human workflow ran end to end
 - ✅ **Phase 2:** the wiki and the `librarian`: `wiki:` as a git URL, and `jungle sync`; the page templates, the `librarian`, and `wiki-seed`, the weekly `knowledge` run and `standards`. Its "done when" is met: standards seeded, changed and deleted, a repo seeded, what merged there turned into wiki pages an architect merged, and a later change citing a page
-- **Phase 2.5:** adoption, designed but not built. The engine installs as a tool, and developers install and go. The pack and the wiki share one org repo, which holds the org's config. `jungle init` sets up the org (architects) or onboards a repo (any developer on its team)
+- **Phase 2.5:** adoption, being built. ✅ The engine installs as a tool, and developers install and go. The pack and the wiki share one org repo, which holds the org's config. `jungle init` sets up the org (architects) or onboards a repo (any developer on its team)
 - **Phase 3:** evals and the `coach`
 - **Phase 4:** the Codex adapter and MCP servers, then Gemini
 
