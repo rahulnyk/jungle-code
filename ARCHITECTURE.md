@@ -434,7 +434,7 @@ The wiki lifecycle and the coach are workflows, run with `jungle run --workflow 
 
 Each phase is small, and its "done when" tests the substrate on real use.
 
-**Done:** Phase 0 (agents as files, `jungle check`, `jungle gate`), the designer and `jungle design`, the workflow runner with `jungle run` and `jungle cost` (PR #5), the after-stop simplification (PR #6), and Phase 1 (PRs #8–#17).
+**Done:** Phase 0 (agents as files, `jungle check`, `jungle gate`), the designer and `jungle design`, the workflow runner with `jungle run` and `jungle cost` (PR #5), the after-stop simplification (PR #6), Phase 1 (PRs #8–#17), and Phase 2 (PRs #18–#21).
 
 ### Phase 1: finish the substrate
 - ✅ The lookup order: repo `.jungle/` → the pack → engine, for agents, workflows, templates and skills.
@@ -453,7 +453,13 @@ Each phase is small, and its "done when" tests the substrate on real use.
 - ✅ The `knowledge` workflow, the last step of the example pack's `tdd`.
 - ✅ `wiki:` as a path or a git URL, and `jungle sync`: read-only clones of the wiki and `repos:` in `~/.jungle/cache/`, the wiki's refreshed at the start of every run.
 - ✅ The `wiki-seed`, `wiki-compile` and `standards` workflows, and the page check in every wiki step's gate. `wiki-tidy` follows once there's something to tidy.
-- **Done when** one repo is seeded, a change writes its `knowledge.md`, a compiled batch merges, and a later run cites a page.
+- ✅ **Done when** one repo is seeded, a change writes its `knowledge.md`, a compiled batch merges, and a later run cites a page; and an architect seeds standards from a named source, then changes one and deletes one. Met on 2026-11-30, on two private scratch repos, a wiki and a small Python `product`:
+  - `standards` seeded five standards from a named org guideline (a local file), then changed the timeouts one (the architect's hand edit at review went round the librarian and critic once) and deleted the money one, listing the page that cites it. Three PRs, each passing `jungle check`; architects merged.
+  - `wiki-seed` seeded jungle-code itself: a service page and two decisions from its docs.
+  - A `tdd` change in `product` wrote a `knowledge.md` proposing a concept page (money rounding, with the bank-reconciliation reason the code can't give). A batch gathered it and merged. A second batch with nothing to gather stopped, and continuing it after the next change merged gathered and compiled that one; it merged too.
+  - That later change's `knowledge.md` cites `[money-rounding](concepts/money-rounding.md)` and a standard; its steps' records cite three standards, and its reviewer applied one.
+  - Cost (`jungle cost --by workflow`): `standards` $0.80 over 3 changes, `wiki-seed` $0.11, `wiki-compile` $0.22 over 2 batches (gathering is free), `tdd` $2.88 over 2 changes, of which `knowledge` was $0.20 (`--by step`).
+  - Not exercised: an interactive human session (no terminal, so `--no-chat`, with and without hand edits); CODEOWNERS enforcement (the file is there, without branch protection); a schedule (the cron recipe ran by hand); `tdd` under `for_each`; a source behind a login, such as Confluence (Phase 4's MCP); a refresh failing offline at run start (tests only).
 
 ### Phase 3: evals and the coach
 - `jungle eval`, and 5–10 cases per core agent from real work.

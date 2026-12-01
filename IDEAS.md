@@ -33,6 +33,7 @@ An **escape** is a question raised after the plan is approved that the spec or p
 - **Planner** (Bagheera) and **spec writer** (Raksha): see above.
 - **Interactive intent capture:** a grilling session that writes `intent.md` (problem, outcome, affected users and systems, constraints, open questions), opened like `jungle design`.
 - **Risk as questions:** the reviewer or critic reports a risky change (auth, payments, migrations, the dependency graph) as a question, and a human step with nothing open passes straight through. Low-risk changes then reach a person only at the PR.
+- **Docs in the same PR:** when an org standard asks for README changes with an interface change, `tdd`'s green (held to `src/`) can't make them, and the reviewer sends it back every round for nothing (about $0.60 a change in Phase 2's run). A pack's `tdd` could let green touch `README.md`, or end with a small docs step.
 - **Replanning on repeated failure:** a piece that keeps failing goes back to the planner with its failure report before it stops for the developer.
 
 ## Skills worth vendoring
