@@ -8,7 +8,7 @@ import pytest
 import jungle
 import pipeline
 import roles
-from test_pipeline import CALC_SRC, CALC_TEST, TEST_CMD, repo  # noqa: F401  (repo is a fixture)
+from test_pipeline import CALC_SRC, CALC_TEST, TEST_CMD, repo, upstream  # noqa: F401  (repo is a fixture)
 
 
 def write(path, text):
@@ -297,3 +297,16 @@ def test_the_script_template_passes_as_it_is(repo):
     env = {"JUNGLE_CHANGE_DIR": "changes/x", "JUNGLE_STEP": "spec", "JUNGLE_WORKFLOW_DIR": str(repo),
            "JUNGLE_IN": ".jungle/out/", "JUNGLE_OUT": ".jungle/out/spec.run.json", "JUNGLE_BASE": "HEAD"}
     assert pipeline.sh(f'python3 "{jungle.ROOT}/skills/jungle-design/script_template.py"', repo, env) == (0, "ok")
+
+
+def test_sync_clones_the_wiki_and_repos_then_fast_forwards(repo, tmp_path, monkeypatch, capsys):
+    wiki, product = upstream(tmp_path / "wiki", {"a.md": "a\n"}), upstream(tmp_path / "product", {"x.py": "x\n"})
+    monkeypatch.setattr(roles, "CACHE", tmp_path / "cache")
+    monkeypatch.chdir(repo)
+    (repo / ".jungle/config.yaml").write_text(f"wiki: file://{wiki}\nrepos: [file://{product}, file://{tmp_path}/gone]\n")
+    assert jungle.main(["sync"]) == 1  # one repo can't be cloned
+    out = capsys.readouterr()
+    assert out.out.split() == [str(tmp_path / "cache/wiki"), str(tmp_path / "cache/product")] and "can't clone" in out.err
+    upstream(product, {"y.py": "y\n"})
+    (repo / ".jungle/config.yaml").write_text(f"wiki: file://{wiki}\nrepos: [file://{product}]\n")
+    assert jungle.main(["sync"]) == 0 and (tmp_path / "cache/product/y.py").is_file()

@@ -35,7 +35,7 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |
 | `jungle_pack/` | The example pack: `dev_red` and `dev_green`, and the `tdd` workflow (red → green → review) with `tdd_red.py`, its red check. It's the pack unless a repo's config names your org's |
 | `jungle.yaml` | Team defaults: the harness and its model tiers, rounds, the change budget, the test command and paths. A repo's `.jungle/config.yaml` overrides them |
-| `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check) and `design` |
+| `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check), `design`, and `sync` (refreshes the clones of the wiki and `repos:`) |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
 | `skills/jungle-design/reference.md` | Every file format, how steps pass information, and the script contract, for people and the `designer` |
 | `skills/jungle-design/script_template.py` | The start of every check or `run` script |
@@ -94,7 +94,7 @@ An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. 
 
 - ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
 - ✅ **Phase 1:** the substrate: cleanups, the pack lookup, model tiers, the `critic` and the document check, `wiki:` and `repos:`, the example pack, the step contract, and run records beside the change. Its "done when" is met: a designed writer → critic → human workflow ran end to end
-- **Phase 2:** the wiki and the `librarian`
+- **Phase 2:** the wiki and the `librarian`. ✅ so far: `wiki:` as a git URL, and `jungle sync`
 - **Phase 3:** evals and the `coach`
 - **Phase 4:** the Codex adapter and MCP servers, then Gemini
 

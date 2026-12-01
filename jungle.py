@@ -6,6 +6,7 @@
     jungle check <doc> --template t          # a document's sections and word caps, from its template
     jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
     jungle design "<what you want>"          # opens the designer in your harness, in the repo you're in
+    jungle sync                              # refreshes the clones of the wiki and repos:, and prints where they are
 
 `check` validates agent files (agents/*.md) and workflow files (workflows/*.yaml), and prints each
 workflow's step graph. Names are looked up in the repo's .jungle/, then the pack, then jungle-code.
@@ -265,9 +266,12 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--by", choices=["change", "agent", "model", "step", "workflow"], default="change")
     d = sub.add_parser("design", help="open the designer to write an agent, workflow or template, reusing what exists")
     d.add_argument("request", help="what you want, in a sentence or two")
+    sub.add_parser("sync", help="refresh the clones of the wiki and of repos: in ~/.jungle/cache/, and print where they are")
     a = ap.parse_args(argv)
     if a.cmd == "design":
         return design(a.request)
+    if a.cmd == "sync":
+        return sync(".")
     if a.cmd == "run":
         return run(a)
     if a.cmd == "cost":
@@ -287,6 +291,22 @@ def main(argv: list[str] | None = None) -> int:
         print(*errs or ["ok"], sep="\n")
         return 1 if errs else 0
     return 0 if check(a.files or [Path(shown(p)) for p in visible(".")]) else 1
+
+
+def sync(cwd: str) -> int:
+    """Clones or fast-forwards the wiki and each of `repos:`, and prints each one's folder, one a line, for scripts to
+    read. A refresh that fails, as offline, is a warning; a clone that doesn't exist yet is an error."""
+    repo = pipeline.git(cwd, "rev-parse", "--show-toplevel")
+    cfg = pipeline.config(repo)
+    ok = True
+    for v in filter(None, [cfg.get("wiki"), *(cfg.get("repos") or [])]):
+        if err := roles.refresh(v, repo, roles.CACHE):
+            print(err, file=sys.stderr)
+        if (p := roles.where(v, repo, roles.CACHE)).is_dir():
+            print(p)
+        else:
+            ok = False
+    return 0 if ok else 1
 
 
 def design(request: str) -> int:
