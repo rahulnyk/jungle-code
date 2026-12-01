@@ -65,7 +65,7 @@ flowchart TD
 
     subgraph wiki["Wiki repo · the Law of the Jungle"]
         pages["OKF pages<br>service · feature · decision<br>lesson · concept"]
-        standards["standards/<br>owned by the council"]
+        standards["standards/<br>owned by architects"]
     end
 
     dev -->|"jungle run<br>human steps"| runner
@@ -235,7 +235,7 @@ You are a critic. ...
 | `designer` | Tha | Writes agents, workflows and templates on request, reusing what exists first (`jungle design`) | ✅ |
 | `reviewer` | Rikki-Tikki-Tavi | Reviews a code change for bugs | ✅ |
 | `critic` | Mang | Critiques documents against the rubric its step's `template` gives it: stage checks, spec and plan review, standards, the eval judge | ✅ |
-| `librarian` | Baloo | Writes each change's `knowledge.md`; seeds and compiles the wiki, and drafts standards for architects (§10) | ✅ `knowledge`; the rest Phase 2 |
+| `librarian` | Baloo | Writes each change's `knowledge.md`; seeds and compiles the wiki, and drafts standards when an architect asks (§10) | ✅ |
 | `coach` | Kotick | Learns from run records; proposes changes to agents, skills, workflows, tiers and `AGENTS.md`, with eval tables (§11) | Phase 3 |
 
 `dev_red` and `dev_green` (Mowgli) and the `tdd` workflow are the example pack, in jungle-code's `jungle_pack/` until it grows enough to be a repo of its own. An org names its own pack with `pack:` in each repo's config instead. The runner (Akela) is code, not an agent.
@@ -313,17 +313,17 @@ Four rules keep adapters small:
 | Blocker or major findings | `back_to` the writer; after the last round they travel forward |
 | The change budget | the run stops |
 
-**The developer is the one person in a run.** They answer open questions at a human step, fix or drop a change when a check keeps failing or the budget runs out, and give a `needs_input` step what it can't get itself. Everything else uses reviews the team already has: code review on the PR, CODEOWNERS for flagged dependency changes, a senior engineer for the wiki batch, and the pack's owner for coach PRs.
+**The developer is the one person in a run.** They answer open questions at a human step, fix or drop a change when a check keeps failing or the budget runs out, and give a `needs_input` step what it can't get itself. Everything else uses reviews the team already has: code review on the PR, CODEOWNERS for flagged dependency changes, a senior engineer for the wiki batch, architects (CODEOWNERS of the wiki's `standards/`) for standards, and the pack's owner for coach PRs.
 
 ## 10. The wiki (the Law of the Jungle)
 
-The wiki is the feedback loop's memory: what changes taught the org, in a form the next change can use. It's one repo of OKF v0.2 pages, read by every step as plain files and written only by the librarian, through PRs.
+The wiki is the feedback loop's memory: what changes taught the org, in a form the next change can use. It's one repo of OKF v0.2 pages, read by every step as plain files and written only by the librarian, through PRs. Standards change only when an architect asks.
 
 **Structure.**
 - ✅ **Six page types:** `service`, `feature`, `decision`, `standard`, `lesson`, `concept`, each in its own folder (`services/`, …). Each is a template in the engine's `templates/wiki/`: OKF's `type`, `title` and `description`, the type's own fields (a service has `repo`, `owner_team` and `depends_on`), its sections and word caps. `jungle check <page> --template wiki/<type>.md` checks a page's frontmatter keys, sections and caps; there's no separate wiki checker.
 - ✅ **Citations** are plain links to a page's path from the wiki's root, such as `[payments](services/payments.md)`, in the documents that rely on it. Pages link each other OKF's way, `/services/ledger.md`.
 - **No bookkeeping:** no author, approval or source fields. Git has them.
-- **`standards/` belongs to the council.** The librarian never writes there. A critic step with a standards rubric checks plans and diffs against it.
+- ✅ **`standards/` belongs to the architects.** Only an architect starts a change to it, with the core `standards` workflow (below). A CODEOWNERS entry for `standards/` in the wiki repo makes architects the required reviewers, and an architect merges. Standards never come from a repo, and no other workflow writes, proposes or seeds one: not `wiki-seed`, not `knowledge.md`, not a batch. Every other agent only reads them; a critic step with a standards rubric applies them to plans and diffs.
 - **The wiki is about the system, not the agents.** Lessons about agent behaviour go to `AGENTS.md` and prompts, through the coach.
 
 **What qualifies:** a page must pass all five tests. A future spec or plan would need it; it makes sense to someone who never saw the change; the code can't tell you (the why, invariants, boundaries, rejected options); it's still true after merge; it would change a future requirement, design or estimate.
@@ -333,13 +333,25 @@ The wiki is the feedback loop's memory: what changes taught the org, in a form t
 | Workflow | When | Does | Lands as |
 |---|---|---|---|
 | `knowledge` ✅ | the last step of any workflow that ends in a PR | Writes `changes/<id>/knowledge.md` from `templates/knowledge.md`: what this change taught, as deltas to service, feature, decision, lesson and concept pages that pass the five tests, while the context is fresh. Often "Nothing new." Its check holds it to the change folder. | part of the change's PR, reviewed with the code |
-| `wiki-seed` | once per repo | A thin layer: a service page, plus decisions and standards from the repo's existing docs and ADRs | one wiki PR |
-| `wiki-compile` | on a schedule | Gathers the `knowledge.md` files merged since the last batch, across `repos:`, into the team's open batch, folding two changes to one page into one edit | the batch PR; a senior engineer merges it on their own cadence |
-| `wiki-tidy` | monthly | Proposes deletions, merges and rewrites: pages that fail the five tests, duplicates, contradictions, pages no change has cited in 90 days | one tidy PR |
+| `wiki-seed` ✅ | once per repo, in the wiki repo, for one of its `repos:` | A thin layer from the repo's clone: one service page, plus a decision page for each decision its existing docs and ADRs record. No standards. Its check is `jungle gate --only services decisions`. | one wiki PR |
+| `wiki-compile` ✅ | on a schedule, in the wiki repo | Copies each `knowledge.md` with page deltas merged across `repos:` since the last batch into `changes/<batch>/gathered/`, then folds them into pages, two edits to one page as one. Its check is `jungle gate` on every page folder but `standards/`. | the batch PR; a senior engineer merges it on their own cadence |
+| `standards` ✅ | when an architect starts it, in the wiki repo | The intent says what to do: seed from the sources it names (an org guideline, a style guide, a page; never a repo's code), add one, change one or delete one. The librarian drafts against the `standard` template, and lists the pages that cite a changed or deleted standard in its questions, without editing them, so the architect sees them at the human step and the PR description lists them under *Still open*; the `critic` checks with a standards rubric (no duplicates, no conflicts, each checkable), `back_to` the librarian; the architect reviews at a human step. Its check is `jungle gate --only standards`. | one PR, merged by an architect |
+| `wiki-tidy` | monthly; not built, until there's something to tidy | Proposes deletions, merges and rewrites: pages that fail the five tests, duplicates, contradictions, pages no change has cited in 90 days | one tidy PR |
 
-Cron or CI runs them as `jungle run --workflow wiki-compile "<batch>"` in the wiki repo; a batch is a change there, with its own branch and PR.
+Every wiki step's gate checks each page it changed against its type's template, through `workflows/wiki_pages.py`, its test command.
 
-**Keeping junk out.** Seed thin and grow by use. A page earns its place by being cited: documents cite the wiki pages they relied on, and tidy counts citations in merged change folders, so pages carry no tracking fields. When a step finds the wiki wrong, the code wins and the page becomes a tidy candidate.
+**The wiki repo** has a `.jungle/config.yaml` with `wiki: .` and `repos:`, and a CODEOWNERS line for `standards/`. Its workflows run there as changes, so it gets a `changes/` folder from the runner, like any repo; it holds each batch's gathered files and each change's intent. (Strict OKF conformance wants frontmatter on every `.md` in the bundle; an OKF tool that cares would read the six page folders only.)
+
+**Batches.** A batch is a change in the wiki repo, with its own branch and PR. "Since the last batch" needs no state file: a `knowledge.md` is new if no `changes/*/gathered/` in the wiki has it yet, and a merged batch brings its gathered files with it. One batch is open per team: cron or CI continues the open one with `jungle run <batch>`, the ordinary way to continue a change, and starts one only when none is open. A batch with nothing to gather stops, and continuing it gathers again; what merges while a batch's PR is open waits for the next batch. With branches deleted on merge:
+
+```bash
+open=$(git ls-remote --heads origin 'jungle/batch-*' | head -1 | sed 's#.*refs/heads/jungle/##')
+if [ -n "$open" ]; then jungle run "$open"; else jungle run --workflow wiki-compile "batch $(date +%Y-%m-%d)"; fi
+```
+
+An architect runs `jungle run --workflow standards "<intent>"` there, and `jungle run --workflow wiki-seed "seed <repo URL>"` once per repo.
+
+**Keeping junk out.** Seed thin and grow by use. A page earns its place by being cited: documents cite the wiki pages they relied on, and tidy (not built) will count citations in merged change folders, so pages carry no tracking fields. When a step finds the wiki wrong, the code wins: the change's `knowledge.md` corrects the page.
 
 **Access** ✅. `wiki:` is a path or a git URL, as `pack:` is. `jungle sync` keeps read-only clones of the wiki and of `repos:` in `~/.jungle/cache/` (fetch, then fast-forward), and prints where each is. `jungle run` refreshes the wiki clone at start, and if it can't, warns and carries on with the clone as it was: offline is fine. Every step's prompt names the clone, and agents grep it like any folder. An MCP search server comes in only if grep stops being enough.
 
@@ -396,7 +408,7 @@ checks:
 | A repo's settings and overrides | the repo's `.jungle/` |
 | A change: `intent.md`, its documents, `knowledge.md` | `changes/<id>/` on `jungle/<id>`, merged with the PR |
 | A change's run records | the side ref `refs/jungle/runs/<id>` in the target repo, pushed at each checkpoint; in the worktree's `.jungle/runs/<id>/` between them |
-| The wiki | its own repo, named by `wiki:` |
+| The wiki | its own repo, named by `wiki:`, with `wiki: .` and `repos:` in its own `.jungle/config.yaml`, CODEOWNERS for `standards/`, and its batches in `changes/` |
 | Worktrees, clones of packs, the wiki and `repos:`, harness sessions | the laptop: `~/.jungle/`; safe to delete once pushed |
 | Credentials | the harness's own store, or the environment. Never jungle's, never a repo. |
 
@@ -440,7 +452,7 @@ Each phase is small, and its "done when" tests the substrate on real use.
 - ✅ The six page templates, the `knowledge.md` template, the `librarian` and its `jungle-wiki` skill, and `jungle check` on a page's frontmatter keys.
 - ✅ The `knowledge` workflow, the last step of the example pack's `tdd`.
 - ✅ `wiki:` as a path or a git URL, and `jungle sync`: read-only clones of the wiki and `repos:` in `~/.jungle/cache/`, the wiki's refreshed at the start of every run.
-- The `wiki-seed` and `wiki-compile` workflows. `wiki-tidy` follows once there's something to tidy.
+- ✅ The `wiki-seed`, `wiki-compile` and `standards` workflows, and the page check in every wiki step's gate. `wiki-tidy` follows once there's something to tidy.
 - **Done when** one repo is seeded, a change writes its `knowledge.md`, a compiled batch merges, and a later run cites a page.
 
 ### Phase 3: evals and the coach

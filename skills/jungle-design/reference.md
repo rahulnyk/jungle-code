@@ -15,7 +15,7 @@ Agents, workflows, templates and skills are looked up by name in three layers, f
 |---|---|---|
 | Repo | the target repo's `.jungle/` (`.jungle/agents/`, `.jungle/workflows/`, …), committed | one repo's own, or an override of a pack's or the engine's |
 | Pack | `$JUNGLE_PACK`, or else the folder `pack:` names in the repo's config (`agents/`, `workflows/`, …); neither, jungle-code's `jungle_pack/`, the example pack | an org's own |
-| Engine | jungle-code (`agents/`, `workflows/`, `templates/`, `skills/`) | the core agents (`designer`, `critic`, `reviewer`, `librarian`), the core `knowledge` workflow, its template and the wiki page templates in `templates/wiki/` |
+| Engine | jungle-code (`agents/`, `workflows/`, `templates/`, `skills/`) | the core agents (`designer`, `critic`, `reviewer`, `librarian`); the core workflows: `knowledge`, and `wiki-seed`, `wiki-compile` and `standards`, which run in the wiki repo; their templates, and the wiki page templates in `templates/wiki/` |
 
 `jungle design` tells you which layer to write to: the pack, when it's run in jungle-code or in the pack's own checkout, or else the repo's `.jungle/`. Core agents in jungle-code's own `agents/` change by hand, not through the designer.
 
@@ -248,4 +248,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. A pack cloned from a git URL stays as it was cloned: pull it yourself. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. A pack cloned from a git URL stays as it was cloned: pull it yourself. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields. There's no `wiki-tidy` yet.

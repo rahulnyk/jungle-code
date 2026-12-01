@@ -655,3 +655,72 @@ def test_a_stop_counts_as_over_once_a_step_has_a_result_since(repo):
     r.rec.lines.append({"step": "green", "agent": "dev_green", "status": "done", "by": "developer"})
     assert r.stopped() is None
 
+
+
+SERVICE = """---
+type: service
+title: Calc
+description: Adds numbers.
+repo: git@github.com:o/calc.git
+owner_team: maths
+depends_on: []
+---
+# Calc
+
+## Purpose
+Adds numbers.
+
+## Boundaries
+Owns arithmetic.
+
+## Invariants
+add() never rounds.
+"""
+
+
+@pytest.fixture
+def wiki(repo, tmp_path, monkeypatch):
+    """The repo as a wiki repo whose `repos:` is one product repo; `jungle sync`, a subprocess, clones under $HOME."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(roles, "CACHE", tmp_path / "home/.jungle/cache")
+    delta = "# Knowledge\n\n## Page deltas\n### services/calc.md (new)\nadd() never rounds.\n"
+    product = upstream(tmp_path / "product", {"changes/adds/knowledge.md": delta, "changes/quiet/knowledge.md": NOTHING_NEW,
+                                              "changes/old/knowledge.md": delta})
+    (repo / ".jungle/config.yaml").write_text(f"wiki: .\nrepos: [file://{product}]\n")
+    pipeline.commit(repo, "the wiki", bot=False)
+    return repo
+
+
+def test_wiki_compile_gathers_what_merged_since_the_last_batch(wiki):
+    (wiki / "changes/batch-0/gathered/product").mkdir(parents=True)
+    (wiki / "changes/batch-0/gathered/product/old.md").write_text("an earlier batch took it\n")
+    pipeline.commit(wiki, "batch 0", bot=False)
+    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE.replace("## Invariants\n", "")}}, {"files": {"services/calc.md": SERVICE}}]})
+    out = go(wiki, run, "batch one", workflow="wiki-compile")
+    assert out["status"] == "done", out["reason"]
+    assert [p.name for p in Path(out["worktree"], "changes/batch-one/gathered/product").iterdir()] == ["adds.md"]  # not quiet, not old
+    assert "gathered product/changes/adds/knowledge.md" in calls[0].prompt and "--only services features decisions lessons concepts" in calls[0].prompt
+    assert "services/calc.md: it has no `## Invariants` section" in calls[1].prompt  # the page check, inside the gate
+    pipeline.git(wiki, "merge", "-q", "--ff-only", "jungle/batch-one")
+    out = go(wiki, run, "batch two", workflow="wiki-compile")
+    assert out["status"] == "stopped" and out["reason"].startswith("gather failed: Nothing new has merged since the last batch.")
+
+
+def test_wiki_seed_gives_the_librarian_the_clones(wiki, tmp_path):
+    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE}}]})
+    out = go(wiki, run, "seed product", workflow="wiki-seed")
+    assert out["status"] == "done", out["reason"]
+    assert f"\n{tmp_path}/home/.jungle/cache/product\n" in calls[0].prompt and "--only services decisions" in calls[0].prompt  # sync's output
+
+
+def test_standards_go_through_the_critic_to_the_architect(repo):
+    standard = ("---\ntype: standard\ntitle: Integer money\ndescription: Money is never a float.\n---\n# Integer money\n\n"
+                "## Rule\nMoney is integer minor units.\n\n## Why\nFloats round.\n\n## How to check\nNo float money fields.\n")
+    cited = "standards/integer-money.md is changed; cited by decisions/refunds.md"
+    run, calls = fake({"librarian": [{"files": {"standards/integer-money.md": standard},
+                                      "output": {"status": "done", "summary": "drafted", "questions": [cited]}}], "critic": [OK]})
+    out = go(repo, run, "seed standards from the org guide", workflow="standards")
+    assert out["status"] == "stopped" and "review is waiting for the developer" in out["reason"]
+    assert "jungle gate --only standards" in calls[0].prompt and "No duplicates" in calls[1].prompt
+    assert next(x for x in record(out) if x.get("started") == "review")["shown"] == [cited]  # the architect sees the cited pages
+    assert go(repo, run, "seed-standards-from-the-org-guide", no_chat=True)["status"] == "done"
