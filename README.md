@@ -39,8 +39,9 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `jungle_pack/` | The example pack: `dev_red` and `dev_green`, and the `tdd` workflow (red → green → review) with `tdd_red.py`, its red check. It's the pack unless a repo's config names your org's |
 | `pyproject.toml` | The package: the engine's code and its files, built with hatchling so the wheel keeps the repo's layout |
 | `jungle.yaml` | The engine's defaults: the harness and its model tiers, rounds, the change budget, the test command and paths. The org config overrides them, and a repo's `.jungle/config.yaml` overrides that |
-| `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check), `design`, and `sync` (refreshes the clones of the org repo and `repos:`) |
+| `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check), `design`, `init` (sets up the org repo, or onboards a repo), and `sync` (refreshes the clones of the org repo and `repos:`) |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
+| `skills/jungle-design/setup.md` | The designer's procedures for `jungle init`: setting up the org repo, and onboarding a repo |
 | `skills/jungle-design/reference.md` | Every file format, how steps pass information, and the script contract, for people and the `designer` |
 | `skills/jungle-design/script_template.py` | The start of every check or `run` script |
 | `AGENTS.md` | The rules for working on this repo, for any coding agent; `CLAUDE.md` imports it |
@@ -59,6 +60,15 @@ uv tool upgrade jungle-code         # later, for a newer release
 ```
 
 Credentials are the harness's: log in to Claude Code once (`claude`), or set `ANTHROPIC_API_KEY` in your environment. Jungle Code keeps none of its own. `jungle run` checks first that Claude Code and `gh` are installed and logged in, and if not, stops with the command that fixes it. It warns, and carries on, when the org repo's `engine:` names a newer jungle-code than yours.
+
+An architect sets up the org once, in an empty folder, which becomes the org repo, `<org>/jungle`: the pack, the org config and the wiki. Then each team onboards its own repo, from its checkout:
+
+```bash
+mkdir jungle && cd jungle && jungle init          # an architect, once per org
+jungle init git@github.com:<org>/jungle.git       # a team, once per repo: a config PR, and a wiki seed
+```
+
+Both open the designer in Claude Code, which asks before every `gh` call.
 
 To work on jungle-code itself:
 
@@ -124,7 +134,7 @@ An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. 
 - ✅ **Done:** agents as files, `jungle check` and `jungle gate`; the designer; the workflow runner, `jungle run` and `jungle cost`
 - ✅ **Phase 1:** the substrate: cleanups, the pack lookup, model tiers, the `critic` and the document check, `wiki:` and `repos:`, the example pack, the step contract, and run records beside the change. Its "done when" is met: a designed writer → critic → human workflow ran end to end
 - ✅ **Phase 2:** the wiki and the `librarian`: `wiki:` as a git URL, and `jungle sync`; the page templates, the `librarian`, and `wiki-seed`, the weekly `knowledge` run and `standards`. Its "done when" is met: standards seeded, changed and deleted, a repo seeded, what merged there turned into wiki pages an architect merged, and a later change citing a page
-- **Phase 2.5:** adoption, being built. ✅ The engine installs as a tool, and developers install and go. ✅ The pack and the wiki share one org repo, which holds the org's config. `jungle init` sets up the org (architects) or onboards a repo (any developer on its team)
+- **Phase 2.5:** adoption, built; its "done when" isn't run yet. The engine installs as a tool, and developers install and go. The pack and the wiki share one org repo, which holds the org's config. `jungle init` sets up the org (architects) or onboards a repo (any developer on its team)
 - **Phase 3:** evals and the `coach`
 - **Phase 4:** the Codex adapter and MCP servers, then Gemini
 

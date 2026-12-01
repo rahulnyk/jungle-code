@@ -2,6 +2,7 @@
 import subprocess
 import sys
 import textwrap
+from pathlib import Path
 
 import pytest
 
@@ -204,6 +205,22 @@ def test_design_opens_the_designer_in_the_repo_with_its_skill(repo, monkeypatch)
     assert "the pack: put every file under ./" in jungle.where(repo)  # a pack's own checkout
     assert not skill.exists()  # copied for the session only
     assert "/.claude/skills/jungle-design/" in (repo / ".git/info/exclude").read_text()
+
+
+def test_init_opens_the_designer_on_a_setup_procedure(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    seen = []
+    monkeypatch.setattr(roles, "interactive", lambda name, prompt, cwd, m: seen.append((name, prompt, cwd)) or 0)
+    monkeypatch.chdir(repo)
+    assert jungle.main(["init", "git@github.com:org/jungle.git"]) == 0
+    assert seen[0][1].startswith("Onboard the repo you're in onto the org repo git@github.com:org/jungle.git, following "
+                                 "the repo procedure in the jungle-design skill's setup.md.") and "You're writing to" not in seen[0][1]
+    (tmp_path / "org").mkdir()
+    monkeypatch.chdir(tmp_path / "org")
+    assert jungle.main(["init"]) == 0  # the org: the empty folder becomes the org repo's checkout
+    assert seen[1][0] == "designer" and "following the org procedure" in seen[1][1] and str(roles.ENGINE / "jungle_pack") in seen[1][1]
+    assert Path(seen[1][2]).resolve() == (tmp_path / "org").resolve() and (tmp_path / "org/.git").is_dir()
 
 
 def test_interactive_resumes_with_the_agents_prompt(monkeypatch):
