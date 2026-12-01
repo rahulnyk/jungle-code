@@ -216,7 +216,7 @@ Each question, with a proposed answer.
 
 Words don't include comments or marks such as `#` and `-`, and headings inside code blocks don't count. Put a heading in a template only if every document needs it. When an agent that writes (`tools: write`) finishes a step with a `template`, the runner checks `changes/<id>/<the template's file name>` against it. If the document doesn't fit, the step runs again with what's wrong, as for a failed `check`. `jungle check <doc> --template <name>` runs the same check by hand, or in an eval case.
 
-**Frontmatter.** A template that starts with YAML frontmatter, as the wiki page templates in `templates/wiki/` do, names the keys every document from it must have, each with a value (`[]` counts). The values in the template are notes on what goes there. `jungle check <page> --template wiki/service.md` checks a page's keys, sections and caps; architects check their standards with `--template wiki/standard.md`.
+**Frontmatter.** A template that starts with YAML frontmatter, as the wiki page templates in `templates/wiki/` do, names the keys every document from it must have, each with a value (`[]` counts). The values in the template are notes on what goes there, and its sections are the only ones a page may have at their levels. `jungle check <page> --template wiki/service.md` checks a page's keys, sections and caps; architects check their standards with `--template wiki/standard.md`.
 
 **Rubrics.** For an agent that only reads, such as the `critic`, the step's template is its rubric: the points it judges the work by. It writes no document. A rubric is a heading and a list of points, and nothing checks its shape.
 

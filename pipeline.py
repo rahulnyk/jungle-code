@@ -187,7 +187,8 @@ def sections(text: str) -> list[tuple[int, str, int | None, int]]:
 def doc_errors(doc: Path, template: Path) -> list[str]:
     """What keeps a document from fitting its template. Every heading in the template below its `#` title must be in
     the document at the same level, and a heading's word cap holds for what's under it; on the title, for the whole
-    document. A template's frontmatter, as a wiki page's, names keys the document's frontmatter must give a value."""
+    document. A template's frontmatter, as a wiki page's, names keys the document's frontmatter must give a value, and
+    makes its sections the only ones: a page adds no heading at the levels its template uses."""
     if not doc.is_file():
         return [f"there's no {doc.name}"]
     keys, body = roles.frontmatter(template.read_text())
@@ -207,6 +208,10 @@ def doc_errors(doc: Path, template: Path) -> list[str]:
             errs.append(f"it has no `{'#' * lvl} {title}` section")
         elif cap and n > cap:
             errs.append(f"{'it' if lvl == 1 else f'`{title}`'} has {n} words, over the template's cap of {cap}")
+    if keys is not None:
+        want = {(lvl, t.lower()) for lvl, t, _, _ in sections(body) if lvl > 1}
+        errs += [f"its `{'#' * lvl} {t}` section isn't in its template; a page has only its template's sections"
+                 for lvl, t, _, _ in sections(text) if lvl in {n for n, _ in want} and (lvl, t.lower()) not in want]
     return errs
 
 

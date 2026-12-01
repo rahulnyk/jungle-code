@@ -32,7 +32,7 @@ Agents only edit files and write their step output. The runner makes the worktre
 |---|---|
 | `agents/*.md` | The core agents, one file each: frontmatter (model, effort, tools, budget) and its prompt |
 | `workflows/` | The core workflows, run in the wiki repo: `wiki-seed`, `knowledge` and `standards`; and their scripts, `wiki_merged.py` and `wiki_pages.py` |
-| `templates/` | The core templates: `standards_rubric.md` (the critic's, for standards), and the six wiki page types in `templates/wiki/` (OKF frontmatter, sections, word caps) |
+| `templates/` | The core templates: `standards_rubric.md` and `knowledge_rubric.md` (the critic's, for standards and for pages), and the six wiki page types in `templates/wiki/` (OKF frontmatter, sections, word caps) |
 | `skills/jungle-wiki/` | The librarian's skill: page types, the five tests a page must pass, the rules, how to cite |
 | `roles.py` | Reads agent files; `run_role()` and `interactive()` are the only code that calls a model |
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |

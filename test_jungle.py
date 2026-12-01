@@ -8,7 +8,7 @@ import pytest
 import jungle
 import pipeline
 import roles
-from test_pipeline import CALC_SRC, CALC_TEST, TEST_CMD, repo, upstream  # noqa: F401  (repo is a fixture)
+from test_pipeline import CALC_SRC, CALC_TEST, SERVICE, TEST_CMD, repo, upstream  # noqa: F401  (repo is a fixture)
 
 
 def write(path, text):
@@ -119,6 +119,9 @@ def test_check_a_wiki_page_against_its_template(tmp_path, capsys):
     assert capsys.readouterr().out == f"{page}: its frontmatter has no `owner_team`\n{page}: its frontmatter has no `depends_on`\n"
     page.write_text(page.read_text().replace("owner_team:\n", "owner_team: payments\ndepends_on: [/services/ledger.md]\n"))
     assert jungle.main(["check", str(page), "--template", "wiki/service.md"]) == 0
+    page.write_text(page.read_text() + "\n## Open questions\nIs it?\n")  # only the template's sections
+    assert jungle.main(["check", str(page), "--template", "wiki/service.md"]) == 1
+    assert capsys.readouterr().out.endswith("its `## Open questions` section isn't in its template; a page has only its template's sections\n")
 
 
 def test_cycle(tmp_path):
@@ -348,3 +351,18 @@ def test_gate_except_holds_a_step_out_of_some_folders_only(repo):
         False, "files in ['tests'], which this step may not change: ['tests/test_calc.py']")
     with pytest.raises(SystemExit):
         jungle.main(["gate", "--expect", "pass"])  # --only, --except or both
+
+
+def test_a_wiki_step_may_not_add_transient_lines(repo):
+    """wiki_pages.py, a wiki step's test command, fails on a transient marker in a line the step added, not in one
+    the page had already."""
+    pages = f'python3 "{jungle.ROOT}/workflows/wiki_pages.py"'
+    page = repo / "services/calc.md"
+    page.parent.mkdir()
+    page.write_text(SERVICE.replace("add() never rounds.", "add() never rounds, for now (PAY-12)."))
+    ok, report = jungle.gate(str(repo), ["services"], "pass", pages)
+    assert not ok and '\nservices/calc.md: "for now" marks this as transient' in report
+    page.write_text(SERVICE.replace("Adds numbers.\n\n", "Adds numbers. It's currently the only service.\n\n"))
+    pipeline.commit(str(repo), "a page from before the check")
+    page.write_text(page.read_text().replace("Owns arithmetic.", "Owns arithmetic, and nothing else."))
+    assert jungle.gate(str(repo), ["services"], "pass", pages) == (True, "ok: 1 pages fit their templates, with nothing transient")

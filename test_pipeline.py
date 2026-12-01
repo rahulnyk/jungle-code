@@ -665,7 +665,7 @@ def wiki(repo, tmp_path, monkeypatch):
 
 def test_wiki_seed_records_where_it_read_the_repo(wiki, tmp_path):
     repo, product = wiki
-    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE}}]})
+    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE}}], "critic": [OK]})
     out = go(repo, run, "seed product", workflow="wiki-seed")
     head = pipeline.git(product, "rev-parse", "HEAD")
     assert out["status"] == "done", out["reason"]
@@ -675,17 +675,22 @@ def test_wiki_seed_records_where_it_read_the_repo(wiki, tmp_path):
 
 def test_knowledge_takes_in_what_merged_since_the_last_run(wiki):
     repo, product = wiki
-    assert go(repo, fake({"librarian": [{"files": {"services/calc.md": SERVICE}}]})[0], "seed product", workflow="wiki-seed")["status"] == "done"
+    seed = fake({"librarian": [{"files": {"services/calc.md": SERVICE}}], "critic": [OK]})[0]
+    assert go(repo, seed, "seed product", workflow="wiki-seed")["status"] == "done"
     pipeline.git(repo, "merge", "-q", "--ff-only", "jungle/seed-product")
     upstream(product, {"src/calc.py": CALC_SRC + "# rounds half to even\n"}, "Merge pull request #1: rounding")
-    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE.replace("## Invariants\n", "")}},
-                                     {"files": {"services/calc.md": SERVICE + "Rounds half to even.\n"}}]})
+    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE + "Rounds half to even, not yet for refunds.\n"}},
+                                     {"files": {"services/calc.md": SERVICE + "Rounds half to even, as the bank does.\n"}},
+                                     {"files": {"services/calc.md": SERVICE + "Rounds half to even, as the bank does.\n"}}],
+                       "critic": [blocker("services/calc.md: says what the code does, not why"), OK]})
     out = go(repo, run, "week one", workflow="knowledge")
     assert out["status"] == "done", out["reason"]
+    assert [c.name for c in calls] == ["librarian", "librarian", "critic", "librarian", "critic"]
     merged = Path(out["worktree"], "changes/week-one/merged.md").read_text()
     assert merged.count("\n- ") == 1 and "Merge pull request #1: rounding" in merged  # only what merged after the seed
     assert "product: 1 merged since" in calls[0].prompt and "--only services features decisions lessons concepts" in calls[0].prompt
-    assert "services/calc.md: it has no `## Invariants` section" in calls[1].prompt  # the page check, inside the gate
+    assert '"not yet" marks this as transient' in calls[1].prompt  # the page check, inside the gate
+    assert "Judge the work against this rubric:\n\n# Knowledge rubric" in calls[2].prompt and "critique sent this back" in calls[3].prompt
     pipeline.git(repo, "merge", "-q", "--ff-only", "jungle/week-one")
     out = go(repo, run, "week two", workflow="knowledge")
     assert out["status"] == "stopped" and out["reason"].startswith("merged failed: Nothing has merged since the last run.")
