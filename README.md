@@ -42,6 +42,7 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
 | `skills/jungle-design/reference.md` | Every file format, how steps pass information, and the script contract, for people and the `designer` |
 | `skills/jungle-design/script_template.py` | The start of every check or `run` script |
+| `AGENTS.md` | The rules for working on this repo, for any coding agent; `CLAUDE.md` imports it |
 | `ARCHITECTURE.md` | The substrate: workflows, agents, skills, adapters, cost, the wiki, the learning loop, evals, and the build plan |
 | `IDEAS.md` | Agents and workflows for the designer to build when a team needs them |
 | `test_pipeline.py` | Offline tests of the runner: a fake adapter replaces the model, and everything else runs for real |
