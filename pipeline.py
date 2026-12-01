@@ -122,18 +122,21 @@ def skills(cwd, names: list[str]):
             shutil.rmtree(d, ignore_errors=True)
 
 
-def gate_scope(cwd, allowed: list[str]) -> list[str]:
-    """The files the step changed since $JUNGLE_BASE, or HEAD. Outside `allowed`, only an agent's change counts
-    against it: a file that's uncommitted, which is the attempt's own change, or one the stopped attempt
-    ($JUNGLE_BASE..$JUNGLE_HEAD) changed and no one has committed to since. What the developer commits is theirs."""
+def gate_scope(cwd, allowed: list[str] | None, denied: list[str] = ()) -> list[str]:
+    """The files the step changed since $JUNGLE_BASE, or HEAD. Outside `allowed` (None: anywhere) or inside `denied`,
+    only an agent's change counts against it: a file that's uncommitted, which is the attempt's own change, or one the
+    stopped attempt ($JUNGLE_BASE..$JUNGLE_HEAD) changed and no one has committed to since. What the developer commits
+    is theirs."""
     base, head = os.environ.get("JUNGLE_BASE", "HEAD"), os.environ.get("JUNGLE_HEAD", "HEAD")
     stopped = git_paths(cwd, "diff", "--no-renames", "--name-only", base, head)
     agents = lambda f: f in stopped and git(cwd, "--literal-pathspecs", "log", "-1", "--format=%an", f"{base}..HEAD", "--", f) == BOT_NAME  # noqa: E731
     dirty = uncommitted(cwd)
     git(cwd, "add", "-A")
     files = git_paths(cwd, "diff", "--cached", "--no-renames", "--name-only", base)
-    if bad := [f for f in files if not roles.in_scope(f, allowed) and (f in dirty or agents(f))]:
+    if allowed is not None and (bad := [f for f in files if not roles.in_scope(f, allowed) and (f in dirty or agents(f))]):
         raise GateError(f"files outside {allowed}: {bad}")
+    if bad := [f for f in files if roles.in_scope(f, denied) and (f in dirty or agents(f))]:
+        raise GateError(f"files in {list(denied)}, which this step may not change: {bad}")
     return files
 
 
@@ -184,18 +187,31 @@ def sections(text: str) -> list[tuple[int, str, int | None, int]]:
 def doc_errors(doc: Path, template: Path) -> list[str]:
     """What keeps a document from fitting its template. Every heading in the template below its `#` title must be in
     the document at the same level, and a heading's word cap holds for what's under it; on the title, for the whole
-    document."""
+    document. A template's frontmatter, as a wiki page's, names keys the document's frontmatter must give a value, and
+    makes its sections the only ones: a page adds no heading at the levels its template uses."""
     if not doc.is_file():
         return [f"there's no {doc.name}"]
-    text = doc.read_text()
-    have = {(lvl, t.lower()): w for lvl, t, _, w in sections(text)}
+    keys, body = roles.frontmatter(template.read_text())
+    head, text = roles.frontmatter(doc.read_text())
     errs = []
-    for lvl, title, cap, _ in sections(template.read_text()):
+    if keys is not None:
+        try:
+            front = yaml.safe_load(head or "")
+        except yaml.YAMLError as e:
+            front, errs = None, [f"its frontmatter isn't YAML: {str(e).splitlines()[0]}"]
+        front = front if isinstance(front, dict) else {}
+        errs += [f"its frontmatter has no `{k}`" for k in yaml.safe_load(keys) or {} if front.get(k) is None]
+    have = {(lvl, t.lower()): w for lvl, t, _, w in sections(text)}
+    for lvl, title, cap, _ in sections(body):
         n = words(text) if lvl == 1 else have.get((lvl, title.lower()))
         if n is None:
             errs.append(f"it has no `{'#' * lvl} {title}` section")
         elif cap and n > cap:
             errs.append(f"{'it' if lvl == 1 else f'`{title}`'} has {n} words, over the template's cap of {cap}")
+    if keys is not None:
+        want = {(lvl, t.lower()) for lvl, t, _, _ in sections(body) if lvl > 1}
+        errs += [f"its `{'#' * lvl} {t}` section isn't in its template; a page has only its template's sections"
+                 for lvl, t, _, _ in sections(text) if lvl in {n for n, _ in want} and (lvl, t.lower()) not in want]
     return errs
 
 
@@ -642,8 +658,9 @@ class Runner:
                 parts.append(f"Fill in this template and write the result to {folder}/{Path(t).name}. Keep every heading; a "
                              f"`<!-- N words -->` on a heading caps the words under it, and the runner checks both:\n\n{body}")
         if w := self.cfg.get("wiki"):
-            parts.append(f"The team's wiki is in {Path(w).expanduser()}. Read the pages that bear on this change, and cite the ones "
-                         "you rely on. Where the wiki and the code disagree, the code wins.")
+            parts.append(f"The team's wiki is in {roles.where(w, self.wt, roles.CACHE)}. Read the pages that bear on this change, and cite "
+                         "the ones you rely on by their path from the wiki's root, such as [payments](services/payments.md). "
+                         "Where the wiki and the code disagree, the code wins.")
         if sk := [*s.get("skills", []), *roles.load_agent(agent, self.wt).skills]:
             parts.append(f"Use these skills: {', '.join(dict.fromkeys(sk))}.")
         if c := s.get("check"):
@@ -874,6 +891,8 @@ def run(cwd: str, arg: str, workflow: str | None = None, no_chat: bool = False, 
     if workflow:
         load_workflow(workflow, repo)
     wt = worktree(repo, change, task)
+    if (w := config(wt, "HEAD").get("wiki")) and (err := roles.refresh(w, wt, roles.CACHE)):
+        print(f"wiki: {err}\nThe run carries on with the wiki as it was.")  # offline is fine
     chat = sys.stdin.isatty() and sys.stdout.isatty() if chat is None else chat
     with lock(wt, change):
         awake()

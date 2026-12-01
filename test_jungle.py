@@ -8,7 +8,7 @@ import pytest
 import jungle
 import pipeline
 import roles
-from test_pipeline import CALC_SRC, CALC_TEST, TEST_CMD, repo  # noqa: F401  (repo is a fixture)
+from test_pipeline import CALC_SRC, CALC_TEST, SERVICE, TEST_CMD, repo, upstream  # noqa: F401  (repo is a fixture)
 
 
 def write(path, text):
@@ -94,6 +94,34 @@ def test_check_a_document_against_its_template(tmp_path, capsys):
     write(d, "# Plan\n## Open questions\nnone\n")
     assert jungle.main(["check", str(d), "--template", str(t)]) == 1
     assert "it has no `## Pieces of work` section" in capsys.readouterr().out
+
+
+def test_check_a_wiki_page_against_its_template(tmp_path, capsys):
+    """A page's frontmatter has a value for each key its template's frontmatter has; the frontmatter isn't counted
+    as words or read for headings."""
+    page = write(tmp_path / "payments.md", """
+        ---
+        type: service
+        title: Payments
+        description: Takes card payments.
+        repo: git@github.com:o/payments.git
+        owner_team:
+        ---
+        # Payments
+        ## Purpose
+        Takes card payments.
+        ## Boundaries
+        Owns charges; calls the [ledger](/services/ledger.md).
+        ## Invariants
+        A charge is captured once.
+        """)
+    assert jungle.main(["check", str(page), "--template", "wiki/service.md"]) == 1
+    assert capsys.readouterr().out == f"{page}: its frontmatter has no `owner_team`\n{page}: its frontmatter has no `depends_on`\n"
+    page.write_text(page.read_text().replace("owner_team:\n", "owner_team: payments\ndepends_on: [/services/ledger.md]\n"))
+    assert jungle.main(["check", str(page), "--template", "wiki/service.md"]) == 0
+    page.write_text(page.read_text() + "\n## Open questions\nIs it?\n")  # only the template's sections
+    assert jungle.main(["check", str(page), "--template", "wiki/service.md"]) == 1
+    assert capsys.readouterr().out.endswith("its `## Open questions` section isn't in its template; a page has only its template's sections\n")
 
 
 def test_cycle(tmp_path):
@@ -297,3 +325,44 @@ def test_the_script_template_passes_as_it_is(repo):
     env = {"JUNGLE_CHANGE_DIR": "changes/x", "JUNGLE_STEP": "spec", "JUNGLE_WORKFLOW_DIR": str(repo),
            "JUNGLE_IN": ".jungle/out/", "JUNGLE_OUT": ".jungle/out/spec.run.json", "JUNGLE_BASE": "HEAD"}
     assert pipeline.sh(f'python3 "{jungle.ROOT}/skills/jungle-design/script_template.py"', repo, env) == (0, "ok")
+
+
+def test_sync_clones_the_wiki_and_repos_then_fast_forwards(repo, tmp_path, monkeypatch, capsys):
+    wiki, product = upstream(tmp_path / "wiki", {"a.md": "a\n"}), upstream(tmp_path / "product", {"x.py": "x\n"})
+    monkeypatch.setattr(roles, "CACHE", tmp_path / "cache")
+    monkeypatch.chdir(repo)
+    (repo / ".jungle/config.yaml").write_text(f"wiki: file://{wiki}\nrepos: [file://{product}, file://{tmp_path}/gone]\n")
+    assert jungle.main(["sync"]) == 1  # one repo can't be cloned
+    out = capsys.readouterr()
+    assert out.out.split() == [str(tmp_path / "cache/wiki"), str(tmp_path / "cache/product")] and "can't clone" in out.err
+    upstream(product, {"y.py": "y\n"})
+    (repo / ".jungle/config.yaml").write_text(f"wiki: file://{wiki}\nrepos: [file://{product}]\n")
+    assert jungle.main(["sync"]) == 0 and (tmp_path / "cache/product/y.py").is_file()
+
+
+def test_gate_except_holds_a_step_out_of_some_folders_only(repo):
+    (repo / "tests/test_calc.py").write_text(CALC_TEST)
+    pipeline.commit(str(repo), "red")
+    (repo / "src/calc.py").write_text(CALC_SRC)
+    (repo / "README.md").write_text("add(a, b) adds.\n")
+    assert jungle.gate(str(repo), None, "pass", TEST_CMD, ["tests"])[0]  # the code and the README
+    (repo / "tests/test_calc.py").write_text(CALC_TEST + "\n")
+    assert jungle.gate(str(repo), None, "pass", TEST_CMD, ["tests"]) == (
+        False, "files in ['tests'], which this step may not change: ['tests/test_calc.py']")
+    with pytest.raises(SystemExit):
+        jungle.main(["gate", "--expect", "pass"])  # --only, --except or both
+
+
+def test_a_wiki_step_may_not_add_transient_lines(repo):
+    """wiki_pages.py, a wiki step's test command, fails on a transient marker in a line the step added, not in one
+    the page had already."""
+    pages = f'python3 "{jungle.ROOT}/workflows/wiki_pages.py"'
+    page = repo / "services/calc.md"
+    page.parent.mkdir()
+    page.write_text(SERVICE.replace("add() never rounds.", "add() never rounds, for now (PAY-12)."))
+    ok, report = jungle.gate(str(repo), ["services"], "pass", pages)
+    assert not ok and '\nservices/calc.md: "for now" marks this as transient' in report
+    page.write_text(SERVICE.replace("Adds numbers.\n\n", "Adds numbers. It's currently the only service.\n\n"))
+    pipeline.commit(str(repo), "a page from before the check")
+    page.write_text(page.read_text().replace("Owns arithmetic.", "Owns arithmetic, and nothing else."))
+    assert jungle.gate(str(repo), ["services"], "pass", pages) == (True, "ok: 1 pages fit their templates, with nothing transient")

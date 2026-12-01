@@ -9,7 +9,7 @@ _Requests for the `designer`, not commitments. Each one is built from the format
 - **The plan includes the design.** There's no separate design document. It names the files that change, and flags dependency-graph changes for CODEOWNERS on the PR.
 - **Pieces of work** are headings that start with an ID (`### W2: partial refunds`), with acceptance criteria numbered `AC-n`, so one red check serves every flavour.
 
-A likely shape: `spec_writer` (template per flavour) → `critic` with a spec rubric, `back_to` the writer → human step → `planner` → human step → `workflow: tdd` with `for_each: plan.md` → `workflow: knowledge`.
+A likely shape: `spec_writer` (template per flavour) → `critic` with a spec rubric, `back_to` the writer → human step → `planner` → human step → `workflow: tdd` with `for_each: plan.md`.
 
 Two flavours to borrow from, if a team wants them (both MIT; keep their notices and upstream commit with the templates):
 
@@ -23,7 +23,7 @@ Start with one. Build the second only if a real repo shows the first doesn't fit
 
 ## Escapes
 
-An **escape** is a question raised after the plan is approved that the spec or plan should have answered. Whoever raises it says where the answer was: the code, the wiki, or nowhere. A changed mind isn't an escape. Code or wiki means the drafting missed it, and the coach turns it into an eval case for the writer. Nowhere means the wiki has a gap, and the change's `knowledge.md` picks it up.
+An **escape** is a question raised after the plan is approved that the spec or plan should have answered. Whoever raises it says where the answer was: the code, the wiki, or nowhere. A changed mind isn't an escape. Code or wiki means the drafting missed it, and the coach turns it into an eval case for the writer. Nowhere means the wiki has a gap, which the week's `knowledge` run fills from the merged PR.
 
 ## Other agents and workflows
 
@@ -44,3 +44,4 @@ From mattpocock/skills, if evals keep them: `grill-with-docs` (intent capture), 
 - A Gemini CLI adapter after Codex, then CI running the scheduled workflows.
 - Dashboards: all three harnesses export OpenTelemetry, so they can feed Langfuse. The ledger stays the record.
 - An OS keychain, if environment variables stop being enough for token-based MCP servers.
+- `jungle sync` refreshing a pack cloned from a git URL too, if pulling it by hand turns out to be a chore.

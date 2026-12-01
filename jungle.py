@@ -5,7 +5,9 @@
     jungle check [file ...]                  # no files: every agent and workflow this repo can use
     jungle check <doc> --template t          # a document's sections and word caps, from its template
     jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
+    jungle gate --except tests --expect pass # anything but tests/; .gitignore keeps .env, .venv/ and the like out
     jungle design "<what you want>"          # opens the designer in your harness, in the repo you're in
+    jungle sync                              # refreshes the clones of the wiki and repos:, and prints where they are
 
 `check` validates agent files (agents/*.md) and workflow files (workflows/*.yaml), and prints each
 workflow's step graph. Names are looked up in the repo's .jungle/, then the pack, then jungle-code.
@@ -32,8 +34,7 @@ AGENT_FIELDS = {"template", "skills", "model"}  # what an agent step's agent is 
 def missing_skills(where: str, skills, repo) -> list[str]:
     if not isinstance(skills, list):
         return [f"{where}: `skills` must be a list"]
-    known = [p.parent.name for p in roles.every(repo, "skills", "*/SKILL.md").values()]  # a list: an unhashable name is an error line
-    return [f"{where}: skill {s!r} isn't in any skills/" for s in skills if s not in known]
+    return [f"{where}: skill {s!r} isn't in any skills/" for s in skills if not roles.find(repo, "skills", f"{s}/SKILL.md")]
 
 
 def shown(p: Path) -> str:
@@ -187,15 +188,17 @@ def check_workflow(path: Path, repo=".") -> tuple[list[str], list[str]]:
     return errs, graph
 
 
-def gate(cwd: str, only: list[str], expect: str, test_cmd: str | None = None) -> tuple[bool, str]:
-    """A step's check: what changed is all under `only`, and the tests pass or fail as expected. `only` and the
-    test command come from the repo's config (`paths`, `test_cmd`). Passing, the report is the test run."""
-    only = [pipeline.config(cwd, "HEAD")["paths"].get(d, d) for d in only]
+def gate(cwd: str, only: list[str] | None, expect: str, test_cmd: str | None = None, exclude: list[str] = ()) -> tuple[bool, str]:
+    """A step's check: what changed is all under `only` (None: anywhere) and none of it under `exclude`, and the tests
+    pass or fail as expected. Folder names and the test command come from the repo's config (`paths`, `test_cmd`).
+    Passing, the report is the test run."""
+    paths = pipeline.config(cwd, "HEAD")["paths"]
+    only, exclude = [paths.get(d, d) for d in only] if only else None, [paths.get(d, d) for d in exclude]
     try:
-        files = pipeline.gate_scope(cwd, only)
+        files = pipeline.gate_scope(cwd, only, exclude)
     except pipeline.GateError as e:
         return False, str(e)
-    return tests(cwd, only, expect, files, test_cmd or pipeline.config(cwd, "HEAD")["test_cmd"])
+    return tests(cwd, only or ["the repo"], expect, files, test_cmd or pipeline.config(cwd, "HEAD")["test_cmd"])
 
 
 def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: str) -> tuple[bool, str]:
@@ -252,7 +255,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("files", nargs="*", type=Path, help="default: every agent and workflow this repo can use")
     c.add_argument("--template", help="check the files as documents against this template")
     g = sub.add_parser("gate", help="check what a step changed, and whether the tests pass or fail")
-    g.add_argument("--only", nargs="+", required=True, metavar="DIR", help="the only directories the step may change")
+    g.add_argument("--only", nargs="+", metavar="DIR", help="the only directories the step may change")
+    g.add_argument("--except", nargs="+", default=[], dest="exclude", metavar="DIR",
+                   help="directories the step may not change, such as tests; git already ignores what .gitignore names")
     g.add_argument("--expect", choices=["pass", "fail"], required=True, help="how the test suite should end")
     g.add_argument("--test-cmd", help="default: test_cmd in the repo's .jungle/config.yaml, or jungle.yaml")
     r = sub.add_parser("run", help="start or continue a change, in the git repo you're in")
@@ -265,9 +270,12 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("--by", choices=["change", "agent", "model", "step", "workflow"], default="change")
     d = sub.add_parser("design", help="open the designer to write an agent, workflow or template, reusing what exists")
     d.add_argument("request", help="what you want, in a sentence or two")
+    sub.add_parser("sync", help="refresh the clones of the wiki and of repos: in ~/.jungle/cache/, and print where they are")
     a = ap.parse_args(argv)
     if a.cmd == "design":
         return design(a.request)
+    if a.cmd == "sync":
+        return sync(".")
     if a.cmd == "run":
         return run(a)
     if a.cmd == "cost":
@@ -276,7 +284,9 @@ def main(argv: list[str] | None = None) -> int:
               f"${sum(r[2] for r in rows):>8.2f}", sep="\n")
         return 0
     if a.cmd == "gate":
-        ok, report = gate(".", a.only, a.expect, a.test_cmd)
+        if not a.only and not a.exclude:
+            ap.error("gate needs --only, --except or both")
+        ok, report = gate(".", a.only, a.expect, a.test_cmd, a.exclude)
         print(report)
         return 0 if ok else 1
     if a.template:
@@ -287,6 +297,22 @@ def main(argv: list[str] | None = None) -> int:
         print(*errs or ["ok"], sep="\n")
         return 1 if errs else 0
     return 0 if check(a.files or [Path(shown(p)) for p in visible(".")]) else 1
+
+
+def sync(cwd: str) -> int:
+    """Clones or fast-forwards the wiki and each of `repos:`, and prints each one's folder, one a line, for scripts to
+    read. A refresh that fails, as offline, is a warning; a clone that doesn't exist yet is an error."""
+    repo = pipeline.git(cwd, "rev-parse", "--show-toplevel")
+    cfg = pipeline.config(repo)
+    ok = True
+    for v in filter(None, [cfg.get("wiki"), *(cfg.get("repos") or [])]):
+        if err := roles.refresh(v, repo, roles.CACHE):
+            print(err, file=sys.stderr)
+        if (p := roles.where(v, repo, roles.CACHE)).is_dir():
+            print(p)
+        else:
+            ok = False
+    return 0 if ok else 1
 
 
 def design(request: str) -> int:

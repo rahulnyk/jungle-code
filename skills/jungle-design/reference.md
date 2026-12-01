@@ -15,7 +15,7 @@ Agents, workflows, templates and skills are looked up by name in three layers, f
 |---|---|---|
 | Repo | the target repo's `.jungle/` (`.jungle/agents/`, `.jungle/workflows/`, …), committed | one repo's own, or an override of a pack's or the engine's |
 | Pack | `$JUNGLE_PACK`, or else the folder `pack:` names in the repo's config (`agents/`, `workflows/`, …); neither, jungle-code's `jungle_pack/`, the example pack | an org's own |
-| Engine | jungle-code (`agents/`, `workflows/`, …) | the core agents and the `tdd` example |
+| Engine | jungle-code (`agents/`, `workflows/`, `templates/`, `skills/`) | the core agents (`designer`, `critic`, `reviewer`, `librarian`); the core workflows `wiki-seed`, `knowledge` and `standards`, which run in the wiki repo; their templates, and the wiki page templates in `templates/wiki/` |
 
 `jungle design` tells you which layer to write to: the pack, when it's run in jungle-code or in the pack's own checkout, or else the repo's `.jungle/`. Core agents in jungle-code's own `agents/` change by hand, not through the designer.
 
@@ -124,7 +124,7 @@ Steps share two things, and nothing else:
 
 ### What every step is told
 
-The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the record of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if `wiki` is set; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
+The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the record of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if `wiki` is set, and to cite the pages it relies on by their path, such as `[payments](services/payments.md)`; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
 
 ### Items for `for_each`
 
@@ -145,7 +145,7 @@ Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must ne
   3. review: reviewer  [back to green]
 ```
 
-`jungle gate --only <dir>... --expect pass|fail [--test-cmd …]` is the check for code steps. It fails if the step changed files outside `--only` (the run record doesn't count), or if the test suite didn't end as expected. `--only tests` means the repo's `paths.tests`, and the test command defaults to its `test_cmd`. With `--expect fail`, the step must have changed something, and the failing run must name the new test files (so a broken test command doesn't pass). Passing, it prints the test run. After a stop, the runner sets `JUNGLE_BASE`, so the check sees the step's whole change, the last attempt included. Only an agent's changes count against `--only`: an uncommitted file, or one the stopped attempt (up to `JUNGLE_HEAD`) changed that no one has committed to since. The developer's commits are theirs. Agents side by side share the step's checkout, so each one's check sees the others' changes too, finished or not: give a step that changes code and checks it one agent. A check never prompts. `paths` comes from the committed config, and the run's budget and rounds do too.
+`jungle gate --only <dir>... --expect pass|fail [--test-cmd …]` is the check for code steps. It fails if the step changed files outside `--only` (the run record doesn't count), or if the test suite didn't end as expected. `--except <dir>...` instead, or as well, names folders the step may not change, such as `--except tests` for a step that may change anything else; what `.gitignore` names, such as `.env` or `node_modules/`, is never in a step's change anyway. `--only tests` means the repo's `paths.tests`, and the test command defaults to its `test_cmd`. With `--expect fail`, the step must have changed something, and the failing run must name the new test files (so a broken test command doesn't pass). Passing, it prints the test run. After a stop, the runner sets `JUNGLE_BASE`, so the check sees the step's whole change, the last attempt included. Only an agent's changes count against `--only`: an uncommitted file, or one the stopped attempt (up to `JUNGLE_HEAD`) changed that no one has committed to since. The developer's commits are theirs. Agents side by side share the step's checkout, so each one's check sees the others' changes too, finished or not: give a step that changes code and checks it one agent. A check never prompts. `paths` comes from the committed config, and the run's budget and rounds do too.
 
 ### Checks
 
@@ -197,8 +197,8 @@ A failed `run` step with a `back_to` sends its findings there, or its report as 
 | `test_cmd` | `python -m pytest -q --continue-on-collection-errors` | what `jungle gate` runs. A test file that fails to import mustn't stop the others from running, or the `AC-n` check can't see them fail. |
 | `paths` | `{src: src, tests: tests}` | what `--only src` and `--only tests` mean |
 | `pack` | none | the org's pack: a path from the repo's root (`~` allowed, `.` when the repo is the pack), or a git URL, cloned into `~/.jungle/packs/<name>` on first use. `$JUNGLE_PACK` overrides it. Only a repo's config sets it. |
-| `wiki` | none | the team's wiki, as an absolute path. When it's set, every step's prompt says where it is. |
-| `repos` | `[]` | the repos the scheduled workflows read across (Phase 2), such as `github.com/<org>/product` |
+| `wiki` | none | the team's wiki: a path from the repo's root (`~` allowed, `.` in the wiki's own repo), or a git URL, cloned into `~/.jungle/cache/<name>`. `jungle run` refreshes the clone at start, and carries on with it as it was if it can't (offline). Every step's prompt says where it is. |
+| `repos` | `[]` | the repos the wiki's workflows read across, as git URLs, such as `git@github.com:<org>/product.git`. `jungle sync` keeps clones of them in `~/.jungle/cache/`. |
 
 ## Templates: `templates/<path>`
 
@@ -215,6 +215,8 @@ Each question, with a proposed answer.
 ```
 
 Words don't include comments or marks such as `#` and `-`, and headings inside code blocks don't count. Put a heading in a template only if every document needs it. When an agent that writes (`tools: write`) finishes a step with a `template`, the runner checks `changes/<id>/<the template's file name>` against it. If the document doesn't fit, the step runs again with what's wrong, as for a failed `check`. `jungle check <doc> --template <name>` runs the same check by hand, or in an eval case.
+
+**Frontmatter.** A template that starts with YAML frontmatter, as the wiki page templates in `templates/wiki/` do, names the keys every document from it must have, each with a value (`[]` counts). The values in the template are notes on what goes there, and its sections are the only ones a page may have at their levels. `jungle check <page> --template wiki/service.md` checks a page's keys, sections and caps; architects check their standards with `--template wiki/standard.md`.
 
 **Rubrics.** For an agent that only reads, such as the `critic`, the step's template is its rubric: the points it judges the work by. It writes no document. A rubric is a heading and a list of points, and nothing checks its shape.
 
@@ -244,4 +246,4 @@ checks:
 
 ## Not yet
 
-These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. `jungle sync` doesn't exist yet, so `wiki` must be a folder, and a pack cloned from a git URL stays as it was cloned: pull it yourself. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields.
+These are in ARCHITECTURE.md, at the root of jungle-code, but don't run yet. A pack cloned from a git URL stays as it was cloned: pull it yourself. `budget_usd` and `max_turns` cap headless runs only; an interactive session, such as `jungle design` or a human step, has no cap. `jungle check` rejects the `harness` and `mcp` fields. There's no `wiki-tidy` yet.

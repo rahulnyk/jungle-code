@@ -16,6 +16,8 @@ SKILLS_DIR = ".claude/skills"  # where Claude Code finds a project's skills
 OUT = ".jungle/out"  # the step output; a read agent may write here and nowhere else
 GIT_READ = ["Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)"]  # so a read agent can see the change
 PACKS = Path.home() / ".jungle" / "packs"  # clones of packs that `pack:` names by a git URL
+CACHE = Path.home() / ".jungle" / "cache"  # read-only clones of the wiki and of `repos:`, kept by `jungle sync`
+URL = re.compile(r"\w+://|[\w.-]+@[\w.-]+:")  # a git URL, as opposed to a path
 
 
 @dataclass(frozen=True)
@@ -32,10 +34,15 @@ class Role:
     skills: list[str] = field(default_factory=list)  # checked by `jungle check`; loaded per step from Phase 1
 
 
-def read_agent(path: Path) -> Role:
-    text = path.read_text()
+def frontmatter(text: str) -> tuple[str | None, str]:
+    """The YAML between the opening `---` lines, and the body after it; (None, text) if there's none."""
     head, sep, body = text.removeprefix("---\n").partition("\n---\n")
-    if not text.startswith("---\n") or not sep:
+    return (head, body) if text.startswith("---\n") and sep else (None, text)
+
+
+def read_agent(path: Path) -> Role:
+    head, body = frontmatter(path.read_text())
+    if head is None:
         raise ValueError("no frontmatter between --- lines")
     return Role(**yaml.safe_load(head), prompt=body.strip())  # TypeError names an unknown or missing field
 
@@ -47,15 +54,31 @@ def pack(repo) -> Path:
     v = os.environ.get("JUNGLE_PACK") or pipeline.config(repo, "HEAD").get("pack")
     if not v:
         return ENGINE / "jungle_pack"
-    if re.match(r"\w+://|[\w.-]+@[\w.-]+:", v):
-        p = PACKS / re.split(r"[/:]", v.rstrip("/"))[-1].removesuffix(".git")
-        # ponytail: cloned once and used as it is. Updating the clone is the developer's job until `jungle sync` (Phase 2).
-        if not p.exists() and (r := subprocess.run(["git", "clone", "-q", v, p], capture_output=True, text=True)).returncode:
-            raise SystemExit(f"pack: can't clone {v}: {r.stderr.strip()}")
-        return p
-    if not (p := Path(repo, Path(v).expanduser())).is_dir():
+    p = where(v, repo, PACKS)
+    # ponytail: a pack's clone is made once and used as it is; pulling it is the developer's job (IDEAS.md, Later).
+    if URL.match(v) and not p.exists() and (err := refresh(v, repo, PACKS)):
+        raise SystemExit(f"pack: {err}")
+    if not p.is_dir():
         raise SystemExit(f"pack: no folder at {p}; check `pack:` in .jungle/config.yaml, or $JUNGLE_PACK")
     return p
+
+
+def where(v: str, repo, cache: Path) -> Path:
+    """Where `pack:`, `wiki:` or an entry of `repos:` is: a path from the repo's root (`~` allowed), or a git URL's
+    clone in `cache`, named after the URL's last part."""
+    return cache / re.split(r"[/:]", v.rstrip("/"))[-1].removesuffix(".git") if URL.match(v) else Path(repo, Path(v).expanduser())
+
+
+def refresh(v: str, repo, cache: Path) -> str | None:
+    """Clones a git URL into `cache`, or fetches and fast-forwards its clone; a path is left as it is. Returns what
+    went wrong, if anything, so offline the caller can carry on with the clone as it was."""
+    p = where(v, repo, cache)
+    if not URL.match(v):
+        return None
+    for cmd in [["fetch", "-q"], ["merge", "--ff-only", "-q", "@{u}"]] if p.exists() else [["clone", "-q", v, str(p)]]:
+        if (r := subprocess.run(["git", *cmd], cwd=p if p.exists() else None, capture_output=True, text=True)).returncode:
+            return f"can't {cmd[0]} {v}: {r.stderr.strip()}"
+    return None
 
 
 def layers(repo) -> list[Path]:

@@ -59,6 +59,16 @@ def workflows(repo):
     return write
 
 
+def upstream(path, files, msg="c"):
+    """A git repo at `path` with `files` committed, to clone from; called again, it commits more."""
+    for rel, text in files.items():
+        (path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (path / rel).write_text(text)
+    for cmd in ([] if (path / ".git").exists() else [["init", "-q"]]) + [["add", "-A"], ["-c", "user.name=o", "-c", "user.email=o@x", "commit", "-qm", msg]]:
+        subprocess.run(["git", *cmd], cwd=path, check=True)
+    return path
+
+
 def fake(script):
     """script[agent] = one action per call: files to write, the step output to write (None for none), or an
     exception to raise after writing the files."""
@@ -148,7 +158,7 @@ def test_green_cannot_edit_tests(repo):
     weak = {"files": {"tests/test_calc.py": "def test_add():\n    pass\n"}}
     run, _ = fake({"dev_red": [RED], "dev_green": [dict(weak) for _ in range(3)]})
     out = go(repo, run)
-    assert out["status"] == "stopped" and "green still fails" in out["reason"] and "outside" in out["reason"]
+    assert out["status"] == "stopped" and "green still fails" in out["reason"] and "files in ['tests']" in out["reason"]
 
 
 def test_review_blocker_sends_green_back(repo):
@@ -442,6 +452,21 @@ def test_pack_comes_from_config(repo, tmp_path, monkeypatch):
         use(f"file://{tmp_path}/missing.git")
 
 
+def test_the_wiki_is_a_clone_refreshed_at_the_start_of_a_run(repo, workflows, tmp_path, monkeypatch, capsys):
+    src = upstream(tmp_path / "wiki", {"services/a.md": "a\n"})
+    monkeypatch.setattr(roles, "CACHE", tmp_path / "cache")
+    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nwiki: file://{src}\n")
+    workflows("look", [{"id": "look", "agent": "reviewer"}])
+    run, calls = fake({"reviewer": [OK, OK, OK]})
+    assert go(repo, run, "look once", workflow="look")["status"] == "done"
+    assert f"The team's wiki is in {tmp_path}/cache/wiki." in calls[0].prompt and (tmp_path / "cache/wiki/services/a.md").is_file()
+    upstream(src, {"services/b.md": "b\n"})
+    go(repo, run, "look twice", workflow="look")
+    assert (tmp_path / "cache/wiki/services/b.md").is_file()  # fetched and fast-forwarded
+    shutil.rmtree(src)  # offline: the run warns and carries on with the clone as it was
+    assert go(repo, run, "look offline", workflow="look")["status"] == "done" and "wiki: can't fetch" in capsys.readouterr().out
+
+
 def test_model_tiers():
     cfg = pipeline.config(".")
     assert pipeline.model(cfg, "balanced") == "claude-sonnet-5-5" and pipeline.model(cfg, "balanced", 5) == "claude-opus-5-5"
@@ -475,7 +500,7 @@ def test_after_a_stop_the_check_sees_the_last_attempt_too(repo):
     assert go(repo, run)["status"] == "stopped"
     out = go(repo, run, "add-numbers")  # the developer changed nothing: the weakened test still fails the scope
     assert out["status"] == "done" and Path(out["worktree"], "tests/test_calc.py").read_text() == CALC_TEST
-    assert "files outside ['src']" in calls[4].prompt and "Your last attempt is in commit" in calls[4].prompt
+    assert "files in ['tests'], which this step may not change" in calls[4].prompt and "Your last attempt is in commit" in calls[4].prompt
 
 
 def test_after_a_stop_a_fix_the_developer_committed_counts(repo):
@@ -605,3 +630,80 @@ def test_a_stop_counts_as_over_once_a_step_has_a_result_since(repo):
     r.rec.lines.append({"step": "green", "agent": "dev_green", "status": "done", "by": "developer"})
     assert r.stopped() is None
 
+
+SERVICE = """---
+type: service
+title: Calc
+description: Adds numbers.
+repo: git@github.com:o/calc.git
+owner_team: maths
+depends_on: []
+---
+# Calc
+
+## Purpose
+Adds numbers.
+
+## Boundaries
+Owns arithmetic.
+
+## Invariants
+add() never rounds.
+"""
+
+
+@pytest.fixture
+def wiki(repo, tmp_path, monkeypatch):
+    """The repo as a wiki repo, and the product repo in its `repos:`. `jungle sync`, a subprocess, clones under $HOME."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(roles, "CACHE", tmp_path / "home/.jungle/cache")
+    product = upstream(tmp_path / "product", {"src/calc.py": CALC_SRC})
+    (repo / ".jungle/config.yaml").write_text(f"wiki: .\nrepos: [file://{product}]\n")
+    pipeline.commit(repo, "the wiki", bot=False)
+    return repo, product
+
+
+def test_wiki_seed_records_where_it_read_the_repo(wiki, tmp_path):
+    repo, product = wiki
+    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE}}], "critic": [OK]})
+    out = go(repo, run, "seed product", workflow="wiki-seed")
+    head = pipeline.git(product, "rev-parse", "HEAD")
+    assert out["status"] == "done", out["reason"]
+    assert Path(out["worktree"], "changes/seed-product/merged.md").read_text() == f"# Seeded at\n\n## product @ {head}\n"
+    assert f"{tmp_path}/home/.jungle/cache/product: seeded at {head[:12]}" in calls[0].prompt and "--only services decisions" in calls[0].prompt
+
+
+def test_knowledge_takes_in_what_merged_since_the_last_run(wiki):
+    repo, product = wiki
+    seed = fake({"librarian": [{"files": {"services/calc.md": SERVICE}}], "critic": [OK]})[0]
+    assert go(repo, seed, "seed product", workflow="wiki-seed")["status"] == "done"
+    pipeline.git(repo, "merge", "-q", "--ff-only", "jungle/seed-product")
+    upstream(product, {"src/calc.py": CALC_SRC + "# rounds half to even\n"}, "Merge pull request #1: rounding")
+    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE + "Rounds half to even, not yet for refunds.\n"}},
+                                     {"files": {"services/calc.md": SERVICE + "Rounds half to even, as the bank does.\n"}},
+                                     {"files": {"services/calc.md": SERVICE + "Rounds half to even, as the bank does.\n"}}],
+                       "critic": [blocker("services/calc.md: says what the code does, not why"), OK]})
+    out = go(repo, run, "week one", workflow="knowledge")
+    assert out["status"] == "done", out["reason"]
+    assert [c.name for c in calls] == ["librarian", "librarian", "critic", "librarian", "critic"]
+    merged = Path(out["worktree"], "changes/week-one/merged.md").read_text()
+    assert merged.count("\n- ") == 1 and "Merge pull request #1: rounding" in merged  # only what merged after the seed
+    assert "product: 1 merged since" in calls[0].prompt and "--only services features decisions lessons concepts" in calls[0].prompt
+    assert '"not yet" marks this as transient' in calls[1].prompt  # the page check, inside the gate
+    assert "Judge the work against this rubric:\n\n# Knowledge rubric" in calls[2].prompt and "critique sent this back" in calls[3].prompt
+    pipeline.git(repo, "merge", "-q", "--ff-only", "jungle/week-one")
+    out = go(repo, run, "week two", workflow="knowledge")
+    assert out["status"] == "stopped" and out["reason"].startswith("merged failed: Nothing has merged since the last run.")
+
+
+def test_standards_go_through_the_critic_to_the_architect(repo):
+    standard = ("---\ntype: standard\ntitle: Integer money\ndescription: Money is never a float.\n---\n# Integer money\n\n"
+                "## Rule\nMoney is integer minor units.\n\n## Why\nFloats round.\n\n## How to check\nNo float money fields.\n")
+    cited = "standards/integer-money.md is changed; cited by decisions/refunds.md"
+    run, calls = fake({"librarian": [{"files": {"standards/integer-money.md": standard},
+                                      "output": {"status": "done", "summary": "drafted", "questions": [cited]}}], "critic": [OK]})
+    out = go(repo, run, "seed standards from the org guide", workflow="standards")
+    assert out["status"] == "stopped" and "review is waiting for the developer" in out["reason"]
+    assert "jungle gate --only standards" in calls[0].prompt and "No duplicates" in calls[1].prompt
+    assert next(x for x in record(out) if x.get("started") == "review")["shown"] == [cited]  # the architect sees the cited pages
+    assert go(repo, run, "seed-standards-from-the-org-guide", no_chat=True)["status"] == "done"

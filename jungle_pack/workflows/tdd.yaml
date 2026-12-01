@@ -7,7 +7,7 @@ steps:
   - id: green
     agent: dev_green
     needs: [red]
-    check: jungle gate --only src --expect pass
+    check: jungle gate --except tests --expect pass   # anything but the tests: code, README, config
   - id: review
     agent: reviewer
     needs: [red, green]
