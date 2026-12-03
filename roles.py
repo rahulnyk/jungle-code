@@ -210,16 +210,29 @@ async def _run(name, prompt, cwd, model, resume) -> RoleResult:
     return RoleResult(res.result or "", res.total_cost_usd or 0.0, res.session_id, tokens, error)
 
 
-def interactive(name: str, prompt: str, cwd: str, model: str | None = None, resume: str | None = None) -> int:
+def interactive(name: str, prompt: str, cwd: str, model: str | None = None, resume: str | None = None,
+                ending: str = "brings you back to this terminal") -> int:
     """Opens Claude Code's own UI on the agent, for human steps and `jungle design`. Returns its exit code when the
     developer ends it. A resumed session is forked, so the headless one it came from stays as it was: the writer's
-    next headless run resumes that, without the whole conversation. If resuming fails, a fresh session opens instead."""
+    next headless run resumes that, without the whole conversation. If resuming fails, a fresh session opens instead.
+    `ending` says what ending the session does; it's printed, in colour, before the session opens."""
     r = load_agent(name, cwd)
-    cmd = ["claude", prompt,  # the prompt first: --allowed-tools takes every argument after it
-           "--model", model or r.model, "--append-system-prompt", r.prompt, "--setting-sources", "project",
-           *(["--effort", r.effort] if r.effort else []), *(["--resume", resume, "--fork-session"] if resume else []),
-           "--allowed-tools", *[t for t in TOOLS[r.tools] if t != "Bash"], "Skill"]  # Bash still asks
-    rc = subprocess.run(cmd, cwd=cwd).returncode
+
+    def claude(resume):
+        return subprocess.run(["claude", prompt,  # the prompt first: --allowed-tools takes every argument after it
+            "--model", model or r.model, "--append-system-prompt", r.prompt, "--setting-sources", "project",
+            *(["--effort", r.effort] if r.effort else []), *(["--resume", resume, "--fork-session"] if resume else []),
+            "--allowed-tools", *[t for t in TOOLS[r.tools] if t != "Bash"], "Skill"], cwd=cwd).returncode  # Bash still asks
+
+    say(f"▶ Opening Claude Code as {name}. Type /exit when you're finished: ending the session {ending}.")
+    rc = claude(resume)
     if rc and resume:  # ponytail: a session that won't resume and a session ended with an error look alike here
-        rc = interactive(name, prompt, cwd, model)
+        rc = claude(None)
+    say("◀ Claude Code closed. Back in jungle.")
     return rc
+
+
+def say(line: str) -> None:
+    """A line the developer mustn't miss, around an interactive session: bold yellow, unless NO_COLOR is set."""
+    color = sys.stderr.isatty() and not os.environ.get("NO_COLOR")
+    print(f"\n\033[1;33m{line}\033[0m\n" if color else f"\n{line}\n", file=sys.stderr, flush=True)

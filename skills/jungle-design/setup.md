@@ -31,7 +31,7 @@ The folder you're in becomes the org repo's checkout, and the request names the 
 
    GitHub's free plans refuse this for a private repo. If it does, tell the architect so, and carry on: CODEOWNERS still requests their review.
 8. **Seed the standards,** if the architect names a source (an org guideline, a style guide, a page): `jungle run --workflow standards "seed standards from <the source>"`. Its review is a human step, so the run stops there; tell the architect to continue it with `jungle run <id>` in their terminal.
-9. **Finish** with the line each team runs to onboard a repo, `jungle init git@github.com:<org>/jungle.git`, and ask: "Anything you need on day one?" Carry on as the designer, with SKILL.md's procedure, writing to this folder, the pack.
+9. **Finish** with the line each team runs to onboard a repo, `jungle init git@github.com:<org>/jungle.git`, and ask: "Anything you need on day one?" Carry on as the designer, with SKILL.md's procedure, writing to this folder, the pack. Tell the architect that ending this session finishes setup, and, if step 8 stopped at its review, that `jungle run <id>` afterwards opens that review in a new session, where ending it approves the standards.
 
 ## A repo: `jungle init <org repo URL>`, by anyone on its team, once
 
@@ -62,3 +62,5 @@ The folder you're in is the repo's checkout, and the request names the org repo'
    claude                                  # log in once
    jungle run "<a task>"
    ```
+
+   Then tell them that ending this session finishes onboarding.

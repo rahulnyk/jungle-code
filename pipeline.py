@@ -636,7 +636,8 @@ class Runner:
         if self.chat:
             self.checkpoint()  # a human step is a checkpoint: the session may last a day
             m = model(self.cfg, self.models.get(bagent) or b.get("model") or roles.load_agent(bagent, self.wt).model)
-            rc = roles.interactive(bagent, self.human_prompt(s, shown), self.wt, m, self.rec.session(bpath, bagent))
+            rc = roles.interactive(bagent, self.human_prompt(s, shown), self.wt, m, self.rec.session(bpath, bagent),
+                                  ending="approves this step, and the run carries on")
             commit(self.wt, f"{path}: the developer's review", bot=False)
         elif not self.no_chat:
             raise Stop(self.waiting(path))
@@ -710,8 +711,8 @@ class Runner:
     def human_prompt(self, s: dict, shown: list[str]) -> str:
         items_ = "\n".join(f"- {x}" for x in shown) or "- Nothing is open. Ask the developer what they'd change."
         return (f"{s['human']}\n\nThe developer is with you now. Go through what's open with them, and edit the documents as "
-                f"you agree. Ending the session is their approval. Don't write a step output: when the session ends, the "
-                f"runner records what changed.\n\nOpen questions and findings:\n{items_}")
+                f"you agree. Ending the session is their approval: tell them so first, and that the run carries on after "
+                f"it. Don't write a step output: when the session ends, the runner records what changed.\n\nOpen questions and findings:\n{items_}")
 
     def waiting(self, path: str) -> str:
         return (f"{path} is waiting for the developer. Run `jungle run {self.change}` in a terminal to go through it, "

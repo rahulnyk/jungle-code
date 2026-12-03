@@ -79,7 +79,7 @@ The top level has `name`, `steps` and an optional `description`. Each step has a
 | `agent` | runs an agent. A list, such as `[reviewer, security]`, runs them side by side on the same input and merges their findings. |
 | `run` | runs a shell command |
 | `workflow` | runs another workflow, which must not lead back to this one |
-| `human` | opens an interactive session with the developer, resuming the `back_to` step's session; the text says what it's for |
+| `human` | opens an interactive session with the developer, resuming the `back_to` step's session; the text says what it's for. The developer is told, in colour, that ending the session approves the step |
 
 Any step can also have these:
 
