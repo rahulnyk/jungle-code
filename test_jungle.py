@@ -223,7 +223,7 @@ def test_init_opens_the_designer_on_a_setup_procedure(repo, tmp_path, monkeypatc
     assert Path(seen[1][2]).resolve() == (tmp_path / "org").resolve() and (tmp_path / "org/.git").is_dir()
 
 
-def test_interactive_resumes_with_the_agents_prompt(monkeypatch):
+def test_interactive_resumes_with_the_agents_prompt(monkeypatch, capsys):
     cmds = []
     monkeypatch.setenv("JUNGLE_PACK", str(roles.ENGINE / "jungle_pack"))  # so finding the agent runs no git
     monkeypatch.setattr(roles.subprocess, "run", lambda cmd, cwd: cmds.append(cmd) or subprocess.CompletedProcess(cmd, 0))
@@ -233,6 +233,8 @@ def test_interactive_resumes_with_the_agents_prompt(monkeypatch):
     assert cmd[cmd.index("--resume") + 1] == "s1" and "--fork-session" in cmd and cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
     assert cmd[cmd.index("--append-system-prompt") + 1] == roles.load_agent("dev_green").prompt
     assert cmd[cmd.index("--allowed-tools") + 1:] == ["Read", "Grep", "Glob", "Edit", "Write", "Skill"]
+    err = capsys.readouterr().err  # the lines around the session, so the developer knows how and why to end it
+    assert "Opening Claude Code as dev_green. Type /exit" in err and "brings you back" in err and "Claude Code closed" in err
 
 
 def test_skills_replace_a_leftover_copy_but_not_the_repos_own(repo):

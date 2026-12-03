@@ -264,8 +264,9 @@ def test_a_human_session_resumes_the_writer_and_loops_once(repo, workflows):
     run, calls = fake({"dev_green": [PRD, FOLDED], "reviewer": [OK, OK]})
     sessions = []
 
-    def chat(name, prompt, cwd, model=None, resume=None):
+    def chat(name, prompt, cwd, model=None, resume=None, ending=""):
         sessions.append((name, resume, prompt))
+        assert ending.startswith("approves this step")  # what the developer is told, in colour, before it opens
         Path(cwd, "changes/add-numbers/prd.md").write_text("# PRD\n\nInts only, as the developer said.\n")
         return 0
 
@@ -588,7 +589,7 @@ def test_an_error_result_still_counts_its_cost(repo):
 def test_a_session_that_fails_to_open_is_not_an_approval(repo, workflows):
     workflows("spec", SPEC)
     run, _ = fake({"dev_green": [PRD], "reviewer": [OK]})
-    with patch.object(roles, "interactive", lambda *a: 1):
+    with patch.object(roles, "interactive", lambda *a, **k: 1):
         out = go(repo, run, workflow="spec", chat=True)
     assert out["status"] == "stopped" and "ended with an error (exit 1)" in out["reason"]
 

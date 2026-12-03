@@ -152,7 +152,7 @@ steps:
 - Findings still open after the last round leave the step done. They travel to the next human step, or into the PR description.
 - A check or output that still fails after the last round stops the run for the developer.
 
-**Human steps.** The runner opens a session in the developer's harness that resumes a fork of the `back_to` writer's session, showing the open questions and blocking findings so far. The developer and the writer talk them through, and the writer edits the document. The writer's own session stays as it was, so the headless run that folds in the changes doesn't carry the whole conversation. Ending the session is the approval:
+**Human steps.** The runner opens a session in the developer's harness that resumes a fork of the `back_to` writer's session, showing the open questions and blocking findings so far. The developer is told first, in colour and by the writer, that ending the session approves the step and the run carries on. The developer and the writer talk them through, and the writer edits the document. The writer's own session stays as it was, so the headless run that folds in the changes doesn't carry the whole conversation. Ending the session is the approval:
 - **Files changed:** they're committed as the developer's, and the writer runs once more, headless, to fold them in. The steps that need it run again, and the run comes back to the human step only if something new is open.
 - **Nothing changed:** the step is done. A session that ends with an error isn't an approval.
 - **No terminal** (CI, background): the run stops at the human step. `jungle run <id>` opens the session later, or `--no-chat` takes the developer's hand edits instead.
@@ -274,7 +274,7 @@ repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.
 
 ## 8. Harness adapters
 
-An adapter is `run(agent, prompt, cwd, model, resume) -> (text, usd, session_id, tokens, error)`, `interactive(agent, prompt, cwd, model, resume)`, and `missing()`, the prerequisite check: what the machine lacks for a run (the harness, logged in, and `gh`), as the commands that fix it. `roles.py` is the Claude adapter; the second adapter (Phase 4) adds a dict keyed by `harness`. `interactive()` resumes a fork of the writer's session (`--fork-session` in the Claude adapter); an adapter whose harness can't fork opens a fresh session with the document and the open items instead.
+An adapter is `run(agent, prompt, cwd, model, resume) -> (text, usd, session_id, tokens, error)`, `interactive(agent, prompt, cwd, model, resume, ending)`, and `missing()`, the prerequisite check: what the machine lacks for a run (the harness, logged in, and `gh`), as the commands that fix it. `roles.py` is the Claude adapter; the second adapter (Phase 4) adds a dict keyed by `harness`. `interactive()` resumes a fork of the writer's session (`--fork-session` in the Claude adapter); an adapter whose harness can't fork opens a fresh session with the document and the open items instead. ✅ Before the session opens, `interactive()` prints, in bold yellow (plain under `NO_COLOR`), how to end it in its harness (`/exit` in Claude Code) and what ending it does (`ending`: a human step's approval, or back to the terminal for `jungle design` and `jungle init`), and a line when it closes, so the developer always knows which side of a session they're on.
 
 | | Claude Code | Codex | Gemini CLI |
 |---|---|---|---|
