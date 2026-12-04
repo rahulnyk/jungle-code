@@ -304,7 +304,7 @@ def test_no_chat_without_edits_approves(repo, workflows):
     run, calls = fake({"dev_green": [PRD], "reviewer": [OK]})
     go(repo, run, workflow="spec")
     out = go(repo, run, "add-numbers", no_chat=True)
-    assert out["status"] == "done" and len(calls) == 2 and out["open"] == ["Q1: ints only? Proposed: yes"]
+    assert out["status"] == "done" and len(calls) == 2 and out["open"] == []  # the developer saw Q1, and approved
 
 
 def test_agents_side_by_side_merge_their_findings(repo, workflows):

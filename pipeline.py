@@ -737,6 +737,11 @@ class Runner:
         """The questions and blocking findings in some outputs, each once."""
         return list(dict.fromkeys([q for _, _, o in outs for q in o["questions"]] + [said(f) for _, _, o in outs for f in blockers(o)]))
 
+    def still_open(self) -> list[str]:
+        """What the run tells the developer is open: less what they already went through at a human step."""
+        seen = {x for line in self.rec.lines if line.get("agent") == "human" and "step" in line for x in line.get("shown", [])}
+        return [x for x in self.open_items(self.rec.outputs()) if x not in seen]
+
     def shown(self, s: dict, scope: Scope) -> list[str]:
         """What a human step puts to the developer: what's open in every step before it, and in the steps inside them."""
         before = ancestors(s["id"], {k: needs(v) for k, v in scope.steps.items()})
@@ -785,7 +790,7 @@ class Runner:
 
     def result(self, status: str, reason: str, **extra) -> dict:
         return {"status": status, "reason": reason, "change": self.change, "branch": self.branch, "worktree": self.wt,
-                "usd": round(self.rec.spent(), 4), "open": self.open_items(self.rec.outputs()),
+                "usd": round(self.rec.spent(), 4), "open": self.still_open(),
                 **extra}
 
     def checkpoint(self) -> None:
@@ -806,7 +811,7 @@ class Runner:
                 subprocess.run(["gh", "pr", "view", self.branch], cwd=self.wt, capture_output=True).returncode == 0:
             return None  # it has one already
         intent = Path(self.wt, "changes", self.change, "intent.md").read_text()
-        still = self.open_items(self.rec.outputs())
+        still = self.open_items(self.rec.outputs())  # all of it: the PR's reviewers weren't at the human step
         body = (f"Change `{self.change}`, run with jungle-code's `{self.rec.workflow}` workflow. The change folder is `changes/{self.change}/`.\n\n"
                 + ("**Still open:**\n" + "\n".join(f"- {x}" for x in still) + "\n\n" if still else "")
                 + f"**Cost:** ${self.rec.spent():.2f} over {sum(1 for x in self.rec.lines if x.get('usd'))} agent runs.")
