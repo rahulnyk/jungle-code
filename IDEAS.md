@@ -39,6 +39,14 @@ An **escape** is a question raised after the plan is approved that the spec or p
 
 From mattpocock/skills, if evals keep them: `grill-with-docs` (intent capture), `to-spec`, `codebase-design` and `to-tickets` (plans), `tdd`, `diagnosing-bugs` (bug-fix red), `code-review`, `retro` (the coach).
 
+## From the first onboarding
+
+Seen on 2026-12-02, setting up an org repo and seeding its standards. Engine changes, each waiting on a decision:
+
+- **Agents that can read the web.** Headless steps run sandboxed, with no network, so a `standards` run seeded from two style-guide URLs wrote its rules from memory, and two draft and critique rounds checked them against nothing. The options are WebFetch for every agent, or for the agents that need it, such as the librarian. It's a prompt-injection surface either way.
+- **No writer rerun after a review the writer was in.** At a human step the developer and the resumed writer edit the documents together, and the step's check can pass in the session. The runner still runs the writer again to fold the changes in, then the critic: more cost and time, and the point where that run died. When the session changed files, running only the writer's check may be enough. It changes ARCHITECTURE §4's *Human steps*.
+- **`jungle run <id>` from the wrong folder.** It says there's no such change, and suggests starting one. It could look in `~/.jungle/worktrees/*/<id>` and name the checkout to run it from.
+
 ## Later
 
 - A Gemini CLI adapter after Codex, then CI running the scheduled workflows.

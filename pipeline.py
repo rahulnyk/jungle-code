@@ -561,6 +561,7 @@ class Runner:
                 return True
         before = git(self.wt, "status", "--porcelain")
         self.rec.add(started=path, agent=a, round=rnd, cause=cause, head=head)
+        progress(f"▸ {path}: {a}" + (f", round {rnd}" if rnd > 1 else "") + " …")
         t0, r, used = time.time(), None, None
         if a == "run":
             rc, tail, mo = self.script(s["run"], env, mine("run"))
@@ -600,7 +601,10 @@ class Runner:
                      session=r.session_id if r else self.rec.session(path, a), change=self.change,
                      **({"harness": self.cfg["harness"], "model": used, "config": SHA, "tokens": r.tokens if r else {}} if a != "run" else {}),
                      usd=round(r.cost_usd, 4) if r else 0, secs=round(time.time() - t0, 1))
-        return ok(self.rec.lines[-1])
+        x = self.rec.lines[-1]
+        progress(f"  {path}: {a} {'done' if ok(x) else 'failed'} in {x['secs']:.0f}s" + (f", ${x['usd']:.2f} on {used}" if used else "")
+                 + ("" if ok(x) else f": {first_line((check or {}).get('report') or o['summary'] or '')}"))
+        return ok(x)
 
     def script(self, cmd: str, env: dict, out: Path) -> tuple[int, str, dict | None]:
         """Runs a `run` step's command or a check, with $JUNGLE_OUT where it may write its own record. Returns the exit
@@ -899,6 +903,11 @@ def awake() -> None:
            if shutil.which("systemd-inhibit") else None)
     if cmd:
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def progress(line: str) -> None:
+    """A line as each attempt starts and ends, so a run that waits minutes on an agent doesn't look hung."""
+    print(line, file=sys.stderr, flush=True)
 
 
 def run(cwd: str, arg: str, workflow: str | None = None, no_chat: bool = False, models: dict | None = None,

@@ -122,6 +122,14 @@ def test_happy_path(repo):
                                 "pack": pipeline.sha(roles.ENGINE / "jungle_pack")}
 
 
+def test_each_attempt_shows_its_progress(repo, capsys):
+    run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    go(repo, run)
+    err = capsys.readouterr().err.splitlines()  # a line as each starts and ends, so a long run doesn't look hung
+    assert "▸ red: dev_red …" in err and any(x.startswith("  red: dev_red done in ") and "$" in x for x in err)
+    assert err.index("▸ red: dev_red …") < err.index("▸ green: dev_green …") < err.index("▸ review: reviewer …")
+
+
 def test_the_header_names_the_pack_that_ran(repo, tmp_path, monkeypatch):
     pack = tmp_path / "pack"
     shutil.copytree(roles.ENGINE / "jungle_pack", pack, ignore=shutil.ignore_patterns("__pycache__"))

@@ -471,8 +471,8 @@ jungle run "add refund limits"
 |---|---|---|
 | Writes | `<org>/jungle`, from the example pack: the org config, CODEOWNERS, and branch protection requiring code owners' review | the repo's `.jungle/config.yaml`: `pack:`, and the `test_cmd` and `paths` it finds in the repo |
 | Proves | `jungle check` passes | the test command passes on the main branch, its output names the test files (red's check needs that), and `jungle check` passes |
-| Lands as | the repo, then a `standards` run on a source the architect names | a PR to the repo, which the team merges; and a `wiki-seed` run from the org repo's clone, whose one PR adds the repo to `repos:` with its first pages, for architects to merge |
-| Ends with | "Anything you need on day one?", carrying on as the designer | the install line for the rest of the team |
+| Lands as | the repo, pushed to `main`; it proposes the `gh` login as owner and architect, so there's one question | a PR to the repo, which the team merges; and a `wiki-seed` run from the org repo's clone, whose one PR adds the repo to `repos:` with its first pages, for architects to merge |
+| Ends with | the next commands, for the architect's own terminal: a `standards` run, `jungle design`, and the line teams onboard with. Each is its own run, so the session ends cleanly | the install line for the rest of the team |
 
 **Workflows and agents** aren't part of setup. The example `tdd`, copied into the org repo, is the org's to change, and it's enough to start. Anything else is designed when a team needs it: an architect runs `jungle design "<what>"` in their checkout of the org repo, and the PR reaches every developer's next run, with nothing for them to do. A team can design in its own repo's `.jungle/`, and architects move what's useful to others into the org repo.
 

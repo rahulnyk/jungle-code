@@ -91,7 +91,7 @@ jungle run "add a slugify(text) function that lowercases, trims and joins words 
 jungle cost --by agent
 ```
 
-The output shows the status (`done` or `stopped`, and why), the change's worktree under `~/.jungle/worktrees/`, what it spent, and anything still open. Continue a stopped change with `jungle run <id>`. For any other repo, set `test_cmd` and `paths` in its `.jungle/config.yaml`.
+While it runs, a line marks each step as it starts and ends, with its time, cost and model. At the end, the output shows the status (`done` or `stopped`, and why), the change's worktree under `~/.jungle/worktrees/`, what it spent, and anything still open. Continue a stopped change with `jungle run <id>`. For any other repo, set `test_cmd` and `paths` in its `.jungle/config.yaml`.
 
 ## Your own agents and workflows
 
