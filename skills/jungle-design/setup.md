@@ -6,9 +6,10 @@
 
 The folder you're in becomes the org repo's checkout, and the request names the example pack's folder and this engine's version.
 
-1. **Ask** for the GitHub org (or account) the repo goes in, and the architects for CODEOWNERS (a team such as `@<org>/architects`, or handles). If the folder holds anything but `.git`, stop and say so: the org repo starts empty.
-2. **Copy the example pack** here: its `agents/` and `workflows/`, leaving out `__pycache__/`.
-3. **Write the org config,** `.jungle/config.yaml`:
+1. **Check the folder.** If it holds anything but `.git` and the ignored `.claude/`, stop and say so: the org repo starts empty.
+2. **Propose the owner and the architects; don't make the architect fill them in.** Read the login with `gh api user --jq .login`, then ask one question: "Create `<login>/jungle`, private, with `@<login>` as its architect?", with an answer for naming an org and its architects (a team such as `@<org>/architects`, or handles) instead.
+3. **Copy the example pack** here: its `agents/` and `workflows/`, leaving out `__pycache__/`.
+4. **Write the org config,** `.jungle/config.yaml`:
 
    ```yaml
    pack: .              # this repo is the pack, and holds the wiki
@@ -17,10 +18,10 @@ The folder you're in becomes the org repo's checkout, and the request names the 
    ```
 
    Leave every other key to jungle-code's defaults unless the architect asks for one (reference.md, *Config*).
-4. **Write `.github/CODEOWNERS`:** `* <the architects>`, so they review every change: the pack, the wiki and `standards/`.
-5. **Run `jungle check`** until it's clean.
-6. **Commit, and create the repo:** `git add -A && git commit -m "The org repo, from jungle-code's example pack"`, then `gh repo create <org>/jungle --private --source . --push`.
-7. **Protect `main`,** requiring code owners' review:
+5. **Write `.github/CODEOWNERS`:** `* <the architects>`, so they review every change: the pack, the wiki and `standards/`.
+6. **Commit, then run `jungle check`** until it's clean, amending the commit for any fix: `jungle check` reads `pack:` from the committed config, so before the first commit it checks the example pack instead. `git add -A && git commit -m "The org repo, from jungle-code's example pack"`.
+7. **Create the repo:** `gh repo create <org>/jungle --private --source . --push`.
+8. **Protect `main`,** requiring code owners' review:
 
    ```bash
    gh api -X PUT repos/<org>/jungle/branches/main/protection --input - <<'EOF'
@@ -30,8 +31,14 @@ The folder you're in becomes the org repo's checkout, and the request names the 
    ```
 
    GitHub's free plans refuse this for a private repo. If it does, tell the architect so, and carry on: CODEOWNERS still requests their review.
-8. **Seed the standards,** if the architect names a source (an org guideline, a style guide, a page): `jungle run --workflow standards "seed standards from <the source>"`. Its review is a human step, so the run stops there; tell the architect to continue it with `jungle run <id>` in their terminal.
-9. **Finish** with the line each team runs to onboard a repo, `jungle init git@github.com:<org>/jungle.git`, and ask: "Anything you need on day one?" Carry on as the designer, with SKILL.md's procedure, writing to this folder, the pack. Tell the architect that ending this session finishes setup, and, if step 8 stopped at its review, that `jungle run <id>` afterwards opens that review in a new session, where ending it approves the standards.
+9. **Finish.** Don't seed standards or design anything here: each is its own run, in the architect's terminal. Give the next commands, each on its own, to run in this folder once this session ends:
+
+   ```bash
+   jungle run --workflow standards "seed standards from <a source you name>"   # opens its review for you when it's ready
+   jungle design "<what you want>"                                             # an agent or workflow, when a team needs one
+   ```
+
+   and the line each team runs to onboard a repo, `jungle init git@github.com:<org>/jungle.git`. Then tell the architect that setup is done, and that ending this session (`/exit`) finishes it.
 
 ## A repo: `jungle init <org repo URL>`, by anyone on its team, once
 
@@ -63,4 +70,4 @@ The folder you're in is the repo's checkout, and the request names the org repo'
    jungle run "<a task>"
    ```
 
-   Then tell them that ending this session finishes onboarding.
+   Then tell them that onboarding is done, and that ending this session (`/exit`) finishes it.

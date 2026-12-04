@@ -16,4 +16,4 @@ Severity:
 - major: a gap or an ambiguity that whoever builds from it would have to guess at.
 - minor: wording or a nice-to-have. Minor findings never send the work back.
 
-Report each finding in your step output's `findings`, naming the file and the rubric point it fails. Don't raise a question the document already lists in its *Open questions* with a reasonable proposed answer. An empty list is a good outcome.
+Report each finding in your step output's `findings`, naming the file and the rubric point it fails. Don't raise a question that the document's *Open questions* or a step before you already asks with a reasonable proposed answer, however you'd word it: the developer sees theirs. An empty list is a good outcome.
