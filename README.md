@@ -47,8 +47,8 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `AGENTS.md` | The rules for working on this repo, for any coding agent; `CLAUDE.md` imports it |
 | `ARCHITECTURE.md` | The substrate: workflows, agents, skills, adapters, cost, the wiki, the learning loop, evals, and the build plan |
 | `IDEAS.md` | Agents and workflows for the designer to build when a team needs them |
-| `test_pipeline.py` | Offline tests of the runner: a fake adapter replaces the model, and everything else runs for real |
-| `test_jungle.py` | `jungle check` on the shipped files and on broken ones, `jungle gate`, and the CLI |
+| `tests/test_pipeline.py` | Offline tests of the runner: a fake adapter replaces the model, and everything else runs for real |
+| `tests/test_jungle.py` | `jungle check` on the shipped files and on broken ones, `jungle gate`, and the CLI |
 
 ## Setup
 

@@ -22,7 +22,9 @@ build-backend = "hatchling.build"
 only-include = ["jungle.py", "pipeline.py", "roles.py", "jungle.yaml", "agents", "workflows", "templates", "skills", "jungle_pack"]
 
 [dependency-groups]
-dev = ["pytest"]
+dev = ["pytest", "pytest-xdist"]
 
 [tool.pytest.ini_options]
-testpaths = ["test_pipeline.py", "test_jungle.py"]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-n auto"
