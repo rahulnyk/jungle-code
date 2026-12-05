@@ -86,7 +86,7 @@ Jungle Code is a substrate. Read ARCHITECTURE.md before changing anything; it's 
   - Then delete the merged branch. Deleting a base branch first makes GitHub close the PR stacked on it.
 - **Tests:**
   - Offline, with the fake adapter: one small test per behaviour, not a suite.
-  - `uv run pytest -q` takes about 2 minutes, so run it in the background.
+  - `uv run pytest -q` runs the tests in `tests/` in parallel (pytest-xdist), in under a minute.
   - Run `uv run jungle check` after editing an agent, workflow or template.
 - **Names:** in code, agents have functional names (`dev_red`, `reviewer`). The Jungle Book names are for the docs.
 - **Diagrams:** draw Mermaid square or portrait (`flowchart TD`), never as a long left-to-right chain.
