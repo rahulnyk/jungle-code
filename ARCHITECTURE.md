@@ -527,6 +527,10 @@ The design is §15. The decisions behind it were made on 2026-12-01: the engine 
   - on a clean laptop, a developer goes from nothing to a PR in an onboarded repo with the install, a login and `jungle run`, with the minutes reported;
   - in a scratch GitHub org, an architect runs `jungle init`, and a team onboards two repos with `jungle init <url>`, both seeded into the wiki and merged, with time and cost reported;
   - a workflow an architect designs in the org repo reaches a developer's next run without the developer doing anything.
+- **Run on 2026-12-05 with v0.1.1,** in the scratch org `jungle-code-org`, on the architect's own account and laptop. The second and third parts are met; the first isn't yet.
+  - ✅ **The org and two repos.** The architect's `jungle init` created the org repo by 06:29 UTC. `billing` and `notes` were onboarded with `jungle init <url>`, and their config PRs and wiki-seed PRs were all merged by 06:48, 19 minutes later. `wiki-seed` cost $3.70 (`jungle cost` in the org repo's clone): $2.83 for `billing`, where the critic sent the first pages back with five findings, and $0.87 for `notes`. The interactive init sessions weren't costed (§7).
+  - ✅ **A designed workflow reaches the next run.** `jungle design` wrote a `docs` workflow: a new `docs_writer`, the core `critic` with a new rubric, the vendored good-readme skill, and a human review. It merged at 07:21. At 07:24, `jungle run --workflow docs "document discount_cents in the README"` in `billing`, with no pull, sync or upgrade, fast-forwarded the pack's clone and recorded pack `74b1c89`, the merge. The run cost $0.34 and opened a PR. The writer checked the intent against the code: `discount_cents` doesn't exist, so it wrote "Discounts are not supported" and asked about the missing parameter under *Open questions*, rather than documenting something that isn't there.
+  - ❌ **A clean laptop.** This hasn't been run. The run used the architect's own account, whose tools were already installed and logged in, and no `tdd` change was made in an onboarded repo.
 
 ### Phase 3: evals and the coach
 - `jungle eval`, and 5–10 cases per core agent from real work.
