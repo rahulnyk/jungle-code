@@ -20,7 +20,7 @@ Raksha, Bagheera, Hathi, Kaa and Chil wait in [IDEAS.md](IDEAS.md) for a team th
 
 **`jungle run "<task>"`** starts a change named after the task and runs the example pack's `tdd` workflow on it: `dev_red` (writes failing tests) → `dev_green` (makes them pass) → `reviewer`. If the reviewer finds a blocker, the change goes back to `dev_green`, for at most 3 runs of green. Every check is run by code, not by trusting the agent:
 
-- **Red** may change only files under `tests/`, and the new tests must fail (`jungle gate --only tests --expect fail`). For a piece of work, each `AC-n` needs a failing test named with it (`jungle_pack/workflows/tdd_red.py`).
+- **Red** may change only files under `tests/`, and the new tests must fail (`jungle gate --only tests --expect fail`). For a piece of work, each `AC-n` needs a failing test named with it (`jungle_pack/workflows/tdd/tdd_red.py`).
 - **Green** may change anything but the tests, such as the code and the README, and the whole suite must pass (`jungle gate --except tests --expect pass`). What `.gitignore` names, such as `.env` and `.venv/`, is out of reach anyway.
 - **Review** reports findings. Anything rated `major` or `blocker` sends the change back.
 
@@ -36,10 +36,10 @@ Agents only edit files and write their step output. The runner makes the worktre
 | `skills/jungle-wiki/` | The librarian's skill: page types, the five tests a page must pass, the rules, how to cite |
 | `roles.py` | Reads agent files; `run_role()` and `interactive()` are the only code that calls a model |
 | `pipeline.py` | The workflow runner: state from the run record, steps, checks, loops, human steps, the lock, and `jungle cost` |
-| `jungle_pack/` | The example pack: `dev_red` and `dev_green`, and the `tdd` workflow (red → green → review) with `tdd_red.py`, its red check. It's the pack unless a repo's config names your org's |
+| `jungle_pack/` | The example pack: `dev_red` and `dev_green`, and the `tdd` workflow's folder (red → green → review), with `tdd_red.py`, its red check, and `diagram.md`. It's the pack unless a repo's config names your org's |
 | `pyproject.toml` | The package: the engine's code and its files, built with hatchling so the wheel keeps the repo's layout |
 | `jungle.yaml` | The engine's defaults: the harness and its model tiers, rounds, the change budget, the test command and paths. The org config overrides them, and a repo's `.jungle/config.yaml` overrides that |
-| `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, or a document against its template), `gate` (a step's scope and test check), `design`, `init` (sets up the org repo, or onboards a repo), and `sync` (refreshes the clones of the org repo and `repos:`) |
+| `jungle.py` | The `jungle` CLI: `run`, `cost`, `check` (validates agents and workflows, and a workflow's diagram, or a document against its template), `gate` (a step's scope and test check), `design`, `init` (sets up the org repo, or onboards a repo), and `sync` (refreshes the clones of the org repo and `repos:`) |
 | `skills/jungle-design/SKILL.md` | The designer's procedure: interview, reuse before creating, write, `jungle check`, eval cases |
 | `skills/jungle-design/setup.md` | The designer's procedures for `jungle init`: setting up the org repo, and onboarding a repo |
 | `skills/jungle-design/reference.md` | Every file format, how steps pass information, and the script contract, for people and the `designer` |

@@ -155,7 +155,24 @@ def test_check_looks_names_up_in_the_repo_first(tmp_path, capsys, monkeypatch):
     monkeypatch.delenv("JUNGLE_PACK", raising=False)
     assert jungle.main(["check"]) == 0
     out = capsys.readouterr().out
-    assert ".jungle/workflows/spec.yaml: ok" in out and f"{jungle.ROOT}/jungle_pack/workflows/tdd.yaml: ok" in out
+    assert ".jungle/workflows/spec.yaml: ok" in out and f"{jungle.ROOT}/jungle_pack/workflows/tdd/workflow.yaml: ok" in out
+
+
+def test_a_workflow_folder_holds_its_diagram_and_has_no_twin_file(tmp_path, capsys, monkeypatch):
+    d = tmp_path / ".jungle/workflows/spec"
+    d.mkdir(parents=True)
+    w = write(d / "workflow.yaml", "name: spec\nsteps:\n  - {id: w, agent: dev_green}\n  - {id: r, agent: reviewer, needs: [w], back_to: w}\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("JUNGLE_PACK", raising=False)
+    assert roles.workflow(tmp_path, "spec") == w and roles.workflows(tmp_path)["spec"] == w
+    assert jungle.main(["check", str(w)]) == 1 and "diagram.md doesn't match it" in capsys.readouterr().out
+    assert jungle.main(["check", str(w), "--mermaid"]) == 0
+    assert "    s_w --> s_r\n    s_r -.->|back to| s_w\n" in (d / "diagram.md").read_text()
+    w.write_text(w.read_text().replace(", back_to: w", ""))
+    assert jungle.main(["check", str(w)]) == 1  # the YAML moved on, so the diagram can't drift
+    write(tmp_path / ".jungle/workflows/spec.yaml", "name: spec\nsteps:\n  - {id: w, agent: dev_green}\n")
+    with pytest.raises(SystemExit, match="delete one"):
+        roles.workflow(tmp_path, "spec")
 
 
 def test_graph_numbers_steps_that_run_side_by_side(tmp_path):
@@ -255,7 +272,7 @@ def test_skills_replace_a_leftover_copy_but_not_the_repos_own(repo):
 
 
 def test_tdd_red_check_for_a_pieces_acceptance_criteria(repo):
-    red, home = 'python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"', {"JUNGLE_WORKFLOW_DIR": str(jungle.ROOT / "jungle_pack/workflows")}
+    red, home = 'python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"', {"JUNGLE_WORKFLOW_DIR": str(jungle.ROOT / "jungle_pack/workflows/tdd")}
     pipeline.exclude(repo, "/.jungle/out/")  # as the runner does in a change's worktree
     (repo / ".jungle/out").mkdir(parents=True)
     (repo / ".jungle/out/item.md").write_text("### W1: add\n- AC-1: adds\n- AC-2: adds negatives\n")
