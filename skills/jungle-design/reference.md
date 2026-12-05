@@ -48,7 +48,7 @@ You are a code reviewer. ...
 | `effort` | no | the harness's reasoning effort: `low` · `medium` · `high` · `xhigh` · `max` |
 | `budget_usd` | no, 1 | the most one attempt may spend |
 | `max_turns` | no, 30 | the most turns one attempt may take |
-| `skills` | no, [] | skill names; each must be in a layer's `skills/` |
+| `skills` | no, [] | skill names; each must be in a layer's `skills/`, or pinned in config's `skills:` |
 
 Unknown fields are errors, so a typo can't silently do nothing. Keep the prompt short and specific: what the agent is, what it may touch, and what it finishes with. The target repo's `AGENTS.md` (or `CLAUDE.md`) supplies the repo's conventions, and the runner adds the rest to every prompt (see *What every step is told* below), so don't repeat either here.
 
@@ -202,6 +202,7 @@ Three layers, each over the one before: `jungle.yaml` in jungle-code, the engine
 | `pack` | none | the org repo, which holds the pack and the wiki: a path from the repo's root (`~` allowed, `.` in the org repo), or a git URL, cloned into `~/.jungle/cache/<name>`. `jungle run` and `jungle sync` fast-forward the clone, and carry on with it as it was if they can't (offline). `$JUNGLE_PACK` overrides it. It's read only from the repo's own config. |
 | `engine` | none | in the org config: the oldest jungle-code the org repo needs, quoted, such as `"0.2.0"`. An older engine warns at `jungle run`'s start, naming `uv tool upgrade jungle-code`, and carries on. |
 | `repos` | `[]` | in the org config: the repos the wiki's workflows read across, as git URLs, such as `git@github.com:<org>/product.git`. `jungle sync` keeps clones of them in `~/.jungle/cache/`. |
+| `skills` | `{}` | skills pinned from other repos, by name: `{repo, path, commit, license}` (*Skills*, below). A repo's own pin of a name replaces the org's. |
 
 ## Templates: `templates/<path>`
 
@@ -225,7 +226,18 @@ Words don't include comments or marks such as `#` and `-`, and headings inside c
 
 ## Skills
 
-A skill is an Agent Skills folder with a `SKILL.md`, in a layer's `skills/<name>/`. To use someone else's skill, vendor it: copy the folder, note the upstream repo and commit in its `SKILL.md` or beside it, and review it as a PR. The commit is the pin. An agent or step can name only skills in a layer's `skills/`.
+A skill is an Agent Skills folder with a `SKILL.md`. An agent or step names it, and the runner copies it into the harness's skills folder for the step. It comes from the first of:
+
+1. a layer's `skills/<name>/`, for the org's own skills;
+2. a pin under `skills:` in config, for someone else's: the repo it comes from, its folder there, the commit, and its licence (an SPDX ID such as `MIT`, from the repo's `LICENSE`):
+
+```yaml
+# the org config, .jungle/config.yaml in the org repo
+skills:
+  writing-plans: {repo: https://github.com/obra/superpowers, path: skills/writing-plans, commit: 22f0b463e7a5e579904dd6211a520321035526f7, license: MIT}
+```
+
+Pin rather than copy. The runner clones the repo at the commit into `~/.jungle/cache/skills/` the first time a step uses the skill, or at `jungle sync`, and uses that clone from then on, offline too. Updating a skill is a PR that changes its commit. `jungle check` fails a pin that lacks any of the four keys. A copied skill with an `UPSTREAM.md` beside it becomes a pin by moving its repo, folder, commit and licence into config and deleting the copy.
 
 ## Eval cases: `evals/<agent>/<case>.yaml`
 

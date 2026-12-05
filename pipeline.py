@@ -112,12 +112,16 @@ def skills(cwd, names: list[str]):
             dst = Path(cwd, roles.SKILLS_DIR, name)
             if git(cwd, "ls-files", "--", dst.relative_to(cwd).as_posix()):
                 continue  # the repo's own skill of that name wins
-            if not (src := roles.find(cwd, "skills", name)):
-                raise FileNotFoundError(f"skill {name!r} isn't in .jungle/skills/, the pack's skills/ or jungle-code's")
+            try:
+                src = roles.skill(cwd, name)
+            except ValueError as e:
+                raise Stop(str(e)) from None  # e.g. offline, before the pin's first clone
+            if not src:
+                raise FileNotFoundError(f"skill {name!r} isn't in .jungle/skills/, the pack's skills/ or jungle-code's, or pinned in config")
             exclude(cwd, f"/{roles.SKILLS_DIR}/{name}/")
             shutil.rmtree(dst, ignore_errors=True)  # a copy left by a run that was killed
             copied.append(dst)
-            shutil.copytree(src, dst)
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git"))
         yield
     finally:
         for d in copied:

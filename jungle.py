@@ -37,7 +37,18 @@ AGENT_FIELDS = {"template", "skills", "model"}  # what an agent step's agent is 
 def missing_skills(where: str, skills, repo) -> list[str]:
     if not isinstance(skills, list):
         return [f"{where}: `skills` must be a list"]
-    return [f"{where}: skill {s!r} isn't in any skills/" for s in skills if not roles.find(repo, "skills", f"{s}/SKILL.md")]
+    return [f"{where}: skill {s!r} isn't in any skills/, or pinned in config's `skills:`" for s in skills
+            if not roles.find(repo, "skills", f"{s}/SKILL.md") and not roles.pinned(repo, s)]
+
+
+def check_pins(repo) -> list[str]:
+    """Every skill pinned in config's `skills:` says where it comes from, at which commit, under which licence."""
+    errs = []
+    for name, pin in (pipeline.config(repo).get("skills") or {}).items():
+        pin = pin if isinstance(pin, dict) else {}
+        if lacks := [k for k in roles.PIN if not str(pin.get(k) or "").strip()]:
+            errs.append(f"config: skill {name!r} is pinned without {', '.join(lacks)}")
+    return errs
 
 
 def shown(p: Path) -> str:
@@ -330,16 +341,26 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if errs else 0
     if a.mermaid and not a.files:
         ap.error("--mermaid needs the workflow.yaml files to draw")
-    return 0 if check(a.files or [Path(shown(p)) for p in visible(".")], a.mermaid) else 1
+    if a.files:
+        return 0 if check(a.files, a.mermaid) else 1
+    for e in (pins := check_pins(".")):
+        print(e)
+    return 0 if check([Path(shown(p)) for p in visible(".")]) and not pins else 1
 
 
 def sync(cwd: str) -> int:
     """Clones or fast-forwards the org repo and each of `repos:`, and prints each one's folder, one a line, for scripts to
-    read. A refresh that fails, as offline, is a warning; a clone that doesn't exist yet is an error."""
+    read. Clones each pinned skill's repo at its commit, if it isn't cloned yet. A refresh that fails, as offline, is a warning; a clone that doesn't exist yet is an error."""
     repo = pipeline.git(cwd, "rev-parse", "--show-toplevel")
     if (pack := roles.pack(repo, fresh=True)) != roles.ENGINE / "jungle_pack":  # the example pack isn't the org's
         print(pack)
     ok = True
+    for name in pipeline.config(repo).get("skills") or {}:  # pinned skills, cloned once at their commit; nothing printed
+        try:
+            roles.skill(repo, name)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            ok = False
     for v in pipeline.config(repo).get("repos") or []:
         if err := roles.refresh(v, repo, roles.CACHE):
             print(err, file=sys.stderr)
@@ -381,9 +402,11 @@ def where(repo) -> str:
     """Which layer the designer writes to: the pack, when the repo is the pack or holds it (as jungle-code holds the
     example pack), or else the repo's own .jungle/."""
     pack, here = roles.pack(repo).resolve(), Path(repo).resolve()
-    layer, target = ("the pack", pack) if pack.is_relative_to(here) else ("this repo's own layer", here / ".jungle")
+    layer, target, cfg = (("the pack", pack, pack / ".jungle/config.yaml") if pack.is_relative_to(here) else
+                          ("this repo's own layer", here / ".jungle", here / ".jungle/config.yaml"))
     return (f"You're writing to {layer}: put every file under {os.path.relpath(target, here)}/, in its agents/, "
-            "workflows/, templates/ and evals/ folders, and nowhere else.")
+            f"workflows/, templates/, skills/ and evals/ folders, and pin a skill from another repo under `skills:` in "
+            f"{os.path.relpath(cfg, here)}. Write nowhere else.")
 
 
 def older(v: str, than: str) -> bool:
