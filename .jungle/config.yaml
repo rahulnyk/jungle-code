@@ -1,0 +1,3 @@
+pack: git@github.com:jungle-code-org/jungle.git
+test_cmd: uv run pytest -q
+paths: {src: ., tests: tests}

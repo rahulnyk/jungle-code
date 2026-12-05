@@ -199,7 +199,9 @@ def test_design_opens_the_designer_in_the_repo_with_its_skill(repo, monkeypatch)
     assert jungle.main(["design", "an agent that triages intents"]) == 0
     assert seen == [("designer", f"an agent that triages intents\n\n{jungle.where(repo)}", str(repo), "claude-opus-5-5", True)]
     assert "this repo's own layer: put every file under .jungle/" in jungle.where(repo)
+    monkeypatch.setenv("JUNGLE_PACK", "jungle_pack")  # jungle-code's own config names the org repo
     assert "the pack: put every file under jungle_pack/" in jungle.where(jungle.ROOT)  # jungle-code holds the example pack
+    monkeypatch.delenv("JUNGLE_PACK")
     (repo / ".jungle/config.yaml").write_text("pack: .\n")
     pipeline.commit(repo, "the repo is the pack", bot=False)
     assert "the pack: put every file under ./" in jungle.where(repo)  # a pack's own checkout
