@@ -90,10 +90,12 @@ Any step can also have these:
 |---|---|
 | `needs` | the IDs of steps that must be done first. When a step runs again, every step that needs it runs again too. |
 | `check` | a command run after the step, such as `jungle gate --only tests --expect fail`. A non-zero exit runs the step again, with the command's output as the failure report. |
-| `back_to` | a step this one needs, directly or further back, with one agent. Blocker or major findings in this step's output, or the developer's changes at a human step, send the work back there. Every human step has one. Not on a `workflow` step. |
+| `back_to` | a step this one needs, directly or further back, with one agent, or (not from a human step) a `workflow` step. Blocker or major findings in this step's output, or the developer's changes at a human step, send the work back there. Every human step has one. Not on a `workflow` step. |
 | `for_each` | a file in the change folder that lists items, such as the pieces of work in `plan.md`. Only on a `workflow` step: the workflow runs once per item, one after another, in file order. |
 
 An agent step can also take `template` (a file in a layer's `templates/` for the agent to fill in), `skills` (on top of the agent's own) and `model` (a tier or an ID, overriding the agent's).
+
+**Back to a `workflow` step.** The findings land on the first steps of the workflow it runs, those with no `needs`. With `for_each`, a finding names its piece of work by ID, `"item": "W2"`, and only that piece runs again, then the steps after it, the sender included; a finding without an `item` travels forward to the developer. The runner tells an agent whose step goes back to a `for_each` step to set `item`. The piece's first step must be able to take a finding: in the example `tdd`, red adds a test that fails for it, and `tdd_red.py` holds a rerun only to the ACs named in the lines it added.
 
 `rounds` in config caps a loop. Each run of a step is a round, whether its check failed, its output failed or a `back_to` sent it back. A rerun only because a step it needs ran again starts a fresh count, and so does the developer stepping in. After the last round, open findings travel forward, and a failing check stops the run for the developer.
 
@@ -106,13 +108,13 @@ Every step returns the same record, a JSON object, which an agent writes to `.ju
   "status": "done",
   "summary": "what it did, in a few lines",
   "files": ["every file it wrote or changed"],
-  "findings": [{"severity": "major", "file": "src/refund.py", "issue": "…", "fix": "…"}],
+  "findings": [{"severity": "major", "file": "src/refund.py", "issue": "…", "fix": "…", "item": "W2 (only when it goes back to a for_each step)"}],
   "questions": ["every question still open in its document"],
   "data": {}
 }
 ```
 
-`status` is `done`, `failed`, or `needs_input` only when it can't go on at all. A finding's `severity` is `blocker`, `major` or `minor`; blocker and major send work `back_to`. `data` is anything later steps should have. People write YAML (workflows, config, eval cases); what steps pass between them is JSON (ARCHITECTURE.md §4).
+`status` is `done`, `failed`, or `needs_input` only when it can't go on at all. A finding's `severity` is `blocker`, `major` or `minor`; blocker and major send work `back_to`. A finding sent back to a `for_each` step names its piece of work as `item`. `data` is anything later steps should have. People write YAML (workflows, config, eval cases); what steps pass between them is JSON (ARCHITECTURE.md §4).
 
 Agents don't stop to ask questions. They put each one in their document's *Open questions* with a proposed answer, list it in `questions` too, and carry on. The developer answers them at a human step.
 
@@ -140,7 +142,7 @@ An item is a heading that starts with its ID, a capital letter or letters and a 
 
 Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must need to see it, it must be plain data with a fixed meaning, and a `run` step mustn't already cover it.
 
-`jungle check` rejects unknown fields, names that don't exist, `needs` that wait on each other in a cycle, a `back_to` that isn't upstream or doesn't name a single agent, a human step without `back_to`, `for_each` anywhere but a `workflow` step, a `check` or `back_to` on a `workflow` step, and a workflow that calls itself. It fails a folder workflow whose `diagram.md` isn't what `--mermaid` would write. It prints the graph with a number per wave of steps that wait on the same things (the runner still takes them one at a time):
+`jungle check` rejects unknown fields, names that don't exist, `needs` that wait on each other in a cycle, a `back_to` that isn't upstream or doesn't name a single agent or a `workflow` step (a human step's must name a single agent), a human step without `back_to`, `for_each` anywhere but a `workflow` step, a `check` or `back_to` on a `workflow` step, and a workflow that calls itself. It fails a folder workflow whose `diagram.md` isn't what `--mermaid` would write. It prints the graph with a number per wave of steps that wait on the same things (the runner still takes them one at a time):
 
 ```
   1. red: dev_red  [check]

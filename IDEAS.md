@@ -33,7 +33,7 @@ An **escape** is a question raised after the plan is approved that the spec or p
 - **Planner** (Bagheera) and **spec writer** (Raksha): see above.
 - **Interactive intent capture:** a grilling session that writes `intent.md` (problem, outcome, affected users and systems, constraints, open questions), opened like `jungle design`.
 - **Risk as questions:** the reviewer or critic reports a risky change (auth, payments, migrations, the dependency graph) as a question, and a human step with nothing open passes straight through. Low-risk changes then reach a person only at the PR.
-- **Replanning on repeated failure:** a piece that keeps failing goes back to the planner with its failure report before it stops for the developer.
+- **Replanning on repeated failure:** a piece that keeps failing goes back to the planner with its failure report before it stops for the developer. The same route would let a verifier's finding that no piece owns add a piece, where today it travels to the developer.
 
 ## Skills worth vendoring
 
