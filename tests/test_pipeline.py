@@ -402,6 +402,75 @@ def test_a_document_is_checked_against_its_template_and_a_critic_gets_a_rubric(r
     assert next(x for x in record(out) if x.get("step") == "show")["output"]["summary"].split() == ["add-numbers", "show", "12"]
 
 
+@pytest.fixture
+def paragraphs(workflows, repo, tmp_path, monkeypatch):
+    """The wiki paragraph each agent gets, given the page folders a tmp pack holds. A tmp pack has no agents, so both
+    are core ones: the reviewer (no `binding`) and the librarian (`binding: false`)."""
+    pack = tmp_path / "pages"
+    pack.mkdir()
+    monkeypatch.setenv("JUNGLE_PACK", str(pack))
+    workflows("pages", [{"id": "review", "agent": "reviewer"}, {"id": "keep", "agent": "librarian"}])
+    runs = iter(range(100))
+
+    def get(*folders):
+        for old in pack.iterdir():
+            old.rmdir()
+        for f in folders:
+            (pack / f).mkdir()
+        run, calls = fake({"reviewer": [OK], "librarian": [OK]})
+        assert go(repo, run, f"look {next(runs)}", workflow="pages")["status"] == "done"
+        return {c.name: c.prompt[c.prompt.index("The team's wiki"):].split("\n\n")[0].replace(str(pack), "<wiki>")
+                for c in calls if "The team's wiki" in c.prompt}  # the path dropped: the tmp folder is named after the test
+    return get
+
+
+def test_ac_1_both_page_types_are_binding(paragraphs):
+    assert "The wiki's standards and decisions are binding: follow them." in paragraphs("standards", "decisions", "services")["reviewer"]
+
+
+def test_ac_2_a_wiki_with_only_decisions_never_says_standards(paragraphs):
+    p = paragraphs("decisions")["reviewer"]
+    assert "The wiki's decisions are binding" in p and "standards" not in p
+
+
+def test_ac_3_a_wiki_with_only_standards_never_says_decisions(paragraphs):
+    p = paragraphs("standards")["reviewer"]
+    assert "The wiki's standards are binding" in p and "decisions" not in p
+
+
+def test_ac_4_a_wiki_with_neither_keeps_todays_paragraph(paragraphs):
+    neither = paragraphs("services")["reviewer"]
+    assert neither.endswith("Where the wiki and the code disagree, the code wins.")
+    assert "binding" not in neither and "guidance" not in neither
+    assert "binding" in paragraphs("services", "decisions")["reviewer"]  # it's the missing folder that keeps it today's
+
+
+def test_ac_5_no_page_folders_means_no_paragraph(paragraphs):
+    assert paragraphs() == {}
+    assert "binding" in paragraphs("decisions")["reviewer"]  # one folder is enough for the rule
+
+
+def test_ac_6_the_agent_raises_what_it_cant_follow_rather_than_working_around_it(paragraphs):
+    p = paragraphs("standards", "decisions")["reviewer"]
+    assert "don't work around it: raise a blocker or major finding, or a question, citing the page by its path" in p
+
+
+def test_ac_7_the_code_wins_only_on_how_the_system_works_today(paragraphs):
+    p = paragraphs("standards", "decisions")["reviewer"]
+    assert "the code doesn't override it" in p and "how the system works today, the code wins" in p
+
+
+def test_ac_14_an_agent_with_binding_false_gets_guidance(paragraphs):
+    p = paragraphs("standards", "decisions")["librarian"]
+    assert "The wiki's standards and decisions are guidance" in p and "binding" not in p
+    assert "flag it as a question citing the page by its path" in p and "how the system works today, the code wins" in p
+
+
+def test_ac_15_an_agent_without_binding_gets_the_binding_text(paragraphs):
+    assert "binding" not in (roles.ENGINE / "agents/reviewer.md").read_text().split("---")[1]  # no field: the default
+    assert "The wiki's standards and decisions are binding" in paragraphs("standards", "decisions")["reviewer"]
+
+
 def test_the_step_contract(repo, workflows):
     """A step's record reaches later steps in full, in the prompt and in $JUNGLE_IN; a script may write its own to
     $JUNGLE_OUT; $JUNGLE_BASE is always set."""
