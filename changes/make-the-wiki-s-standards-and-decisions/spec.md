@@ -5,7 +5,7 @@ The runner's wiki paragraph (`pipeline.py`, `prompt`) says where the wiki is, to
 ## Goals and non-goals <!-- 120 words -->
 Goals: every agent step is told the wiki's standards and decisions are binding, naming only the page types the wiki has. The `reviewer` and `critic` check conformance. The reference says so. An agent can opt out of enforcement, as the `librarian` does.
 
-Non-goals: no new config field, step type or check; no change to how conflicts are detected beyond the agents' judgement; no code check of agents' output; no change to the `standards` or `knowledge` workflows.
+Non-goals: no new config field, step type or check (the one new agent field, `binding`, is the exception); no change to how conflicts are detected beyond the agents' judgement; no code check of agents' output; no change to the `standards` or `knowledge` workflows.
 
 Anti-goal: telling a wiki with no standards to follow standards. A second anti-goal is letting the code override a standard or decision.
 
@@ -32,7 +32,7 @@ Approaches: (a) one sentence in the runner's wiki paragraph, plus the core promp
 
 Touches: `pipeline.py` (the paragraph), `roles.py` (`Role.binding`, default true), `agents/librarian.md`, `agents/reviewer.md`, `agents/critic.md`, `skills/jungle-design/reference.md`, and per AGENTS.md ARCHITECTURE.md (line 322 says other agents "only read" standards; line 96 says the code wins) and README if it states it.
 
-In `prompt`, build the type list from which of `standards/` and `decisions/` exist in the wiki root, joined with "and". If the list is empty, add nothing. With `binding: false`, the sentence calls them guidance: flag a departure as a question citing the page, and carry on. One new agent field, which passes §4's test: the runner builds the paragraph, it's a plain boolean, and no `run` step can do it. Errors: nothing new to fail. Agents raise findings or questions through the existing step output, and still never stop to ask.
+In `prompt`, build the type list from which of `standards/` and `decisions/` exist in the wiki root, joined with "and". If the list is empty, add nothing. With `binding: false`, the sentence calls them guidance: flag a departure as a question citing the page, and carry on. One new agent field, which passes §4's test: the runner builds the paragraph, it's a plain boolean, and no `run` step can do it. Errors: a non-boolean `binding` fails `jungle check` (AC-13); nothing else new fails. Agents raise findings or questions through the existing step output, and still never stop to ask.
 
 Tests: one small offline test with the fake adapter checks the prompt (AC-1 to AC-7, AC-14, AC-15); substring tests check the prompt files.
 
