@@ -2,11 +2,11 @@ name: knowledge
 description: In the org repo, weekly, started by an architect or CI. The librarian turns what merged across `repos:` since the last run into wiki pages, as one PR an architect merges.
 steps:
   - id: merged
-    run: python3 "$JUNGLE_WORKFLOW_DIR/wiki_merged.py"   # writes changes/<id>/merged.md; its output names the clones
+    run: python3 "$JUNGLE_WORKFLOW_DIR/../wiki_merged.py"   # writes changes/<id>/merged.md; its output names the clones
   - id: pages
     agent: librarian
     needs: [merged]
-    check: jungle gate --only services features decisions lessons concepts --expect pass --test-cmd 'python3 "$JUNGLE_WORKFLOW_DIR/wiki_pages.py"'
+    check: jungle gate --only services features decisions lessons concepts --expect pass --test-cmd 'python3 "$JUNGLE_WORKFLOW_DIR/../wiki_pages.py"'
   - id: critique
     agent: critic
     template: knowledge_rubric.md   # the five tests and what's transient; failing claims go back to the librarian

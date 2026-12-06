@@ -54,7 +54,7 @@ Unknown fields are errors, so a typo can't silently do nothing. Keep the prompt 
 
 ## Workflows: `workflows/<name>/`
 
-A workflow is a folder: `workflow.yaml`, its steps; the scripts it ships, such as a check; and `diagram.md`, a Mermaid flowchart of its steps. `jungle check <workflow.yaml> --mermaid` writes the diagram, and `jungle check` fails when it doesn't match `workflow.yaml`, so it can't drift. Write every new workflow as a folder. An older workflow may still be a file, `workflows/<name>.yaml`, with its scripts beside it in `workflows/` and no diagram, as the engine's core wiki workflows are, which share their scripts. A layer with both a file and a folder of the same name is an error: delete one.
+A workflow is a folder: `workflow.yaml`, its steps; the scripts it ships, such as a check; and `diagram.md`, a Mermaid flowchart of its steps. `jungle check <workflow.yaml> --mermaid` writes the diagram, and `jungle check` fails when it doesn't match `workflow.yaml`, so it can't drift. Write every workflow as a folder. A script that several workflows share sits in `workflows/` beside their folders, called as `$JUNGLE_WORKFLOW_DIR/../<script>.py`, as the core wiki workflows call `wiki_pages.py`. A pack written before folders may still have a workflow as a file, `workflows/<name>.yaml`, with no diagram; it runs as before, and moving it into a folder is a rename. A layer with both a file and a folder of the same name is an error: delete one.
 
 A workflow is a list of steps. `needs` says which steps must finish first, and steps that don't need each other run side by side. Loops come from `check` and `back_to`, and are bounded by `rounds` in config. There are no conditions or expressions.
 

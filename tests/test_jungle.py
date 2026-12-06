@@ -161,13 +161,15 @@ def test_check_looks_names_up_in_the_repo_first(tmp_path, capsys, monkeypatch):
 def test_a_workflow_folder_holds_its_diagram_and_has_no_twin_file(tmp_path, capsys, monkeypatch):
     d = tmp_path / ".jungle/workflows/spec"
     d.mkdir(parents=True)
-    w = write(d / "workflow.yaml", "name: spec\nsteps:\n  - {id: w, agent: dev_green}\n  - {id: r, agent: reviewer, needs: [w], back_to: w}\n")
+    w = write(d / "workflow.yaml", "name: spec\nsteps:\n  - {id: w, agent: dev_green}\n  - {id: r, agent: reviewer, needs: [w], back_to: w}\n"
+                                   "  - {id: lint, run: make lint, needs: [w]}\n  - {id: ok, human: Read it., needs: [r, lint], back_to: w}\n")
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("JUNGLE_PACK", raising=False)
     assert roles.workflow(tmp_path, "spec") == w and roles.workflows(tmp_path)["spec"] == w
     assert jungle.main(["check", str(w)]) == 1 and "diagram.md doesn't match it" in capsys.readouterr().out
     assert jungle.main(["check", str(w), "--mermaid"]) == 0
-    assert "    s_w --> s_r\n    s_r -.->|back to| s_w\n" in (d / "diagram.md").read_text()
+    assert '    s_lint[/"lint<br>run"/]\n    s_ok(["ok<br>human"])\n    s_w --> s_r\n' in (d / "diagram.md").read_text()
+    assert "    s_r -.->|back to| s_w\n" in (d / "diagram.md").read_text()
     w.write_text(w.read_text().replace(", back_to: w", ""))
     assert jungle.main(["check", str(w)]) == 1  # the YAML moved on, so the diagram can't drift
     write(tmp_path / ".jungle/workflows/spec.yaml", "name: spec\nsteps:\n  - {id: w, agent: dev_green}\n")
@@ -423,7 +425,7 @@ def test_the_engine_installs_as_a_tool_with_its_files(tmp_path):
                     str(next(tmp_path.glob("*.whl")))], check=True)
     r = subprocess.run([str(tmp_path / "venv/bin/jungle"), "check"], cwd=tmp_path, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "wiki-seed.yaml: ok" in r.stdout and "3. review: reviewer  [back to green]" in r.stdout
+    assert "wiki-seed/workflow.yaml: ok" in r.stdout and "3. review: reviewer  [back to green]" in r.stdout
 
 
 def test_run_stops_with_the_commands_that_fix_what_the_machine_lacks(tmp_path, monkeypatch, capsys):

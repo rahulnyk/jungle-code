@@ -154,7 +154,7 @@ def diagram(wf: dict) -> str:
     lines = []
     for s in wf["steps"]:
         t = next(t for t in STEP_TYPES if t in s)
-        what = {"agent": ", ".join(agent_names(s)), "run": "run", "workflow": f"workflow {s.get('workflow')}", "human": "human"}[t]
+        what = ", ".join(agent_names(s)) if t == "agent" else f"workflow {s[t]}" if t == "workflow" else t
         what += (f", for each item in {s['for_each']}" if "for_each" in s else "") + (" · check" if "check" in s else "")
         label = f"{s['id']}<br>{what}".replace('"', "#quot;")
         lines.append(f"    {node[s['id']]}{SHAPES[t].format(label)}")

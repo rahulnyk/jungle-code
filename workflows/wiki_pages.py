@@ -3,7 +3,7 @@
 wiki/<type>.md`, where the folder names the type: services/ → service), and for words that mark information as
 transient, on the lines the step added. The test command of a wiki step's gate:
 
-    check: jungle gate --only standards --expect pass --test-cmd 'python3 "$JUNGLE_WORKFLOW_DIR/wiki_pages.py"'
+    check: jungle gate --only standards --expect pass --test-cmd 'python3 "$JUNGLE_WORKFLOW_DIR/../wiki_pages.py"'
 
 Run inside `jungle gate`, which stages everything first, so `git diff --cached $JUNGLE_BASE` is what the step changed.
 Standard library only. It never prompts, never commits, and changes nothing.
