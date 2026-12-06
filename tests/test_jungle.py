@@ -53,6 +53,32 @@ def test_bad_agent(tmp_path):
     assert jungle.check([a]) is False  # an error line, not a traceback
 
 
+def test_ac_13_binding_field(tmp_path):
+    head = "---\nname: helper\ndescription: x\nmodel: m\ntools: read\n"
+    a = write(tmp_path / "helper.md", head + "---\nDo it.\n")
+    assert roles.read_agent(a).binding is True  # the default
+    write(a, head + "binding: false\n---\nDo it.\n")
+    assert roles.read_agent(a).binding is False and jungle.check_agent(a) == []
+    for bad in ['"false"', "null", "0"]:
+        write(a, head + f"binding: {bad}\n---\nDo it.\n")
+        errs = jungle.check_agent(a)
+        assert len(errs) == 1 and "binding" in errs[0] and "unexpected" not in errs[0], (bad, errs)
+
+
+def test_ac_13_reference_lists_binding():
+    ref = (Path(__file__).parent.parent / "skills" / "jungle-design" / "reference.md").read_text()
+    assert any(l.startswith("| `binding` |") and "true" in l for l in ref.splitlines())
+
+
+def test_ac_16_only_the_librarian_opts_out():
+    agents = Path(__file__).parent.parent / "agents"
+    opted_out = {p.stem for p in agents.glob("*.md") if roles.read_agent(p).binding is False}
+    assert opted_out == {"librarian"}
+    lines = (agents / "librarian.md").read_text().splitlines()
+    n = next(i for i, l in enumerate(lines) if l.startswith("binding:"))
+    assert "#" in lines[n] or lines[n - 1].startswith("#")  # a YAML comment says why
+
+
 def test_bad_workflow(tmp_path):
     w = write(tmp_path / "w.yaml", """
         name: w
