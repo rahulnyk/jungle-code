@@ -8,3 +8,4 @@ budget_usd: {change: 40}        # a change's run stops for the developer once it
 test_cmd: python -m pytest -q --continue-on-collection-errors   # what `jungle gate` runs
 paths: {src: src, tests: tests} # what `jungle gate --only src` or `--only tests` means
 repos: []                       # the repos the wiki's workflows read across, as git URLs, such as git@github.com:<org>/product.git
+skills: {}                      # skills from other repos, by name: {repo: <git URL>, path: <its folder there>, commit: <SHA>, license: <SPDX id>}

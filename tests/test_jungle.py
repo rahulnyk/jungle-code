@@ -1,4 +1,5 @@
 """`jungle check` on the shipped files and on broken ones, and `jungle gate`."""
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -271,6 +272,25 @@ def test_skills_replace_a_leftover_copy_but_not_the_repos_own(repo):
     with pipeline.skills(repo, ["jungle-design"]):
         assert (own / "SKILL.md").read_text() == "the repo's own\n"
     assert own.exists()
+
+
+def test_a_pinned_skill_comes_from_its_repo_at_its_commit(repo, tmp_path, monkeypatch, capsys):
+    up = upstream(tmp_path / "superpowers", {"skills/plans/SKILL.md": "v1\n", "LICENSE": "MIT\n"})
+    v1 = pipeline.git(up, "rev-parse", "HEAD")
+    upstream(up, {"skills/plans/SKILL.md": "v2\n"})
+    monkeypatch.setattr(roles, "CACHE", tmp_path / "cache")
+    cfg = repo / ".jungle/config.yaml"
+    cfg.write_text(cfg.read_text() + f"skills:\n  plans: {{repo: 'file://{up}', path: skills/plans, commit: {v1}}}\n")
+    monkeypatch.chdir(repo)
+    assert jungle.missing_skills("step x", ["plans"], repo) == []
+    assert jungle.main(["check"]) == 1 and "config: skill 'plans' is pinned without license" in capsys.readouterr().out
+    cfg.write_text(cfg.read_text().replace(f"{v1}}}", f"{v1}, license: MIT}}"))
+    assert jungle.main(["check"]) == 0 and capsys.readouterr()
+    assert jungle.main(["sync"]) == 0 and capsys.readouterr().out == ""  # cloned, and nothing printed for scripts to misread
+    shutil.rmtree(up)  # offline: the clone is used as it is
+    with pipeline.skills(repo, ["plans"]):
+        assert (repo / ".claude/skills/plans/SKILL.md").read_text() == "v1\n"
+    assert not (repo / ".claude/skills/plans/.git").exists()
 
 
 def test_tdd_red_check_for_a_pieces_acceptance_criteria(repo):

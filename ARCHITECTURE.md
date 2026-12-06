@@ -80,7 +80,7 @@ flowchart TD
 |---|---|---|
 | **Workflows** | YAML: steps with bounded loops and fan-out | GitHub Actions' `needs`; Archon's rule for new fields; OpenSpec's change folders |
 | **Agents** | `agents/<name>.md`: frontmatter and a prompt | Claude Code's subagent format |
-| **Skills** | Agent Skills folders, copied in per step | the agentskills.io standard |
+| **Skills** | Agent Skills folders, the pack's own or pinned to another repo's commit, copied in per step | the agentskills.io standard |
 | **Adapters** | `run` and `interactive`, one pair per harness | spec-kit's integration adapters |
 | **Runner** (Akela) | steps, loops, checks, budgets, state, the ledger | Python's `graphlib` |
 | **Wiki** (the Law) | typed OKF pages, kept by the librarian | OKF; OpenSpec's "don't back-fill" |
@@ -240,7 +240,7 @@ A template makes one agent serve many documents: a writer agent can fill a PRD, 
 ## 6. Skills and MCP servers
 
 **Skills** are Agent Skills folders (`SKILL.md`), which all three harnesses read.
-- They live in the engine's or the pack's `skills/`. Using someone else's skill means vendoring it: copy the folder, note the upstream commit, review it as a PR. The commit is the pin.
+- The org's own live in the engine's or the pack's `skills/`. ✅ Someone else's is pinned, not copied: `skills:` in config names its repo, its folder there, the commit and the licence. The runner clones the repo at that commit into `~/.jungle/cache/skills/` on first use, or at `jungle sync`, and works offline from the clone. Updating a skill is a PR that bumps one commit. `jungle check` fails a pin without a commit or a licence.
 - Before a step, the runner copies the agent's skills into the harness's skills folder in the worktree, kept out of git, and removes them after. The repo's own committed skills win.
 - Adapters start the harness without the developer's personal skills and settings, so a run behaves the same on every laptop.
 
@@ -527,6 +527,7 @@ The design is §15. The decisions behind it were made on 2026-12-01: the engine 
 - ✅ §10, README and reference.md describe the org repo in place of the wiki repo.
 - What the pack's first spec-to-test workflow needed from the engine (2026-12-05):
   - ✅ Workflows are folders, each with a `diagram.md` that `jungle check` generates and holds to its YAML (§4).
+  - ✅ Skills pinned to their original repo's commit in config, rather than copied into the pack (§6). The designer may write a layer's `skills/` and its pins, so it no longer asks to.
 - **Done when:**
   - on a clean laptop, a developer goes from nothing to a PR in an onboarded repo with the install, a login and `jungle run`, with the minutes reported;
   - in a scratch GitHub org, an architect runs `jungle init`, and a team onboards two repos with `jungle init <url>`, both seeded into the wiki and merged, with time and cost reported;
@@ -551,7 +552,7 @@ After Phase 4 there are no more phases. Workflows such as spec writing, triage a
 
 - **A built-in roster of process agents** (PRD writer, planner, triage, …) and **two competing TDD flavours** to compare (2026-11-28). The designer builds them on demand; see IDEAS.md.
 - **Our own MCP credential store and login commands** (2026-11-28). The harnesses already do the standard OAuth flow and store tokens.
-- **A skills lockfile.** Vendoring a skill into the pack is the pin.
+- **A skills lockfile.** A pin in config, one commit per skill, is the lock.
 - **Checks that prompt, and policing the developer's edits after a stop** (2026-11-28, PR #6). What the developer commits is theirs.
 - **Approvers per step, and approval fields or commands.** The developer answers questions; the PR is the sign-off.
 - **Stopping to ask questions while drafting.** Questions go into the document with a proposed answer.

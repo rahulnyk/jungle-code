@@ -70,7 +70,11 @@ def pack(repo, fresh: bool = False) -> Path:
 def where(v: str, repo, cache: Path) -> Path:
     """Where `pack:` or an entry of `repos:` is: a path from the repo's root (`~` allowed), or a git URL's
     clone in `cache`, named after the URL's last part."""
-    return cache / re.split(r"[/:]", v.rstrip("/"))[-1].removesuffix(".git") if URL.match(v) else Path(repo, Path(v).expanduser())
+    return cache / repo_name(v) if URL.match(v) else Path(repo, Path(v).expanduser())
+
+
+def repo_name(url: str) -> str:
+    return re.split(r"[/:]", url.rstrip("/"))[-1].removesuffix(".git")
 
 
 def refresh(v: str, repo, cache: Path) -> str | None:
@@ -128,6 +132,37 @@ def workflows(repo) -> dict[str, Path]:
 
 def workflow_name(path: Path) -> str:
     return path.parent.name if path.name == "workflow.yaml" else path.stem
+
+
+PIN = ("repo", "path", "commit", "license")  # what a skill's pin in config's `skills:` must say
+
+
+def pinned(repo, name: str) -> dict | None:
+    """A skill's pin in config's `skills:`: the repo it comes from, its folder there, the commit and the licence."""
+    import pipeline
+    pin = (pipeline.config(repo).get("skills") or {}).get(name)
+    return pin if isinstance(pin, dict) else None
+
+
+def skill(repo, name: str) -> Path | None:
+    """A skill's folder: skills/<name>/ in the first layer that has it, else its pin's folder in a clone of the pinned
+    repo at the pinned commit, in CACHE/skills/. The clone is made once and never changes, so offline it's used as it
+    is. Raises ValueError when a pin can't be cloned or has no SKILL.md."""
+    if p := find(repo, "skills", f"{name}/SKILL.md"):
+        return p.parent
+    if not (pin := pinned(repo, name)):
+        return None
+    clone = CACHE / "skills" / f"{repo_name(str(pin.get('repo')))}@{pin.get('commit')}"
+    if not clone.is_dir():
+        tmp = clone.with_name(clone.name + ".part")  # a clone that was cut off is never used
+        shutil.rmtree(tmp, ignore_errors=True)
+        for cmd in (["clone", "-q", "--no-checkout", str(pin.get("repo")), str(tmp)], ["-C", str(tmp), "checkout", "-q", "--detach", str(pin.get("commit"))]):
+            if (r := subprocess.run(["git", *cmd], capture_output=True, text=True)).returncode:
+                raise ValueError(f"skill {name!r}: can't {cmd[0] if cmd[0] == 'clone' else 'check out'} {pin.get('repo')}@{pin.get('commit')}: {r.stderr.strip()}")
+        tmp.rename(clone)
+    if not (clone / str(pin.get("path")) / "SKILL.md").is_file():
+        raise ValueError(f"skill {name!r}: no SKILL.md in {pin.get('path')!r} of {pin.get('repo')}@{pin.get('commit')}")
+    return clone / str(pin.get("path"))
 
 
 def load_agent(name: str, repo=".") -> Role:
