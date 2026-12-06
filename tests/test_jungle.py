@@ -294,7 +294,11 @@ def test_a_pinned_skill_comes_from_its_repo_at_its_commit(repo, tmp_path, monkey
 
 
 def test_tdd_red_check_for_a_pieces_acceptance_criteria(repo):
-    red, home = 'python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"', {"JUNGLE_WORKFLOW_DIR": str(jungle.ROOT / "jungle_pack/workflows/tdd")}
+    red = 'python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"'
+    home = {"JUNGLE_WORKFLOW_DIR": str(jungle.ROOT / "jungle_pack/workflows/tdd"), "JUNGLE_CHANGE_DIR": "changes/c"}
+    (repo / "changes/c").mkdir(parents=True)
+    (repo / "changes/c/intent.md").write_text("add numbers\n")
+    pipeline.commit(repo, "c: the intent", bot=False)
     pipeline.exclude(repo, "/.jungle/out/")  # as the runner does in a change's worktree
     (repo / ".jungle/out").mkdir(parents=True)
     (repo / ".jungle/out/item.md").write_text("### W1: add\n- AC-1: adds\n- AC-2: adds negatives\n")
@@ -311,6 +315,10 @@ def test_tdd_red_check_for_a_pieces_acceptance_criteria(repo):
     (repo / "src/calc.py").write_text(CALC_SRC)
     rc, report = pipeline.sh(red, repo, home)
     assert rc and "outside" in report  # the gate's own report
+    pipeline.commit(repo, "red, then green")
+    # A finding sends the piece back: its tests pass, and red adds one, elsewhere, that fails for the finding.
+    (repo / "tests/test_big.py").write_text("from calc import add\n\ndef test_ac_2_big():\n    assert add(10**20, 1) == 1\n")
+    assert pipeline.sh(red, repo, home) == (0, "ok")
 
 
 def test_gate_reads_the_repos_paths_and_test_command(repo):

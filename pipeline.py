@@ -49,7 +49,9 @@ Finish by writing {out}, a JSON object with these keys:
 - "questions": every question still open in your document, or that you'd ask the developer
 - "data": an object with anything later steps should have"""
 
-Scope = namedtuple("Scope", "steps prefix item inputs given home")  # a workflow's steps, as the step being looked at sees them
+# A workflow's steps, as the step being looked at sees them. `sent` maps the steps outside the workflow whose back_to
+# is the workflow step running it to the piece of work they may send back to this step, or None for all of it.
+Scope = namedtuple("Scope", "steps prefix item inputs given home sent", defaults=[{}])
 
 
 class GateError(Exception):
@@ -469,14 +471,15 @@ class Runner:
 
     # What to do next, worked out from the record alone.
 
-    def walk(self, wf: dict, home: Path, prefix="", item=None, inputs=-1, given=()) -> tuple[int, tuple | None]:
-        """(the place in the record where the workflow was last done, None), or (-1, the next thing to do)."""
+    def walk(self, wf: dict, home: Path, prefix="", item=None, inputs=-1, given=(), sent={}) -> tuple[int, tuple | None]:
+        """(the place in the record where the workflow was last done, None), or (-1, the next thing to do). Steps sent
+        back to the workflow step that runs this one land on its first steps, those that need nothing."""
         steps = {s["id"]: s for s in wf["steps"]}
         stamps = {}
         for sid in order({k: needs(s) for k, s in steps.items()}):
             s, path = steps[sid], prefix + sid
             scope = Scope(steps, prefix, item, max([inputs, *(stamps[n] for n in needs(s))]),
-                          [prefix + n for n in needs(s)] or list(given), home)
+                          [prefix + n for n in needs(s)] or list(given), home, {} if needs(s) else sent)
             stamp, action = self.workflow_step(s, path, scope) if "workflow" in s else (self.rec.last(path)[0], self.leaf(s, path, scope))
             if action:
                 return -1, action
@@ -484,12 +487,14 @@ class Runner:
         return max(stamps.values(), default=inputs), None
 
     def workflow_step(self, s: dict, path: str, scope: Scope) -> tuple[int, tuple | None]:
-        """Runs the workflow a step calls, inline, or once per item of its for_each file, in file order."""
+        """Runs the workflow a step calls, inline, or once per item of its for_each file, in file order. A later step
+        with back_to here sends each piece only the findings that name it as their `item`."""
         (child, home), stamps = load_workflow(s["workflow"], self.wt), {}
         pieces = items(Path(self.wt, "changes", self.change, s["for_each"])) if "for_each" in s else [(None, None)]
+        senders = [scope.prefix + d["id"] for d in scope.steps.values() if d.get("back_to") == s["id"]]
         for iid, text in pieces:
             stamp, action = self.walk(child, home, f"{path}/{iid}/" if iid else f"{path}/", (iid, text) if iid else scope.item,
-                                      scope.inputs, scope.given)
+                                      scope.inputs, scope.given, dict.fromkeys(senders, iid))
             if action:
                 return -1, action
             stamps[iid] = stamp
@@ -520,17 +525,23 @@ class Runner:
                 todo[a] = "check"
         if todo:
             return ("agent", s, path, scope, todo)
-        # Sent back: a later step with back_to here has a newer result, with the developer's changes or blockers.
+        # Sent back: a later step with back_to here, or to the workflow step running this one, has a newer result,
+        # with the developer's changes or blockers.
         mine = self.rec.last(path)[0]
-        senders = [(d, x) for d in scope.steps.values() if d.get("back_to") == s["id"]
-                   for seq, x in [self.rec.last(scope.prefix + d["id"])] if x and seq > mine]
+        senders = [(p, x) for p in [scope.prefix + d["id"] for d in scope.steps.values() if d.get("back_to") == s["id"]] + list(scope.sent)
+                   for seq, x in [self.rec.last(p)] if x and seq > mine]
         if any(x.get("changed") for _, x in senders):
             return ("agent", s, path, scope, dict.fromkeys(names(s), "human"))
         if self.rec.rounds(path, names(s)[0]) < self.rounds:
-            for d, _ in senders:
-                if blockers(self.merged(scope.prefix + d["id"])):
-                    return ("agent", s, path, scope, dict.fromkeys(names(s), f"back_to:{d['id']}"))
+            for p, _ in senders:
+                if self.sent_back(p, scope):
+                    return ("agent", s, path, scope, dict.fromkeys(names(s), f"back_to:{p}"))
         return None  # done; any findings still open travel forward
+
+    def sent_back(self, sender: str, scope: Scope) -> list[dict]:
+        """The blocker and major findings a later step sends back here; to a piece of work, those naming it as `item`."""
+        found = blockers(self.merged(sender))
+        return [f for f in found if f.get("item") == scope.sent[sender]] if scope.sent.get(sender) else found
 
     # Running a step.
 
@@ -684,6 +695,10 @@ class Runner:
             paths = ", ".join(f"`{k}` is {v}/" for k, v in self.cfg["paths"].items())
             c = c.replace("$JUNGLE_WORKFLOW_DIR", str(scope.home))  # so the agent can run it too
             parts.append(f"When you finish, the runner checks your work with `{c}`. In this repo {paths}, and the tests run with `{self.cfg['test_cmd']}`.")
+        if (b := scope.steps.get(s.get("back_to"), {})).get("for_each"):
+            parts.append(f"Your blocker and major findings go back to the piece of work in {b['for_each']} that each "
+                         "belongs to, which is built again: give each one its piece's ID, such as W2, as `item`. A finding "
+                         "without an `item` goes to the developer instead.")
         parts.append(OUTPUT.format(out=Path(out).relative_to(self.wt)))
         if cause != "first":
             parts.append(self.report(s, path, scope, agent, rnd, cause, report))
@@ -711,7 +726,7 @@ class Runner:
         else:
             d = cause.split(":", 1)[1]
             lines.append(f"{d} sent this back. Fix each finding, or say in your summary why it's wrong:\n"
-                         + json.dumps(blockers(self.merged(scope.prefix + d)), indent=2))
+                         + json.dumps(self.sent_back(d, scope), indent=2))
         if earlier := self.rec.counted(path, agent):
             lines.append("Earlier rounds:\n" + "\n".join(f"- round {x['round']}: {x['status']}, {first_line(why(x))}" for x in earlier))
         return "\n\n".join(lines)

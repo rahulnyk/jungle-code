@@ -125,7 +125,7 @@ A workflow is a list of steps in YAML. The runner works out what's ready from th
 |---|---|
 | `needs` | the steps that must be done first |
 | `check` | a command run after the step. Non-zero runs the step again, with the output as the failure report. Checks never prompt. |
-| `back_to` | an upstream step with one agent. Blocker or major findings send the work back to it. Every human step has one: the writer whose session it resumes. |
+| `back_to` | an upstream step with one agent, or a `workflow` step. Blocker or major findings send the work back to it. Every human step has one: the writer whose session it resumes. |
 | `for_each` | on a `workflow` step: a file in the change folder that lists items, such as pieces of work. The workflow runs once per item, one after another, in file order. |
 
 An agent step can also take `template`, `skills` and `model`. Rounds, budgets and tiers live in config, not in steps.
@@ -151,6 +151,8 @@ steps:
 - A round is one run of a step, whatever sent it back. A fresh count starts when a step it needs ran again, or when the developer steps in.
 - Findings still open after the last round leave the step done. They travel to the next human step, or into the PR description.
 - A check or output that still fails after the last round stops the run for the developer.
+
+**Back to a workflow step** ✅. A finding sent back to a `workflow` step lands on the first steps of the workflow it runs, those that need nothing. With `for_each`, each finding names its piece of work by ID as `item`, such as `"item": "W2"`, and only that piece runs again; the runner tells the sending agent so. A finding with no `item` isn't sent back: it travels forward to the developer. In `tdd`, the piece's red adds a test that fails for the finding, and its check holds a rerun only to the ACs whose tests it added; green, review, and then the step that sent it, run again as for any loop. Pieces don't need each other, and green's full test run keeps the others passing, so they don't run again. Adding a piece for a finding would need the planner, and steps made at run time, so it isn't built.
 
 **Human steps.** The runner opens a session in the developer's harness that resumes a fork of the `back_to` writer's session, showing the open questions and blocking findings so far. The developer is told first, in colour and by the writer, that ending the session approves the step and the run carries on. The developer and the writer talk them through, and the writer edits the document. The writer's own session stays as it was, so the headless run that folds in the changes doesn't carry the whole conversation. Ending the session is the approval:
 - **Files changed:** they're committed as the developer's, and the writer runs once more, headless, to fold them in. The steps that need it run again, and the run comes back to the human step only if something new is open.
@@ -528,6 +530,7 @@ The design is §15. The decisions behind it were made on 2026-12-01: the engine 
 - What the pack's first spec-to-test workflow needed from the engine (2026-12-05):
   - ✅ Workflows are folders, each with a `diagram.md` that `jungle check` generates and holds to its YAML (§4).
   - ✅ Skills pinned to their original repo's commit in config, rather than copied into the pack (§6). The designer may write a layer's `skills/` and its pins, so it no longer asks to.
+  - ✅ `back_to` a `workflow` step: a verifier's finding for one piece of work sends that piece round red → green → review again (§4). The example `tdd_red.py` accepts a rerun that adds one failing test; the org's copy needs the same change.
 - **Done when:**
   - on a clean laptop, a developer goes from nothing to a PR in an onboarded repo with the install, a login and `jungle run`, with the minutes reported;
   - in a scratch GitHub org, an architect runs `jungle init`, and a team onboards two repos with `jungle init <url>`, both seeded into the wiki and merged, with time and cost reported;

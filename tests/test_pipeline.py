@@ -347,6 +347,28 @@ def test_for_each_runs_pieces_in_file_order_with_the_ac_check(repo, workflows):
     assert [x["step"] for x in record(out) if "usd" in x][-3:] == ["build/W2/red", "build/W2/green", "build/W2/review"]
 
 
+def test_a_finding_goes_back_to_its_piece_of_work_which_is_built_again(repo, workflows):
+    workflows("build", [{"id": "plan", "agent": "dev_green"}, {"id": "build", "workflow": "tdd", "needs": ["plan"], "for_each": "plan.md"},
+                        {"id": "verify", "agent": "reviewer", "needs": ["build"], "back_to": "build"}])
+    sub_test = "from calc import sub\n\ndef test_ac_2_sub():\n    assert sub(3, 2) == 1\n"
+    not_met = {"severity": "blocker", "item": "W2", "issue": "AC-2: sub(1, 3) is 2, not -2"}
+    run, calls = fake({
+        "dev_green": [{"files": {"changes/add-numbers/plan.md": PLAN}}, GREEN,
+                      {"files": {"src/calc.py": CALC_SRC + "\ndef sub(a, b):\n    return abs(a - b)\n"}},
+                      {"files": {"src/calc.py": CALC_SRC + "\ndef sub(a, b):\n    return a - b\n"}}],
+        "dev_red": [{"files": {"tests/test_add.py": "def test_ac_1_add():\n    from calc import add\n    assert add(2, 3) == 5\n"}},
+                    {"files": {"tests/test_sub.py": sub_test}},
+                    {"files": {"tests/test_sub.py": sub_test + "\ndef test_ac_2_negative():\n    assert sub(1, 3) == -2\n"}}],
+        "reviewer": [OK, OK, {"output": {"status": "done", "summary": "AC-2 not met", "findings": [not_met]}}, OK, OK]})
+    out = go(repo, run, workflow="build")
+    assert out["status"] == "done", out["reason"]
+    assert [x["step"] for x in record(out) if "usd" in x][-5:] == ["verify", "build/W2/red", "build/W2/green", "build/W2/review", "verify"]
+    assert sum(x.get("step") == "build/W1/red" for x in record(out)) == 1  # the piece with no finding isn't built again
+    verify, red = [c.prompt for c in calls if c.name == "reviewer"][2], [c.prompt for c in calls if c.name == "dev_red"][2]
+    assert "give each one its piece's ID, such as W2, as `item`" in verify
+    assert "Your piece of work is W2" in red and "verify sent this back" in red and "sub(1, 3) is 2, not -2" in red
+
+
 def test_items(tmp_path):
     p = tmp_path / "plan.md"
     p.write_text(PLAN)

@@ -218,8 +218,9 @@ def check_workflow(path: Path, repo=".") -> tuple[list[str], list[str]]:
     for sid, s in steps.items():
         if text(s.get("back_to")) and s["back_to"] not in pipeline.ancestors(sid, deps):
             errs.append(f"step {sid}: back_to must name a step it needs, directly or further back, not {s['back_to']!r}")
-        elif text(s.get("back_to")) and not text(steps[s["back_to"]].get("agent")):
-            errs.append(f"step {sid}: back_to must name a step with one agent, whose session can be resumed")
+        elif text(s.get("back_to")) and not text(steps[s["back_to"]].get("agent")) and ("human" in s or "workflow" not in steps[s["back_to"]]):
+            errs.append(f"step {sid}: back_to must name a step with one agent, whose session can be resumed"
+                        + ("" if "human" in s else ", or a workflow step, whose pieces of work it sends findings back to"))
     if calls_itself(path, repo):
         errs.append("the workflow calls itself, through its own steps or another workflow's")
     if errs:
