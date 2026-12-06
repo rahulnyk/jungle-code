@@ -79,6 +79,46 @@ def test_ac_16_only_the_librarian_opts_out():
     assert "#" in lines[n] or lines[n - 1].startswith("#")  # a YAML comment says why
 
 
+def _flat(text):
+    return " ".join(text.split())  # prompts wrap lines; the asserts don't care where
+
+
+def test_ac_8_reviewer_reports_a_conflict_with_the_wiki_as_major():
+    p = _flat(roles.load_agent("reviewer", jungle.ROOT).prompt)
+    assert "a standard or decision in the wiki, where it has one" in p
+    assert "major" in p.split("a standard or decision in the wiki, where it has one")[1].split("Severity:")[0]
+    assert "by its path" in p
+
+
+def test_ac_9_critic_judges_conformance_to_the_wiki():
+    p = _flat(roles.load_agent("critic", jungle.ROOT).prompt)
+    assert "a standard or decision in the wiki, where it has one" in p
+    after = p.split("a standard or decision in the wiki, where it has one")[1].split("Severity:")[0]
+    assert "conform" in p and "major" in after and "by its path" in p
+
+
+def test_ac_10_critic_keeps_the_code_winning_for_todays_system_only():
+    p = _flat(roles.load_agent("critic", jungle.ROOT).prompt)
+    sentences = p.split(". ")
+    wins = [s for s in sentences if "the code wins" in s]
+    rule = [s for s in sentences if "a standard or decision in the wiki, where it has one" in s]
+    assert any("where they disagree, the code wins" in s and "today's system" in s for s in wins)
+    assert rule and not any("the code wins" in s for s in rule)  # the code doesn't override a standard or decision
+
+
+def test_ac_11_reference_says_every_step_is_told_the_wiki_is_binding():
+    ref = (jungle.ROOT / "skills" / "jungle-design" / "reference.md").read_text()
+    para = _flat(ref.split("### What every step is told")[1].split("\n### ")[0])
+    assert "binding" in para and "needn't repeat" in para and "binding: false" in para
+
+
+def test_ac_12_the_core_agents_pass_check_with_the_wiki_rule():
+    for name in ("reviewer", "critic"):
+        path = jungle.ROOT / "agents" / f"{name}.md"
+        assert jungle.check_agent(path) == [], name
+        assert "a standard or decision in the wiki, where it has one" in _flat(roles.read_agent(path).prompt), name
+
+
 def test_bad_workflow(tmp_path):
     w = write(tmp_path / "w.yaml", """
         name: w
