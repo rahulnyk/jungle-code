@@ -32,7 +32,7 @@ Consumes `roles.load_agent(agent, self.wt).binding` (bool) and `wiki / "standard
 - `binding: false`: "The wiki's {types} are guidance: they say how the system should work. If the work departs from one, flag it as a question citing the page by its path, and carry on. Where the wiki and the code disagree on how the system works today, the code wins."
 - `types` empty: today's last sentence, "Where the wiki and the code disagree, the code wins."
 
-One offline test with `fake()` points `$JUNGLE_PACK` at a tmp folder with the page folders (as at `tests/test_pipeline.py:487`), takes the paragraph from "The team's wiki" to the next blank line, and asserts, with `dev_green` for the default and `librarian` (W1) for `binding: false`:
+One offline test with `fake()` points `$JUNGLE_PACK` at a tmp folder that holds only the page folders (a tmp pack has no agents, so both agents must be core ones, found in the engine's `agents/`), takes the paragraph from "The team's wiki" to the next blank line, and asserts, with `reviewer` for the default and `librarian` (W1) for `binding: false`:
 - both folders: "The wiki's standards and decisions are binding: follow them."; "don't work around it: raise a blocker or major finding, or a question, citing the page by its path"; "the code doesn't override it"; "how the system works today, the code wins".
 - `decisions/` only: "The wiki's decisions are binding"; "standards" absent.
 - `standards/` only: "The wiki's standards are binding"; "decisions" absent.
