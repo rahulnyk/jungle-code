@@ -69,6 +69,8 @@ def check_agent(path: Path, repo=".") -> list[str]:
         errs.append(f"tools must be one of {sorted(roles.TOOLS)}, not {a.tools!r}")
     if not a.prompt:
         errs.append("the prompt is empty")
+    if not isinstance(a.binding, bool):
+        errs.append(f"binding must be true or false, not {a.binding!r}")
     return errs + missing_skills("skills", a.skills, repo)
 
 

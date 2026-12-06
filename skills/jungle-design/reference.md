@@ -49,6 +49,7 @@ You are a code reviewer. ...
 | `budget_usd` | no, 1 | the most one attempt may spend |
 | `max_turns` | no, 30 | the most turns one attempt may take |
 | `skills` | no, [] | skill names; each must be in a layer's `skills/`, or pinned in config's `skills:` |
+| `binding` | no, true | `true` or `false`: whether the wiki's standards and decisions bind this agent. `false` is for an agent that edits those pages, as the librarian does. |
 
 Unknown fields are errors, so a typo can't silently do nothing. Keep the prompt short and specific: what the agent is, what it may touch, and what it finishes with. The target repo's `AGENTS.md` (or `CLAUDE.md`) supplies the repo's conventions, and the runner adds the rest to every prompt (see *What every step is told* below), so don't repeat either here.
 

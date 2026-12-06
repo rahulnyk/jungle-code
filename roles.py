@@ -33,6 +33,7 @@ class Role:
     budget_usd: float = 1.0
     max_turns: int = 30
     skills: list[str] = field(default_factory=list)  # checked by `jungle check`; loaded per step from Phase 1
+    binding: bool = True  # whether the wiki's standards and decisions bind this agent; checked by `jungle check`
 
 
 def frontmatter(text: str) -> tuple[str | None, str]:

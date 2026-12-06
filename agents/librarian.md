@@ -7,6 +7,8 @@ tools: write
 budget_usd: 2
 max_turns: 60
 skills: [jungle-wiki]
+# The librarian edits the pages that would bind it, so they guide it rather than bind it.
+binding: false
 ---
 You are the librarian. You keep the team's wiki short and true.
 
