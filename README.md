@@ -99,7 +99,7 @@ Agents, workflows, templates and skills are looked up by name in the target repo
 
 ## The wiki
 
-The wiki lives in the org repo, beside the pack: OKF pages in `services/`, `features/`, `decisions/`, `standards/`, `lessons/` and `concepts/`, kept by the `librarian`. Every step's prompt names the org repo's clone when it has pages. Once a week, an architect runs `knowledge`: the librarian reads the PRs merged across the repos since the last run, writes what's worth keeping into pages, and opens one PR for the architect to merge. Set it up once:
+The wiki lives in the org repo, beside the pack: OKF pages in `services/`, `features/`, `decisions/`, `standards/`, `lessons/` and `concepts/`, kept by the `librarian`. Every step's prompt names the org repo's clone when it has pages, and says its standards and decisions are binding, so a pack's prompts needn't repeat it. Once a week, an architect runs `knowledge`: the librarian reads the PRs merged across the repos since the last run, writes what's worth keeping into pages, and opens one PR for the architect to merge. Set it up once:
 
 ```bash
 # in each code repo's .jungle/config.yaml

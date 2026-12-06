@@ -130,7 +130,7 @@ Steps share two things, and nothing else:
 
 ### What every step is told
 
-The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the record of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if the org repo has page folders, and to cite the pages it relies on by their path, such as `[payments](services/payments.md)`; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
+The runner builds each agent's prompt from: the change folder and its intent; for a piece of work, the piece's text (also in `.jungle/out/item.md`); the record of each step it needs; the template, to be written to `changes/<id>/<the template's file name>`, or, for an agent that only reads, as its rubric; where the wiki is, if the org repo has page folders, and to cite the pages it relies on by their path, such as `[payments](services/payments.md)`; that the wiki's standards and decisions are binding (where it has them): where the work can't follow one, the agent raises a blocker or major finding, or a question, citing the page, and the code doesn't override it, so a pack's prompts needn't repeat the rule, and `binding: false` opts an agent out; the step's `check`, with the repo's `paths` and test command; the skills to use; the step output and the rule for questions; and on a rerun, why it's running again and a line per earlier round.
 
 ### Items for `for_each`
 
