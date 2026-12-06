@@ -686,9 +686,16 @@ class Runner:
                 parts.append(f"Fill in this template and write the result to {folder}/{Path(t).name}. Keep every heading; a "
                              f"`<!-- N words -->` on a heading caps the words under it, and the runner checks both:\n\n{body}")
         if any((wiki := roles.pack(self.wt)).joinpath(f"{t.stem}s").is_dir() for t in (ROOT / "templates/wiki").glob("*.md")):
+            types = " and ".join(t for t in ("standards", "decisions") if (wiki / t).is_dir())
+            today = "Where the wiki and the code disagree on how the system works today, the code wins."
+            rule = (f"The wiki's {types} are binding: follow them. Where the work can't follow one, don't work around it: "
+                    "raise a blocker or major finding, or a question, citing the page by its path. A conflict with one is a "
+                    f"finding, and the code doesn't override it. {today}" if roles.load_agent(agent, self.wt).binding else
+                    f"The wiki's {types} are guidance: they say how the system should work. If the work departs from one, "
+                    f"flag it as a question citing the page by its path, and carry on. {today}")
             parts.append(f"The team's wiki is in {wiki}. Read the pages that bear on this change, and cite "
                          "the ones you rely on by their path from the wiki's root, such as [payments](services/payments.md). "
-                         "Where the wiki and the code disagree, the code wins.")
+                         + (rule if types else "Where the wiki and the code disagree, the code wins."))
         if sk := [*s.get("skills", []), *roles.load_agent(agent, self.wt).skills]:
             parts.append(f"Use these skills: {', '.join(dict.fromkeys(sk))}.")
         if c := s.get("check"):
