@@ -131,7 +131,7 @@ A workflow is a list of steps in YAML. The runner works out what's ready from th
 An agent step can also take `template`, `skills` and `model`. Rounds, budgets and tiers live in config, not in steps.
 
 ```yaml
-# jungle_pack/workflows/tdd.yaml: one piece of work
+# jungle_pack/workflows/tdd/workflow.yaml: one piece of work
 name: tdd
 steps:
   - id: red
@@ -179,7 +179,9 @@ steps:
 - **`data` is loose.** Its keys are whatever the producer says they are, documented in the producer's own file: the agent's prompt, or the script's header. The runner passes it on and never reads it.
 - There's no other shared state: steps share only these records and the files in git.
 
-**Scripts.** Any `run` step or `check` can be a script, and a workflow's scripts live beside it, in whichever layer it's in. The contract:
+**A workflow is a folder** ✅, `workflows/<name>/`: `workflow.yaml`, the scripts it ships, and `diagram.md`, a Mermaid flowchart of its steps. `jungle check <workflow.yaml> --mermaid` generates the diagram from the YAML, and `jungle check` fails when they differ, as it fails a document that doesn't fit its template, so the diagram can't drift. A script that several workflows share, such as the wiki workflows' `wiki_pages.py`, sits in `workflows/` beside their folders, and they call it as `$JUNGLE_WORKFLOW_DIR/../wiki_pages.py`. A pack written before folders may still have a workflow as a file, `workflows/<name>.yaml`, with no diagram; it runs as before. A layer with both a file and a folder of one name is an error, so neither shadows the other unnoticed.
+
+**Scripts.** Any `run` step or `check` can be a script, and a workflow's scripts live in its folder, in whichever layer it's in. The contract:
 
 | | |
 |---|---|
@@ -523,6 +525,8 @@ The design is §15. The decisions behind it were made on 2026-12-01: the engine 
 - ✅ At `jungle run`'s start, the prerequisite check (in the adapter) and the `engine:` warning.
 - ✅ `jungle init`, in both modes, with its setup procedure in `skills/jungle-design/`. `wiki-seed` adds its repo to `repos:`.
 - ✅ §10, README and reference.md describe the org repo in place of the wiki repo.
+- What the pack's first spec-to-test workflow needed from the engine (2026-12-05):
+  - ✅ Workflows are folders, each with a `diagram.md` that `jungle check` generates and holds to its YAML (§4).
 - **Done when:**
   - on a clean laptop, a developer goes from nothing to a PR in an onboarded repo with the install, a login and `jungle run`, with the minutes reported;
   - in a scratch GitHub org, an architect runs `jungle init`, and a team onboards two repos with `jungle init <url>`, both seeded into the wiki and merged, with time and cost reported;

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """What merged into each of `repos:` since the wiki last took it in, for the librarian, in the org repo.
 
-    run: python3 "$JUNGLE_WORKFLOW_DIR/wiki_merged.py"          # knowledge: what merged since the last run
-    run: python3 "$JUNGLE_WORKFLOW_DIR/wiki_merged.py" --seed   # wiki-seed: where the seed read the repo it names
+    run: python3 "$JUNGLE_WORKFLOW_DIR/../wiki_merged.py"          # knowledge: what merged since the last run
+    run: python3 "$JUNGLE_WORKFLOW_DIR/../wiki_merged.py" --seed   # wiki-seed: where the seed read the repo it names
 
 Each run writes $JUNGLE_CHANGE_DIR/merged.md: a `## <repo> @ <commit>` heading per repo, the commit it read up to,
 and under it a line per commit merged since the last run (a merged PR, on the main branch's first-parent line).

@@ -4,7 +4,8 @@ The formats of the files that make up the pack, for people and for the `designer
 
 ```bash
 jungle check                      # every agent and workflow the repo you're in can use, with its path
-jungle check .jungle/workflows/spec.yaml   # one file; a workflow also prints its step graph
+jungle check .jungle/workflows/spec/workflow.yaml             # one file; a workflow also prints its step graph
+jungle check .jungle/workflows/spec/workflow.yaml --mermaid   # writes the workflow's diagram.md
 ```
 
 ## Where files live
@@ -51,12 +52,14 @@ You are a code reviewer. ...
 
 Unknown fields are errors, so a typo can't silently do nothing. Keep the prompt short and specific: what the agent is, what it may touch, and what it finishes with. The target repo's `AGENTS.md` (or `CLAUDE.md`) supplies the repo's conventions, and the runner adds the rest to every prompt (see *What every step is told* below), so don't repeat either here.
 
-## Workflows: `workflows/<name>.yaml`
+## Workflows: `workflows/<name>/`
+
+A workflow is a folder: `workflow.yaml`, its steps; the scripts it ships, such as a check; and `diagram.md`, a Mermaid flowchart of its steps. `jungle check <workflow.yaml> --mermaid` writes the diagram, and `jungle check` fails when it doesn't match `workflow.yaml`, so it can't drift. Write every workflow as a folder. A script that several workflows share sits in `workflows/` beside their folders, called as `$JUNGLE_WORKFLOW_DIR/../<script>.py`, as the core wiki workflows call `wiki_pages.py`. A pack written before folders may still have a workflow as a file, `workflows/<name>.yaml`, with no diagram; it runs as before, and moving it into a folder is a rename. A layer with both a file and a folder of the same name is an error: delete one.
 
 A workflow is a list of steps. `needs` says which steps must finish first, and steps that don't need each other run side by side. Loops come from `check` and `back_to`, and are bounded by `rounds` in config. There are no conditions or expressions.
 
 ```yaml
-name: spec                     # the file name without .yaml
+name: spec                     # the folder's name
 description: Requirements, written and critiqued before the developer sees them.
 steps:
   - id: prd
@@ -137,7 +140,7 @@ An item is a heading that starts with its ID, a capital letter or letters and a 
 
 Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must need to see it, it must be plain data with a fixed meaning, and a `run` step mustn't already cover it.
 
-`jungle check` rejects unknown fields, names that don't exist, `needs` that wait on each other in a cycle, a `back_to` that isn't upstream or doesn't name a single agent, a human step without `back_to`, `for_each` anywhere but a `workflow` step, a `check` or `back_to` on a `workflow` step, and a workflow that calls itself. It prints the graph with a number per wave of steps that wait on the same things (the runner still takes them one at a time):
+`jungle check` rejects unknown fields, names that don't exist, `needs` that wait on each other in a cycle, a `back_to` that isn't upstream or doesn't name a single agent, a human step without `back_to`, `for_each` anywhere but a `workflow` step, a `check` or `back_to` on a `workflow` step, and a workflow that calls itself. It fails a folder workflow whose `diagram.md` isn't what `--mermaid` would write. It prints the graph with a number per wave of steps that wait on the same things (the runner still takes them one at a time):
 
 ```
   1. red: dev_red  [check]
@@ -158,7 +161,7 @@ A check is a command on a step, in the workflow, never in the agent: the same ag
 
 ### Scripts
 
-A `run` step or a `check` can call a script that ships with the workflow, in the workflow's own folder. Start from [script_template.py](script_template.py) and call it as `python3 "$JUNGLE_WORKFLOW_DIR/<name>.py"`. The example pack's `jungle_pack/workflows/tdd_red.py` is a worked example: it runs `jungle gate --only tests --expect fail`, then checks that every `AC-n` in the piece of work has a failing test named with it.
+A `run` step or a `check` can call a script that ships with the workflow, in the workflow's own folder. Start from [script_template.py](script_template.py) and call it as `python3 "$JUNGLE_WORKFLOW_DIR/<name>.py"`. The example pack's `jungle_pack/workflows/tdd/tdd_red.py` is a worked example: it runs `jungle gate --only tests --expect fail`, then checks that every `AC-n` in the piece of work has a failing test named with it.
 
 The contract every script can rely on:
 

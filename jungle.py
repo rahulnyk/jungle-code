@@ -3,6 +3,7 @@
     jungle run <id | "task"> [--workflow tdd] [--no-chat]   # start or continue a change, from its repo
     jungle cost [<id>] [--by agent|model|step|workflow]     # what changes cost, from their run records
     jungle check [file ...]                  # no files: every agent and workflow this repo can use
+    jungle check <workflow.yaml> --mermaid   # writes its diagram.md, a Mermaid flowchart of its steps
     jungle check <doc> --template t          # a document's sections and word caps, from its template
     jungle gate --only tests --expect fail   # a step's `check`: what changed, and the tests
     jungle gate --except tests --expect pass # anything but tests/; .gitignore keeps .env, .venv/ and the like out
@@ -10,9 +11,9 @@
     jungle sync                              # refreshes the clones of the org repo and repos:, and prints where they are
     jungle init [<org repo URL>]             # sets up the org repo, in an empty folder; or onboards the repo you're in
 
-`check` validates agent files (agents/*.md) and workflow files (workflows/*.yaml), and prints each
-workflow's step graph. Names are looked up in the repo's .jungle/, then the pack, then jungle-code.
-The formats are in skills/jungle-design/reference.md.
+`check` validates agent files (agents/*.md) and workflows (workflows/<name>/workflow.yaml, or workflows/<name>.yaml),
+prints each workflow's step graph, and holds a folder workflow's diagram.md to it; `--mermaid` writes the diagram.
+Names are looked up in the repo's .jungle/, then the pack, then jungle-code. The formats are in skills/jungle-design/reference.md.
 """
 import asyncio
 import argparse
@@ -88,11 +89,11 @@ def calls_itself(path: Path, repo) -> bool:
     seen, todo = set(), calls(path)
     while todo:
         name = todo.pop()
-        if name == path.stem:
+        if name == roles.workflow_name(path):
             return True
         if name not in seen:
             seen.add(name)
-            todo |= calls(p) if (p := roles.find(repo, "workflows", f"{name}.yaml")) else set()
+            todo |= calls(p) if (p := roles.workflow(repo, name)) else set()
     return False
 
 
@@ -117,7 +118,7 @@ def check_step(s: dict, where: str, repo) -> list[str]:
         if "template" in s and not roles.find(repo, "templates", str(s["template"])):
             errs.append(f"{where}: no template {s['template']!r} in any templates/")
         errs += missing_skills(where, s.get("skills", []), repo)
-    elif t == "workflow" and not (text(s[t]) and roles.find(repo, "workflows", f"{s[t]}.yaml")):
+    elif t == "workflow" and not (text(s[t]) and roles.workflow(repo, s[t])):
         errs.append(f"{where}: no workflow {s[t]!r} in any workflows/")
     elif t in ("run", "human") and not text(s[t]):
         errs.append(f"{where}: `{t}` must say {'the command to run' if t == 'run' else 'what the developer does'}")
@@ -143,6 +144,37 @@ def describe(s: dict) -> str:
     return f"{s['id']}: {line}" + (f"  [{'; '.join(tags)}]" if tags else "")
 
 
+SHAPES = {"agent": '["{}"]', "run": '[/"{}"/]', "workflow": '[["{}"]]', "human": '(["{}"])'}
+
+
+def diagram(wf: dict) -> str:
+    """A folder workflow's diagram.md, generated from its workflow.yaml: the steps as a Mermaid flowchart, top down,
+    with `needs` as arrows and `back_to` as dotted ones."""
+    node = {s["id"]: "s_" + re.sub(r"\W", "_", s["id"]) for s in wf["steps"]}
+    lines = []
+    for s in wf["steps"]:
+        t = next(t for t in STEP_TYPES if t in s)
+        what = ", ".join(agent_names(s)) if t == "agent" else f"workflow {s[t]}" if t == "workflow" else t
+        what += (f", for each item in {s['for_each']}" if "for_each" in s else "") + (" · check" if "check" in s else "")
+        label = f"{s['id']}<br>{what}".replace('"', "#quot;")
+        lines.append(f"    {node[s['id']]}{SHAPES[t].format(label)}")
+    lines += [f"    {node[n]} --> {node[s['id']]}" for s in wf["steps"] for n in needs(s)]
+    lines += [f"    {node[s['id']]} -.->|back to| {node[s['back_to']]}" for s in wf["steps"] if "back_to" in s]
+    return (f"# {wf['name']}\n\n{wf.get('description') or ''}\n\n<!-- Generated from workflow.yaml by `jungle check "
+            "<workflow.yaml> --mermaid`; `jungle check` fails when it doesn't match. -->\n\n```mermaid\nflowchart TD\n"
+            + "\n".join(lines) + "\n```\n")
+
+
+def check_diagram(path: Path, write: bool) -> list[str]:
+    """A folder workflow's diagram.md must be what its workflow.yaml generates; `write` writes it first."""
+    if path.name != "workflow.yaml":
+        return ["only a folder workflow, workflows/<name>/workflow.yaml, has a diagram"] if write else []
+    want, d = diagram(yaml.safe_load(path.read_text())), path.parent / "diagram.md"
+    if write:
+        d.write_text(want)
+    return [] if d.is_file() and d.read_text() == want else [f"{d.name} doesn't match it; run jungle check {path} --mermaid"]
+
+
 def check_workflow(path: Path, repo=".") -> tuple[list[str], list[str]]:
     """Returns (errors, the step graph as lines). Steps with the same number can run side by side."""
     try:
@@ -152,8 +184,8 @@ def check_workflow(path: Path, repo=".") -> tuple[list[str], list[str]]:
     if not isinstance(wf, dict) or not isinstance(wf.get("steps"), list) or not wf["steps"]:
         return ["a workflow needs a name and a list of steps"], []
     errs = []
-    if wf.get("name") != path.stem:
-        errs.append(f"name {wf.get('name')!r} doesn't match the file name")
+    if wf.get("name") != roles.workflow_name(path):
+        errs.append(f"name {wf.get('name')!r} doesn't match its folder's or file's name")
     if unknown := set(wf) - {"name", "description", "steps"}:
         errs.append(f"unknown field(s): {sorted(unknown)}")
     steps = {}
@@ -217,11 +249,12 @@ def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: st
 
 def visible(repo) -> list[Path]:
     """Every agent and workflow the repo can use."""
-    return [*roles.every(repo, "agents", "*.md").values(), *roles.every(repo, "workflows", "*.y*ml").values()]
+    return [*roles.every(repo, "agents", "*.md").values(), *roles.workflows(repo).values()]
 
 
-def check(files: list[Path]) -> bool:
-    """Prints a line per problem, or `ok` and any step graph. Returns True if every file passed."""
+def check(files: list[Path], mermaid: bool = False) -> bool:
+    """Prints a line per problem, or `ok` and any step graph. Returns True if every file passed. `mermaid` writes each
+    folder workflow's diagram.md."""
     ok = True
     for f in files:
         try:
@@ -229,6 +262,7 @@ def check(files: list[Path]) -> bool:
                 errs, graph = check_agent(f), []
             elif f.suffix in (".yaml", ".yml"):
                 errs, graph = check_workflow(f)
+                errs = errs or check_diagram(f, mermaid)
             else:
                 errs, graph = ["can't check this kind of file; give an agent (.md) or a workflow (.yaml)"], []
         except TypeError as e:  # a list or mapping where a name belongs, e.g. `tools: [read]`
@@ -247,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("check", help="validate agent and workflow files")
     c.add_argument("files", nargs="*", type=Path, help="default: every agent and workflow this repo can use")
     c.add_argument("--template", help="check the files as documents against this template")
+    c.add_argument("--mermaid", action="store_true", help="write each folder workflow's diagram.md from its workflow.yaml")
     g = sub.add_parser("gate", help="check what a step changed, and whether the tests pass or fail")
     g.add_argument("--only", nargs="+", metavar="DIR", help="the only directories the step may change")
     g.add_argument("--except", nargs="+", default=[], dest="exclude", metavar="DIR",
@@ -293,7 +328,9 @@ def main(argv: list[str] | None = None) -> int:
         errs = [f"{f}: {e}" for f in a.files for e in pipeline.doc_errors(f, t)]
         print(*errs or ["ok"], sep="\n")
         return 1 if errs else 0
-    return 0 if check(a.files or [Path(shown(p)) for p in visible(".")]) else 1
+    if a.mermaid and not a.files:
+        ap.error("--mermaid needs the workflow.yaml files to draw")
+    return 0 if check(a.files or [Path(shown(p)) for p in visible(".")], a.mermaid) else 1
 
 
 def sync(cwd: str) -> int:
@@ -369,7 +406,7 @@ def run(a) -> int:
     if bad := [m for m in a.model if "=" not in m] + sorted(set(models) - {Path(n).stem for n in roles.every(repo, "agents", "*.md")}):
         print(f"--model takes AGENT=MODEL for an agent this repo can use: {bad}")
         return 1
-    if errs := [f"{shown(p)}: {e}" for p in roles.every(repo, "workflows", "*.y*ml").values() for e in check_workflow(p, repo)[0]]:
+    if errs := [f"{shown(p)}: {e}" for p in roles.workflows(repo).values() for e in check_workflow(p, repo)[0]]:
         print(*errs, "Fix these with `jungle check` first.", sep="\n")
         return 1
     out = pipeline.run(".", a.change, a.workflow, a.no_chat, models)

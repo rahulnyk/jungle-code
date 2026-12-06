@@ -270,7 +270,7 @@ def items(path: Path) -> list[tuple[str, str]]:
 
 def load_workflow(name: str, repo) -> tuple[dict, Path]:
     """The workflow, and the folder it's in, where its scripts are."""
-    if not (p := roles.find(repo, "workflows", f"{name}.yaml")):
+    if not (p := roles.workflow(repo, name)):
         raise SystemExit(f"no workflow {name!r} in .jungle/workflows/, the pack's workflows/ or jungle-code's; "
                          "a repo's own must be committed")
     return yaml.safe_load(p.read_text()), p.parent

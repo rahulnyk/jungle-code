@@ -104,6 +104,32 @@ def every(repo, kind: str, pattern: str = "*") -> dict[str, Path]:
     return found
 
 
+def workflow_in(layer: Path, name: str) -> Path | None:
+    """A layer's workflow: its folder's `workflows/<name>/workflow.yaml`, or the file `workflows/<name>.yaml`. With both,
+    it refuses to choose, so neither shadows the other unnoticed."""
+    folder, file = layer / "workflows" / name / "workflow.yaml", layer / "workflows" / f"{name}.yaml"
+    if folder.is_file() and file.is_file():
+        raise SystemExit(f"workflow {name!r} is both {file} and {folder}; delete one")
+    return folder if folder.is_file() else file if file.is_file() else None
+
+
+def workflow(repo, name: str) -> Path | None:
+    return next((p for d in layers(repo) if (p := workflow_in(d, name))), None)
+
+
+def workflows(repo) -> dict[str, Path]:
+    """{name: its workflow.yaml or <name>.yaml} for every workflow `repo` can use, first match wins."""
+    found = {}
+    for d in reversed(layers(repo)):
+        w = d / "workflows"
+        found |= {n: workflow_in(d, n) for n in sorted({p.stem for p in w.glob("*.yaml")} | {p.parent.name for p in w.glob("*/workflow.yaml")})}
+    return found
+
+
+def workflow_name(path: Path) -> str:
+    return path.parent.name if path.name == "workflow.yaml" else path.stem
+
+
 def load_agent(name: str, repo=".") -> Role:
     path = find(repo, "agents", f"{name}.md")
     if path is None:

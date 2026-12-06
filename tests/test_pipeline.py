@@ -50,7 +50,7 @@ def repo(tmp_path, monkeypatch):
 
 @pytest.fixture
 def workflows(repo):
-    """Commit test workflows to the repo's .jungle/workflows/; tdd.yaml comes from jungle-code."""
+    """Commit test workflows to the repo's .jungle/workflows/; tdd comes from jungle-code."""
     d = repo / ".jungle/workflows"
     d.mkdir()
 
@@ -113,7 +113,7 @@ def test_happy_path(repo):
     assert log(out) == ["agent-harness: green: dev_green did it", "agent-harness: red: dev_red did it",
                         "dev: add-numbers: the intent"]  # a review changes no files, so it leaves no commit; the record has it
     red, review = calls[0].prompt, calls[2].prompt
-    assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/jungle_pack/workflows/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.json" in red
+    assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/jungle_pack/workflows/tdd/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.json" in red
     assert "- red (dev_red): dev_red did it" in review and "- green (dev_green): dev_green did it" in review
     lines = [x for x in record(out) if "usd" in x]
     assert [(x["step"], x["round"], x["cause"], x["session"]) for x in lines] == [
