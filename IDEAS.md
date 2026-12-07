@@ -52,3 +52,4 @@ Seen on 2026-12-02, setting up an org repo and seeding its standards. Engine cha
 - A Gemini CLI adapter after Codex, then CI running the scheduled workflows.
 - Dashboards: all three harnesses export OpenTelemetry, so they can feed Langfuse. The ledger stays the record.
 - An OS keychain, if environment variables stop being enough for token-based MCP servers.
+- Have `jungle gate` run a repo's tests without `JUNGLE_BASE` and `JUNGLE_HEAD`, if a pack's tests ever read them. Today `tests/conftest.py` drops them for this repo's own tests.
