@@ -59,5 +59,10 @@ Test: substring asserts on `roles.load_agent("reviewer").prompt`, `roles.load_ag
 - AC-11: `skills/jungle-design/reference.md`, "What every step is told", says the same, including that a pack's prompts needn't repeat it.
 - AC-12: `uv run jungle check` and `uv run pytest -q` pass.
 
+### W4: move the test environment guard into tests/
+Modifies `conftest.py` (removed), `tests/conftest.py` (new), `IDEAS.md`.
+Moves the root `conftest.py` to `tests/conftest.py`, unchanged: it drops `JUNGLE_BASE` and `JUNGLE_HEAD` from the tests' environment, because `jungle gate` leaks the step's values into them. Adds a line under *Later* in `IDEAS.md`: have `jungle gate` run a repo's tests without those variables, if a pack's tests ever read them. No test: the full suite passing from `tests/` is the check.
+- AC-12: `uv run jungle check` and `uv run pytest -q` pass.
+
 ## Open questions
 None.

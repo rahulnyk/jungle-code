@@ -33,4 +33,5 @@ Ready. 16 ACs: 16 met, 0 not met, 0 unverified. The one thing to look at first i
   - A human step resumes the earlier agent's session (pipeline.py:658), so it keeps the prompt that session already had. I read the code and did not run it.
 
 ## Open questions
-- Should `conftest.py` move to `tests/conftest.py`, or be replaced by a gate-side fix? Proposed answer: move it in a later piece that may edit `tests/`, and note the gate-side idea in IDEAS.md.
+- Settled with the developer: `conftest.py` moves to `tests/conftest.py` (plan piece W4), and the gate-side fix goes in IDEAS.md, not built now.
+- Settled: the AC-4 and AC-5 tests stay as they are; each pins today's paragraph and the case beside it.
