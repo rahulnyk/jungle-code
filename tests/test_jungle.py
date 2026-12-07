@@ -543,3 +543,12 @@ def test_an_older_engine_than_the_org_repo_needs_warns_and_carries_on(repo, work
         (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nengine: '99.0'\n")
         assert jungle.main(["run", "look again", "--workflow", "look"]) == 0
     assert f"needs jungle-code 99.0 or later, and this is {pipeline.VERSION}: run `uv tool upgrade jungle-code`" in capsys.readouterr().err
+
+
+def test_ac_12_env_guard_lives_in_tests_and_gate_leak_is_noted():
+    root = Path(__file__).resolve().parent.parent
+    assert not (root / "conftest.py").exists()
+    guard = (root / "tests" / "conftest.py").read_text()
+    assert "JUNGLE_BASE" in guard and "JUNGLE_HEAD" in guard
+    later = (root / "IDEAS.md").read_text().split("## Later", 1)[1]
+    assert "jungle gate" in later and "JUNGLE_BASE" in later
