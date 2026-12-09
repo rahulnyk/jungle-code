@@ -20,6 +20,12 @@ def write(path, text):
     return path
 
 
+def test_version(capsys):
+    with pytest.raises(SystemExit):
+        jungle.main(["--version"])
+    assert capsys.readouterr().out == f"jungle-code {pipeline.VERSION}\n"
+
+
 def test_shipped_files_pass(capsys):
     assert jungle.main(["check"]) == 0
     assert "3. review: reviewer  [back to green]" in capsys.readouterr().out
