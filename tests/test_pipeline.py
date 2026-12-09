@@ -218,6 +218,7 @@ def test_needs_input_stops_the_run(repo):
                        "dev_green": [GREEN], "reviewer": [OK]})
     out = go(repo, run)
     assert out["status"] == "stopped" and "can't reach the staging DB" in out["reason"]
+    assert out["reason"].endswith(f"then run `jungle run {out['change']}` to carry on.")  # every stop says how to go on
     again = go(repo, run, "add-numbers")
     assert again["status"] == "done", (again["reason"], [x for x in record(again) if "stop" in x or "step" in x])  # the developer sorted it out
 

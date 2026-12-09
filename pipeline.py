@@ -807,7 +807,8 @@ class Runner:
             head = git(self.wt, "rev-parse", "HEAD")
         self.rec.add(stop=e.path, reason=str(e), base=base, head=head)
         self.checkpoint()
-        return self.result("stopped", str(e))
+        then = "" if "jungle run" in str(e) else f"\nFix it in {self.wt}, or change the budget or workflow, then run `jungle run {self.change}` to carry on."
+        return self.result("stopped", str(e) + then)
 
     def stopped(self) -> dict | None:
         """The latest stop, if it was at a step and nothing has run since."""
