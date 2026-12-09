@@ -560,6 +560,7 @@ class Runner:
         summary = first_line(self.merged(path)["summary"]) or "done"
         if all(oks):  # a failed attempt's files stay uncommitted for its next round
             commit(self.wt, f"{path}: {summary}", bot=self.rec.lines[-1].get("by") != "developer")
+            self.push()
 
     async def one(self, s: dict, path: str, scope: Scope, a: str, cause: str) -> bool:
         """One attempt of one agent, or of a `run` step's command (agent `run`), recorded and checked."""
@@ -820,7 +821,7 @@ class Runner:
 
     def finish(self) -> dict:
         self.checkpoint()
-        return self.result("done", "", pr=self.open_pr())
+        return self.result("done", "", pr=self.pr(ready=True))
 
     def result(self, status: str, reason: str, **extra) -> dict:
         return {"status": status, "reason": reason, "change": self.change, "branch": self.branch, "worktree": self.wt,
@@ -830,28 +831,49 @@ class Runner:
     def checkpoint(self) -> None:
         """Where a run pauses: a human step, a stop, the end. Pushes the branch, and the record to its side ref."""
         self.rec.checkpoint()
+        self.push(record=True)
+
+    def push(self, record: bool = False) -> None:
+        """Pushes the branch after every step, so the developer can follow the run on GitHub, and opens its PR as a
+        draft at the first push. The record goes to its side ref only at checkpoints."""
         if "origin" not in git(self.wt, "remote").split():
             return
         ref = RUNS_REF + self.change
-        p = subprocess.run(["git", "push", "-q", "-u", "origin", self.branch, *([f"{ref}:{ref}"] if git_ok(self.wt, "rev-parse", "-q", "--verify", ref) else [])],
+        p = subprocess.run(["git", "push", "-q", "-u", "origin", self.branch, *([f"{ref}:{ref}"] if record and git_ok(self.wt, "rev-parse", "-q", "--verify", ref) else [])],
                            cwd=self.wt, capture_output=True, text=True)
         if p.returncode:
-            print(f"couldn't push {self.branch} and its run record: {p.stderr.strip()}")
+            print(f"couldn't push {self.branch}{' and its run record' if record else ''}: {p.stderr.strip()}")
+        else:
+            self.pr()
 
-    def open_pr(self) -> str | None:
+    def pr(self, ready: bool = False) -> str | None:
+        """The change's open PR: opened as a draft if there's none, and at the end given its final description and
+        marked ready for review. Its URL, or None without `gh` or an origin."""
         if not shutil.which("gh") or "origin" not in git(self.wt, "remote").split():
             return None
-        if git_ok(self.wt, "ls-remote", "--exit-code", "origin", self.branch) and \
-                subprocess.run(["gh", "pr", "view", self.branch], cwd=self.wt, capture_output=True).returncode == 0:
-            return None  # it has one already
+        v = gh(self.wt, "pr", "view", self.branch, "--json", "url,state", "--jq", 'select(.state == "OPEN") | .url')
+        url = v.stdout.strip() if not v.returncode else ""
+        if url and not ready:
+            return url
         intent = Path(self.wt, "changes", self.change, "intent.md").read_text()
         still = self.open_items(self.rec.outputs())  # all of it: the PR's reviewers weren't at the human step
         body = (f"Change `{self.change}`, run with jungle-code's `{self.rec.workflow}` workflow. The change folder is `changes/{self.change}/`.\n\n"
+                + ("" if ready else "**Running:** this PR follows the run, a commit per step, and is marked ready for review when it ends.\n\n")
                 + ("**Still open:**\n" + "\n".join(f"- {x}" for x in still) + "\n\n" if still else "")
                 + f"**Cost:** ${self.rec.spent():.2f} over {sum(1 for x in self.rec.lines if x.get('usd'))} agent runs.")
-        p = subprocess.run(["gh", "pr", "create", "--head", self.branch, "--title", f"{self.change}: {first_line(intent)}",
-                            "--body", body], cwd=self.wt, capture_output=True, text=True)
+        if url:
+            gh(self.wt, "pr", "edit", url, "--body", body)
+            gh(self.wt, "pr", "ready", url)  # fails harmlessly when it was never a draft
+            return url
+        new = ["pr", "create", "--head", self.branch, "--title", f"{self.change}: {first_line(intent)}", "--body", body]
+        p = gh(self.wt, *new, *([] if ready else ["--draft"]))
+        if p.returncode and not ready:  # a plan without drafts on private repos: an ordinary PR, open from the start
+            p = gh(self.wt, *new)
         return (p.stdout or p.stderr).strip()
+
+
+def gh(cwd, *args) -> subprocess.CompletedProcess:
+    return subprocess.run(["gh", *args], cwd=cwd, capture_output=True, text=True)
 
 
 def resolve(repo: str, arg: str) -> tuple[str, str | None]:

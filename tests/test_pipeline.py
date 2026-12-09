@@ -664,6 +664,24 @@ def test_run_records_ride_beside_the_change_and_continue_on_another_machine(repo
     assert pipeline.cost(str(repo)) == [("add-numbers", 4, 1.6)]  # fetched; the first run counts once
 
 
+def test_every_step_is_pushed_and_the_pr_is_a_draft_until_the_end(repo, tmp_path, monkeypatch):
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "clone", "-q", "--bare", repo, origin], check=True)
+    subprocess.run(["git", "remote", "add", "origin", origin], cwd=repo, check=True)
+    calls, url = [], "https://github.com/o/r/pull/1"
+
+    def gh(cwd, *args):  # GitHub: one PR, open once it's created
+        calls.append((args[:2], "--draft" in args, pipeline.git(origin, "log", "-1", "--format=%s", "jungle/add-numbers")))
+        made = any(c[0] == ("pr", "create") for c in calls)
+        return SimpleNamespace(returncode=0 if made or args[1] != "view" else 1, stdout=url if made else "", stderr="")
+    monkeypatch.setattr(pipeline, "gh", gh)
+    run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    assert go(repo, run)["pr"] == url
+    create = [c for c in calls if c[0] == ("pr", "create")]
+    assert len(create) == 1 and create[0][1] and create[0][2] == "red: dev_red did it"  # a draft, from red's push
+    assert [c[0] for c in calls[-2:]] == [("pr", "edit"), ("pr", "ready")]
+
+
 def test_discard_frees_the_id_and_keeps_the_cost(repo, tmp_path):
     origin = tmp_path / "origin.git"
     subprocess.run(["git", "clone", "-q", "--bare", repo, origin], check=True)
