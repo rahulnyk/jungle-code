@@ -188,7 +188,7 @@ steps:
 | | |
 |---|---|
 | Where it runs | the change's worktree, as the current directory |
-| What it's given | `JUNGLE_CHANGE` (the change ID); `JUNGLE_CHANGE_DIR` (`changes/<id>`, its documents); `JUNGLE_STEP` (the step's path, such as `build/W1/red`); `JUNGLE_IN` (`.jungle/out/`, the records of the steps before it, and `item.md`, the piece of work if there is one); `JUNGLE_OUT` (where it may write its own record); `JUNGLE_WORKFLOW_DIR` (the running workflow's folder, for the scripts beside it); `JUNGLE_BASE` (the commit before the step), and after a stop `JUNGLE_HEAD` (the stopped attempt's last commit) |
+| What it's given | `JUNGLE_CHANGE` (the change ID); `JUNGLE_CHANGE_DIR` (`changes/<id>`, its documents); `JUNGLE_STEP` (the step's path, such as `build/W1/red`); `JUNGLE_IN` (`.jungle/out/`, the records of the steps before it, and `item.md`, the piece of work if there is one); `JUNGLE_OUT` (where it may write its own record); `JUNGLE_WORKFLOW_DIR` (the running workflow's folder, for the scripts beside it); `JUNGLE_BASE` (the commit before the step), and after a stop `JUNGLE_HEAD` (the stopped attempt's last commit). The test run inside `jungle gate` isn't given them, so a repo's own tests can't mistake them for theirs. |
 | What it returns | its exit code: 0 passes. The last 4,000 characters of its output are its report. Optionally, a record at `$JUNGLE_OUT`, whose `findings` and `data` count as an agent's would. |
 | Its rules | it never prompts, never commits (the runner does), and changes nothing outside the worktree |
 
