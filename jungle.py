@@ -1,6 +1,7 @@
 """The jungle CLI.
 
     jungle run <id | "task"> [--workflow tdd] [--no-chat]   # start or continue a change, from its repo
+    jungle discard <id>                                     # close its PR, delete its branch and worktree
     jungle cost [<id>] [--by agent|model|step|workflow]     # what changes cost, from their run records
     jungle check [file ...]                  # no files: every agent and workflow this repo can use
     jungle check <workflow.yaml> --mermaid   # writes its diagram.md, a Mermaid flowchart of its steps
@@ -305,6 +306,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--workflow", help="the workflow for a new change (default: tdd, until triage exists)")
     r.add_argument("--no-chat", action="store_true", help="at a human step, take your hand edits instead of a session")
     r.add_argument("--model", action="append", default=[], metavar="AGENT=MODEL", help="override an agent's model")
+    x = sub.add_parser("discard", help="close a change's PR and delete its branch and worktree, keeping its run record")
+    x.add_argument("change", help="the change ID")
     k = sub.add_parser("cost", help="what changes cost, from the run records in the repo you're in")
     k.add_argument("change", nargs="?", help="one change only")
     k.add_argument("--by", choices=["change", "agent", "model", "step", "workflow"], default="change")
@@ -322,6 +325,9 @@ def main(argv: list[str] | None = None) -> int:
         return sync(".")
     if a.cmd == "run":
         return run(a)
+    if a.cmd == "discard":
+        print(*pipeline.discard(".", a.change), sep="\n")
+        return 0
     if a.cmd == "cost":
         rows = pipeline.cost(".", a.change, a.by)
         print(*(f"{k:<40} {n:>5} runs  ${u:>8.2f}" for k, n, u in rows), f"{'total':<40} {sum(r[1] for r in rows):>5} runs  "

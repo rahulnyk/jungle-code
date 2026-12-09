@@ -412,7 +412,7 @@ checks:
 | Credentials | the harness's own store, or the environment. Never jungle's, never a repo. |
 
 - **A run is one file,** `runs/<n>-<UTC time>.jsonl`: a header line with the SHAs of jungle-code and the pack (§7), then for each attempt a `started` line and a result line (the ledger), and a `stop` line with its reason. A repo's own `.jungle/` overrides need no SHA: the branch's commits have them.
-- **The side ref.** At a checkpoint the runner commits the change's run files on no branch, with the previous checkpoint as its parent, and pushes that commit to `refs/jungle/runs/<id>`. A normal clone or fetch doesn't bring a ref outside `refs/heads/` and `refs/tags/`, so only `jungle run`, `jungle cost` and the coach fetch `refs/jungle/runs/*`. Refs are small; deleting old ones can be added when a repo needs it.
+- **The side ref.** At a checkpoint the runner commits the change's run files on no branch, with the previous checkpoint as its parent, and pushes that commit to `refs/jungle/runs/<id>`. A normal clone or fetch doesn't bring a ref outside `refs/heads/` and `refs/tags/`, so only `jungle run`, `jungle cost` and the coach fetch `refs/jungle/runs/*`. Refs are small; deleting old ones can be added when a repo needs it. ✅ `jungle discard <id>` renames a dropped change's ref to `refs/jungle/runs/<id>.discarded-<UTC time>`, so the ID can start again and `jungle cost` still counts what it spent.
 - **Nothing that matters lives only on a laptop past a checkpoint.** Code and documents are on the pushed branch, the record on its side ref.
 
 ## 14. Commands
@@ -422,6 +422,7 @@ jungle run <id | "task"> [--workflow w]   # start or continue a change; at a hum
 jungle check [<file> ...] [--template t]  # agents and workflows; documents and wiki pages against a template
 jungle gate --only <dir> | --except <dir> --expect pass|fail   # a code step's check: scope and tests
 jungle cost [<id>] [--by …]
+jungle discard <id>                       # close its PR, delete its branch and worktree; keep its run record
 jungle design "<what you want>"            # the designer, interactively
 jungle eval <agent> [--against <ref>]      # Phase 3
 jungle sync                                # refresh the clones of the org repo and repos:, and print where they are
