@@ -1,7 +1,6 @@
 """`jungle check` on the shipped files and on broken ones, and `jungle gate`."""
 import shutil
 import subprocess
-import shlex
 import sys
 import textwrap
 from pathlib import Path
@@ -208,12 +207,6 @@ def test_gate(repo):
     ok, report = jungle.gate(str(repo), ["src"], "fail", TEST_CMD)
     assert not ok and "the tests pass" in report
     assert jungle.gate(str(repo), ["src"], "pass", TEST_CMD)[0]
-
-
-def test_the_gates_test_run_doesnt_inherit_the_steps_variables(repo, monkeypatch):
-    monkeypatch.setenv("JUNGLE_STEP", "build/W1/green")  # set by the runner for the check that runs the gate
-    leak = f"{shlex.quote(sys.executable)} -c \"import os, sys; sys.exit('JUNGLE_STEP' in os.environ)\""
-    assert jungle.gate(str(repo), None, "pass", leak, ["tests"])[0]
 
 
 def test_design_opens_the_designer_in_the_repo_with_its_skill(repo, monkeypatch):

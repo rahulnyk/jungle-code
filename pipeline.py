@@ -232,10 +232,8 @@ def doc_errors(doc: Path, template: Path) -> list[str]:
 
 def sh(cmd: str, cwd, env: dict | None = None) -> tuple[int, str]:
     """Runs a command in the target repo's environment rather than jungle's virtualenv: a `run` step, a `check`, tests.
-    The runner's `env` has the JUNGLE_* variables of the script contract (jungle-design's reference.md, *Scripts*). Those
-    this process inherited aren't passed on, so a check's test run doesn't see the step's, which a repo's own tests may
-    read (jungle-code's do); $JUNGLE_PACK, the developer's own, is."""
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV" and (k == "JUNGLE_PACK" or not k.startswith("JUNGLE_"))} | (env or {})
+    The runner's `env` has the JUNGLE_* variables of the script contract (jungle-design's reference.md, *Scripts*)."""
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | (env or {})
     mine = str(Path(sys.executable).parent)  # still on PATH, last, so `jungle gate` is found
     env["PATH"] = os.pathsep.join([p for p in env.get("PATH", "").split(os.pathsep) if p != mine] + [mine])
     p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, env=env)
