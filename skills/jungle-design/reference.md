@@ -114,7 +114,7 @@ Every step returns the same record, a JSON object, which an agent writes to `.ju
 }
 ```
 
-`status` is `done`, `failed`, or `needs_input` only when it can't go on at all. A finding's `severity` is `blocker`, `major` or `minor`; blocker and major send work `back_to`. A finding sent back to a `for_each` step names its piece of work as `item`. `data` is anything later steps should have. People write YAML (workflows, config, eval cases); what steps pass between them is JSON (ARCHITECTURE.md §4).
+`status` is `done`, `failed`, or `needs_input` only when it can't go on at all. A finding's `severity` is `blocker`, `major` or `minor`; blocker and major send work `back_to`. A finding sent back to a `for_each` step names its piece of work as `item`. `data` is anything later steps should have. When a step is done, the runner prints the first two lines of its `summary` in the developer's terminal, so a summary leads with what it did. People write YAML (workflows, config, eval cases); what steps pass between them is JSON (ARCHITECTURE.md §4).
 
 Agents don't stop to ask questions. They put each one in their document's *Open questions* with a proposed answer, list it in `questions` too, and carry on. The developer answers them at a human step.
 

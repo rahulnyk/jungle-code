@@ -172,7 +172,7 @@ steps:
 }
 ```
 
-`status` is `done`, `failed`, or `needs_input` when it can't go on at all. A finding's `severity` is `blocker`, `major` or `minor`. `data` is anything later steps should have: a loose map, never read by the runner.
+`status` is `done`, `failed`, or `needs_input` when it can't go on at all. A finding's `severity` is `blocker`, `major` or `minor`. `data` is anything later steps should have: a loose map, never read by the runner. The developer follows the run on a timeline in their terminal: each attempt's start, its end with time, cost and findings to fix, and two lines of its `summary`.
 
 **JSON or YAML.** People write YAML: workflows, config and eval cases. What the runner, agents and scripts pass between them is JSON: step records and the run record. A script needs only the standard library to read it.
 
