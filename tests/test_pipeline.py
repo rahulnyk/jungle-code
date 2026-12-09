@@ -289,23 +289,22 @@ def test_a_human_session_resumes_the_writer_and_loops_once(repo, workflows):
     assert calls[2].resume == "s-dev_green" and "dev: review: the developer's review" in log(out)
 
 
-def test_no_terminal_stops_at_a_human_step_then_no_chat_takes_hand_edits(repo, workflows):
+def test_a_human_step_waits_then_takes_hand_edits(repo, workflows):
     workflows("spec", SPEC)
     run, calls = fake({"dev_green": [PRD, FOLDED], "reviewer": [OK, OK]})
     out = go(repo, run, workflow="spec")
     assert out["status"] == "stopped" and "review is waiting for the developer" in out["reason"]
-    assert go(repo, run, "add-numbers")["status"] == "stopped"  # still no terminal
     Path(out["worktree"], "changes/add-numbers/prd.md").write_text("# PRD\n\nInts only.\n")
-    out = go(repo, run, "add-numbers", no_chat=True)
+    out = go(repo, run, "add-numbers")  # running again is the approval
     assert out["status"] == "done" and [c.name for c in calls] == ["dev_green", "reviewer", "dev_green", "reviewer"]
     assert "Ints only." in calls[2].prompt
 
 
-def test_no_chat_without_edits_approves(repo, workflows):
+def test_running_again_without_edits_approves(repo, workflows):
     workflows("spec", SPEC)
     run, calls = fake({"dev_green": [PRD], "reviewer": [OK]})
     go(repo, run, workflow="spec")
-    out = go(repo, run, "add-numbers", no_chat=True)
+    out = go(repo, run, "add-numbers")
     assert out["status"] == "done" and len(calls) == 2 and out["open"] == []  # the developer saw Q1, and approved
 
 
@@ -664,22 +663,41 @@ def test_run_records_ride_beside_the_change_and_continue_on_another_machine(repo
     assert pipeline.cost(str(repo)) == [("add-numbers", 4, 1.6)]  # fetched; the first run counts once
 
 
-def test_every_step_is_pushed_and_the_pr_is_a_draft_until_the_end(repo, tmp_path, monkeypatch):
+URL = "https://github.com/o/r/pull/1"
+
+
+def github(repo, tmp_path, monkeypatch):
+    """An origin, and a fake `gh` with one PR, open once it's created. Returns each call: its first two arguments, the
+    whole call, and the branch's last commit on origin at the time."""
     origin = tmp_path / "origin.git"
     subprocess.run(["git", "clone", "-q", "--bare", repo, origin], check=True)
     subprocess.run(["git", "remote", "add", "origin", origin], cwd=repo, check=True)
-    calls, url = [], "https://github.com/o/r/pull/1"
+    calls = []
 
-    def gh(cwd, *args):  # GitHub: one PR, open once it's created
-        calls.append((args[:2], "--draft" in args, pipeline.git(origin, "log", "-1", "--format=%s", "jungle/add-numbers")))
+    def gh(cwd, *args):
+        calls.append((args[:2], args, pipeline.git(origin, "log", "-1", "--format=%s", "jungle/add-numbers")))
         made = any(c[0] == ("pr", "create") for c in calls)
-        return SimpleNamespace(returncode=0 if made or args[1] != "view" else 1, stdout=url if made else "", stderr="")
+        return SimpleNamespace(returncode=0 if made or args[1] != "view" else 1, stdout=URL if made else "", stderr="")
     monkeypatch.setattr(pipeline, "gh", gh)
+    return calls
+
+
+def test_every_step_is_pushed_and_the_pr_is_a_draft_until_the_end(repo, tmp_path, monkeypatch):
+    calls = github(repo, tmp_path, monkeypatch)
     run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
-    assert go(repo, run)["pr"] == url
+    assert go(repo, run)["pr"] == URL
     create = [c for c in calls if c[0] == ("pr", "create")]
-    assert len(create) == 1 and create[0][1] and create[0][2] == "red: dev_red did it"  # a draft, from red's push
+    assert len(create) == 1 and "--draft" in create[0][1] and create[0][2] == "red: dev_red did it"  # from red's push
     assert [c[0] for c in calls[-2:]] == [("pr", "edit"), ("pr", "ready")]
+
+
+def test_a_waiting_human_step_asks_on_the_pr(repo, workflows, tmp_path, monkeypatch):
+    workflows("spec", SPEC)
+    calls = github(repo, tmp_path, monkeypatch)
+    run, _ = fake({"dev_green": [PRD], "reviewer": [OK]})
+    assert go(repo, run, workflow="spec")["status"] == "stopped"
+    comment = [c[1] for c in calls if c[0] == ("pr", "comment")]
+    assert len(comment) == 1 and "Q1: ints only?" in comment[0][-1] and "`jungle run add-numbers`" in comment[0][-1]
 
 
 def test_discard_frees_the_id_and_keeps_the_cost(repo, tmp_path):
@@ -804,4 +822,4 @@ def test_standards_go_through_the_critic_to_the_architect(repo):
     assert out["status"] == "stopped" and "review is waiting for the developer" in out["reason"]
     assert "jungle gate --only standards" in calls[0].prompt and "No duplicates" in calls[1].prompt
     assert next(x for x in record(out) if x.get("started") == "review")["shown"] == [cited]  # the architect sees the cited pages
-    assert go(repo, run, "seed-standards-from-the-org-guide", no_chat=True)["status"] == "done"
+    assert go(repo, run, "seed-standards-from-the-org-guide")["status"] == "done"
