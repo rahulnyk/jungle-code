@@ -858,6 +858,47 @@ def fetch(repo: str, branch: str) -> bool:
     return git_ok(repo, "fetch", "-q", "origin", f"+{branch}:refs/remotes/origin/{branch}")
 
 
+def discard(cwd: str, change: str) -> list[str]:
+    """`jungle discard`: closes the change's PR, and deletes its branch and worktree, here and on origin, so its ID can
+    start again. Its run record stays, renamed to refs/jungle/runs/<id>.discarded-<UTC time>, so `jungle cost` still
+    counts what it spent. Returns what it did."""
+    repo = git(cwd, "rev-parse", "--show-toplevel")
+    branch, ref = f"jungle/{change}", RUNS_REF + change
+    origin = "origin" in git(repo, "remote").split()
+    if origin:
+        fetch(repo, branch)
+    blocks = git(repo, "worktree", "list", "--porcelain").split("\n\n")
+    found = [b.split("\n")[0].removeprefix("worktree ") for b in blocks if f"branch refs/heads/{branch}" in b]
+    if found and found[0] == blocks[0].split("\n")[0].removeprefix("worktree "):  # the main checkout can't be removed
+        raise SystemExit(f"{branch} is checked out in {found[0]}; switch it to another branch first")
+    remote = [line.split("\t")[1] for line in git(repo, "ls-remote", "origin", f"refs/heads/{branch}", ref).splitlines()] if origin else []
+    local = git_ok(repo, "rev-parse", "-q", "--verify", f"refs/heads/{branch}")
+    record = git_ok(repo, "rev-parse", "-q", "--verify", ref)
+    if not (found or remote or local or record):
+        raise SystemExit(f"no change {change!r} here, nor on origin")
+    done = []
+    with lock(repo, change):  # not while it runs
+        if origin and shutil.which("gh") and subprocess.run(["gh", "pr", "close", branch, "--comment", "Discarded with `jungle discard`."],
+                                                            cwd=repo, capture_output=True).returncode == 0:
+            done.append(f"closed the PR for {branch}")
+        for wt in found:
+            git(repo, "worktree", "remove", "--force", wt)
+            done.append(f"removed the worktree {wt}")
+        if local:
+            git(repo, "branch", "-D", "-q", branch)
+            done.append(f"deleted {branch} here")
+        new = f"{ref}.discarded-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
+        if record:
+            git(repo, "update-ref", new, ref)
+            git(repo, "update-ref", "-d", ref)
+            done.append(f"kept the run record as {new}")
+        if push := ([new] if record and origin else []) + [f":{r}" for r in remote]:
+            git(repo, "push", "-q", "origin", *push)
+            done.append(f"deleted {' and '.join(r.removeprefix('refs/heads/') for r in remote)} on origin" if remote else "pushed the record")
+        git_ok(repo, "update-ref", "-d", f"refs/remotes/origin/{branch}")
+    return done
+
+
 def start(repo: str) -> str:
     """Where a new change's branch starts: origin's default branch when this checkout is only behind it, so a run
     never redoes what has already merged, such as last week's knowledge run; else HEAD, with the developer's commits."""

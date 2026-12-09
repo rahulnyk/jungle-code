@@ -662,6 +662,21 @@ def test_run_records_ride_beside_the_change_and_continue_on_another_machine(repo
     assert pipeline.cost(str(repo)) == [("add-numbers", 4, 1.6)]  # fetched; the first run counts once
 
 
+def test_discard_frees_the_id_and_keeps_the_cost(repo, tmp_path):
+    origin = tmp_path / "origin.git"
+    subprocess.run(["git", "clone", "-q", "--bare", repo, origin], check=True)
+    subprocess.run(["git", "remote", "add", "origin", origin], cwd=repo, check=True)
+    run, _ = fake({"dev_red": [{"output": {"status": "needs_input", "summary": "no access"}}]})
+    wt = go(repo, run)["worktree"]
+    pipeline.discard(str(repo), "add-numbers")
+    assert not Path(wt).exists() and not pipeline.git_ok(repo, "rev-parse", "-q", "--verify", "jungle/add-numbers")
+    refs = pipeline.git(origin, "for-each-ref", "--format=%(refname)").split()
+    assert "refs/heads/jungle/add-numbers" not in refs and [r for r in refs if r.startswith("refs/jungle/runs/add-numbers.discarded-")]
+    assert pipeline.cost(str(repo)) == [("add-numbers", 1, 0.5)]  # what it spent still counts
+    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    assert go(repo, run)["status"] == "done" and "The run stopped here" not in calls[0].prompt  # a fresh start
+
+
 def test_a_new_change_starts_from_origins_main_unless_the_checkout_has_commits_of_its_own(repo, tmp_path):
     origin, other = tmp_path / "origin.git", tmp_path / "other"
     subprocess.run(["git", "clone", "-q", "--bare", repo, origin], check=True)
