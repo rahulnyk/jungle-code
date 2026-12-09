@@ -104,7 +104,7 @@ flowchart TD
 
 A change is a folder in the target repo, `changes/<id>/`. The runner needs only `intent.md`; the other files are whatever the workflow's templates write. The run record rides beside the change, not in it (§13).
 
-- **IDs and branches.** The ID is the folder name: a ticket key, or a slug of the task for `jungle run "<task>"`. The branch is `jungle/<id>`, pushed at every checkpoint (§4), so the change can be continued from there with `jungle run <id>`.
+- **IDs and branches.** The ID is the folder name: a ticket key, or a slug of the task for `jungle run "<task>"`. The branch is `jungle/<id>`, pushed after every step, with a draft PR from the first push (§4), so the developer can follow the run on GitHub, and so the change can be continued from there with `jungle run <id>`.
 - **One worktree per change,** in `~/.jungle/worktrees/<repo>/<id>`, or whichever checkout has the branch. At start the run fetches the branch and fast-forwards; if it has diverged from origin's, it stops. A new change's branch starts from origin's default branch when the checkout is only behind it, so nothing already merged is done again; it starts from the checkout's HEAD when that has commits origin lacks, or offline.
 - **Questions don't stop the run.** An agent puts each question in its document's *Open questions*, with a proposed answer, and carries on. The developer answers them together at a human step.
 - **Intents come from anywhere:** a person, a ticket, or an alert. The runner doesn't care who wrote `intent.md`.
@@ -199,11 +199,11 @@ A failed check runs the step again with the report, as for an agent. A failed `r
 **State.** The run record is the state; the runner keeps only a copy in memory.
 - At start, `jungle run` rebuilds from the record which steps are done. Lines are facts, never decisions.
 - During a run the record lives in the worktree, in `.jungle/runs/<id>/`, out of git. Each attempt writes a `started` line, then its result; a passing check's report is kept to its first line, to keep records small. The runner commits each step's files, the code and documents, as `agent-harness`; a step that changes no files, such as a review, leaves no commit.
-- **Checkpoints** are where a run pauses anyway: every human step, every stop, and the end. At each one the runner pushes the branch, and pushes the record to the side ref `refs/jungle/runs/<id>` (§13).
+- **Checkpoints** are where a run pauses anyway: every human step, every stop, and the end. The branch is pushed after every step anyway; at a checkpoint the runner also pushes the record to the side ref `refs/jungle/runs/<id>` (§13).
 - **Continuing.** On the same machine, a run continues from its worktree. On another, `jungle run <id>` fetches the branch and the side ref and continues from the last checkpoint; with no side ref, it runs the workflow again on the branch's code.
 - **Interruptions:** the run keeps the laptop awake (`caffeinate`, `systemd-inhibit`). A `started` line with no result means the step was interrupted: the next run stashes its leftovers and reruns it. One run per change, held by an OS lock in `.git/jungle/<id>.lock`.
 - **Stops:** at a stop the runner commits the last attempt as it was, and its message ends with where to fix it and the command that carries on, `jungle run <id>`. When the run continues, whatever the developer left is committed as theirs, and the stopped step's check runs first. Only an agent's changes are held to a step's scope. If the check passes, the step is done; if not, it runs again with fresh rounds.
-- When the workflow finishes, the runner pushes and opens the PR with `gh`, listing what's still open and one cost line.
+- ✅ The PR opens with `gh` as a draft at the first push, so the run can be followed there. When the workflow finishes, the runner gives it its description, listing what's still open and one cost line, and marks it ready for review. On a plan without draft PRs for private repos, it's an ordinary PR from the start.
 
 **The runner's limits.** It never gets conditions or expressions in YAML, loops without a limit, steps created at run time, timers (cron and CI do that), a checkpoint step or field, state that isn't pushed at a checkpoint, or workers on other machines.
 

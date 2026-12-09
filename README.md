@@ -24,7 +24,7 @@ Raksha, Bagheera, Hathi, Kaa and Chil wait in [IDEAS.md](IDEAS.md) for a team th
 - **Green** may change anything but the tests, such as the code and the README, and the whole suite must pass (`jungle gate --except tests --expect pass`). What `.gitignore` names, such as `.env` and `.venv/`, is out of reach anyway.
 - **Review** reports findings. Anything rated `major` or `blocker` sends the change back.
 
-Agents only edit files and write their step output. The runner makes the worktree and branch, commits each step, keeps the run record beside the change in the side ref `refs/jungle/runs/<id>`, never in the change itself, and opens the PR. A run that stops, for a check that keeps failing, the budget or a human step, continues with `jungle run <id>`, on this laptop or another.
+Agents only edit files and write their step output. The runner makes the worktree and branch, commits and pushes each step, opens the PR as a draft at the first push so you can follow the run on GitHub, keeps the run record beside the change in the side ref `refs/jungle/runs/<id>`, never in the change itself, and marks the PR ready for review at the end. A run that stops, for a check that keeps failing, the budget or a human step, continues with `jungle run <id>`, on this laptop or another.
 
 ## Files
 
