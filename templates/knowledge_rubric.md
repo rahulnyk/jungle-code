@@ -6,4 +6,4 @@ Judge every claim on every wiki page the librarian wrote or changed (`git diff` 
 - Lasting: it stays true after merge. No status, plans or work in progress; no open questions or claims someone has yet to confirm (those belong in the librarian's questions); no "this PR", "this change" or the story of how it was made.
 - Consequential: it would change a future requirement, design or estimate.
 - No bookkeeping: no names of people, dates, PR or ticket numbers, or paths into `changes/`. Git has them.
-- True: it matches the code in the repo's clone, and contradicts no page in `standards/`.
+- True: it matches the code in the repo's clone, and contradicts no other page: a decision it replaces is rewritten, not left beside the new one.

@@ -290,6 +290,7 @@ def check(files: list[Path], mermaid: bool = False) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="jungle", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"jungle-code {pipeline.VERSION}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check", help="validate agent and workflow files")
     c.add_argument("files", nargs="*", type=Path, help="default: every agent and workflow this repo can use")
