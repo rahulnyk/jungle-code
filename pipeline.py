@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 import time
 from collections import namedtuple
 from contextlib import contextmanager
@@ -576,7 +577,9 @@ class Runner:
                 return True
         before = git(self.wt, "status", "--porcelain")
         self.rec.add(started=path, agent=a, round=rnd, cause=cause, head=head)
-        progress(f"▸ {path}: {a}" + (f", round {rnd}" if rnd > 1 else "") + " …")
+        why = {"check": "after a failed check", "human": "after your review", "need": "a step it needs ran again"}.get(cause) \
+            or (f"sent back by {cause.removeprefix('back_to:')}" if cause.startswith("back_to:") else "")
+        progress(f"{paint('●', '1')} {paint(path, '1')} · {a}" + (f" · round {rnd}" if rnd > 1 else "") + (f", {why}" if why else ""))
         t0, r, used = time.time(), None, None
         if a == "run":
             rc, tail, mo = self.script(s["run"], env, mine("run"))
@@ -617,8 +620,10 @@ class Runner:
                      **({"harness": self.cfg["harness"], "model": used, "config": SHA, "tokens": r.tokens if r else {}} if a != "run" else {}),
                      usd=round(r.cost_usd, 4) if r else 0, secs=round(time.time() - t0, 1))
         x = self.rec.lines[-1]
-        progress(f"  {path}: {a} {'done' if ok(x) else 'failed'} in {x['secs']:.0f}s" + (f", ${x['usd']:.2f} on {used}" if used else "")
-                 + ("" if ok(x) else f": {first_line((check or {}).get('report') or o['summary'] or '')}"))
+        said = o["summary"] if ok(x) else first_line((check or {}).get("report") or o["summary"] or "")
+        progress(f"│ {paint('✓', '32') if ok(x) else paint('✗', '31')} {a} · {x['secs']:.0f}s"
+                 + (f" · ${x['usd']:.2f} · {used}" if used else "")
+                 + (f" · {n} finding{'s' * (n > 1)} to fix" if ok(x) and (n := len(blockers(o))) else ""), said)
         return ok(x)
 
     def script(self, cmd: str, env: dict, out: Path) -> tuple[int, str, dict | None]:
@@ -647,25 +652,32 @@ class Runner:
             if last and not set(shown) - set(last.get("shown", [])):  # back again, and nothing new to ask
                 self.rec.add(step=path, agent="human", status="done", changed=False, shown=shown,
                              output=output("done", "nothing new to ask the developer"))
+                progress(f"{paint('●', '1')} {paint(path, '1')} · you\n│ {paint('✓', '32')} nothing new to ask you", "")
                 return
             started = self.rec.add(started=path, agent="human", head=git(self.wt, "rev-parse", "HEAD"), shown=shown)
             if not self.chat:  # no terminal, or --no-chat for an earlier human step: wait for the developer
+                progress(f"{paint('◐', '33')} {paint(path, '1')} · waiting for you")
                 raise Stop(self.waiting(path))
         rc = 0
         if self.chat:
+            progress(f"{paint('●', '1')} {paint(path, '1')} · you, in a session")
             self.checkpoint()  # a human step is a checkpoint: the session may last a day
             m = model(self.cfg, self.models.get(bagent) or b.get("model") or roles.load_agent(bagent, self.wt).model)
             rc = roles.interactive(bagent, self.human_prompt(s, shown), self.wt, m, self.rec.session(bpath, bagent),
                                   ending="approves this step, and the run carries on")
             commit(self.wt, f"{path}: the developer's review", bot=False)
         elif not self.no_chat:
+            progress(f"{paint('◐', '33')} {paint(path, '1')} · waiting for you")
             raise Stop(self.waiting(path))
+        else:
+            progress(f"{paint('●', '1')} {paint(path, '1')} · you, from your edits")
         files = git(self.wt, "diff", "--name-only", started["head"], "HEAD").splitlines()
         if rc and not files:
             raise Stop(f"the session at {path} ended with an error (exit {rc}) and changed nothing; run again to reopen it")
         summary = f"the developer changed {', '.join(files)}" if files else "the developer approved it as it was"
         self.rec.add(step=path, agent="human", status="done", changed=bool(files), base=started["head"],
                      head=git(self.wt, "rev-parse", "HEAD"), shown=shown, output=output("done", summary, files=files))
+        progress(f"│ {paint('✓', '32')} {summary.replace('the developer', 'you')}", "")
 
     # What an agent is told.
 
@@ -970,9 +982,23 @@ def awake() -> None:
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def progress(line: str) -> None:
-    """A line as each attempt starts and ends, so a run that waits minutes on an agent doesn't look hung."""
+def progress(line: str, said: str | None = None) -> None:
+    """The run's timeline: a line as each attempt starts and ends, so a run that waits minutes on an agent doesn't look
+    hung. Given what an attempt `said`, two lines of it follow, and a gap before the next."""
+    if said is not None:
+        width = shutil.get_terminal_size((100, 20)).columns - 4
+        line = "\n".join([line, *textwrap.wrap(first_paragraph(said), width, max_lines=2, placeholder=" …",
+                                               initial_indent="│   ", subsequent_indent="│   "), "│"])
     print(line, file=sys.stderr, flush=True)
+
+
+def first_paragraph(text: str) -> str:
+    return text.strip().split("\n\n")[0]
+
+
+def paint(text: str, sgr: str) -> str:
+    """`text` in a colour or weight (an SGR code), on a terminal, unless NO_COLOR is set."""
+    return f"\033[{sgr}m{text}\033[0m" if sys.stderr.isatty() and not os.environ.get("NO_COLOR") else text
 
 
 def run(cwd: str, arg: str, workflow: str | None = None, no_chat: bool = False, models: dict | None = None,
