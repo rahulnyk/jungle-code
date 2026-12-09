@@ -1,6 +1,6 @@
 """The jungle CLI.
 
-    jungle run <id | "task"> [--workflow tdd] [--no-chat]   # start or continue a change, from its repo
+    jungle run <id | "task"> [--workflow tdd] [--chat]      # start or continue a change, from its repo
     jungle discard <id>                                     # close its PR, delete its branch and worktree
     jungle cost [<id>] [--by agent|model|step|workflow]     # what changes cost, from their run records
     jungle check [file ...]                  # no files: every agent and workflow this repo can use
@@ -304,7 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run", help="start or continue a change, in the git repo you're in")
     r.add_argument("change", help="a change ID, or a task in quotes, which starts a change named after it")
     r.add_argument("--workflow", help="the workflow for a new change (default: tdd, until triage exists)")
-    r.add_argument("--no-chat", action="store_true", help="at a human step, take your hand edits instead of a session")
+    r.add_argument("--chat", action="store_true", help="at a human step, go through it with the writer in your terminal, "
+                   "instead of answering in the documents")
     r.add_argument("--model", action="append", default=[], metavar="AGENT=MODEL", help="override an agent's model")
     x = sub.add_parser("discard", help="close a change's PR and delete its branch and worktree, keeping its run record")
     x.add_argument("change", help="the change ID")
@@ -439,7 +440,10 @@ def run(a) -> int:
     if errs := [f"{shown(p)}: {e}" for p in roles.workflows(repo).values() for e in check_workflow(p, repo)[0]]:
         print(*errs, "Fix these with `jungle check` first.", sep="\n")
         return 1
-    out = pipeline.run(".", a.change, a.workflow, a.no_chat, models)
+    if a.chat and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("--chat needs a terminal; without it, answer in the documents and run again")
+        return 1
+    out = pipeline.run(".", a.change, a.workflow, a.chat, models)
     print(f"{out['status']}: {out['reason'] or out['branch']}", f"worktree: {out['worktree']}", f"spent: ${out['usd']:.2f}",
           *([f"PR: {out['pr']}"] if out.get("pr") else []), *(["still open:", *(f"- {x}" for x in out["open"])] if out["open"] else []),
           sep="\n")

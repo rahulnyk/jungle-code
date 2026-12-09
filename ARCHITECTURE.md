@@ -154,10 +154,10 @@ steps:
 
 **Back to a workflow step** ✅. A finding sent back to a `workflow` step lands on the first steps of the workflow it runs, those that need nothing. With `for_each`, each finding names its piece of work by ID as `item`, such as `"item": "W2"`, and only that piece runs again; the runner tells the sending agent so. A finding with no `item` isn't sent back: it travels forward to the developer. In `tdd`, the piece's red adds a test that fails for the finding, and its check holds a rerun only to the ACs whose tests it added; green, review, and then the step that sent it, run again as for any loop. Pieces don't need each other, and green's full test run keeps the others passing, so they don't run again. Adding a piece for a finding would need the planner, and steps made at run time, so it isn't built.
 
-**Human steps.** The runner opens a session in the developer's harness that resumes a fork of the `back_to` writer's session, showing the open questions and blocking findings so far. The developer is told first, in colour and by the writer, that ending the session approves the step and the run carries on. The developer and the writer talk them through, and the writer edits the document. The writer's own session stays as it was, so the headless run that folds in the changes doesn't carry the whole conversation. Ending the session is the approval:
-- **Files changed:** they're committed as the developer's, and the writer runs once more, headless, to fold them in. The steps that need it run again, and the run comes back to the human step only if something new is open.
-- **Nothing changed:** the step is done. A session that ends with an error isn't an approval.
-- **No terminal** (CI, background): the run stops at the human step. `jungle run <id>` opens the session later, or `--no-chat` takes the developer's hand edits instead.
+**Human steps** ✅ wait for the developer in the documents, not the terminal, so a run in CI or the cloud waits the same way. The run stops at the human step, and posts the step's text, the open questions and the blocking findings so far as a comment on the change's PR, which GitHub notifies the developer of. The developer answers by editing the documents on the branch, on GitHub or in their checkout, then runs `jungle run <id>`. Running again is the approval:
+- **Files changed:** they're committed as the developer's, and the `back_to` writer runs once more, headless, to fold them in. The steps that need it run again, and the run comes back to the human step only if something new is open.
+- **Nothing changed:** the step is done.
+- **`jungle run <id> --chat`** goes through it in the terminal instead: a session in the developer's harness that resumes a fork of the writer's session, showing what's open. The developer is told first, in colour and by the writer, that ending the session approves the step. The writer's own session stays as it was, so the headless run that folds in the changes doesn't carry the whole conversation. A session that ends with an error isn't an approval.
 
 **The step output.** Every step, whatever its type, ends with the same record, in JSON. It's how one step passes information to the next:
 
@@ -418,7 +418,7 @@ checks:
 ## 14. Commands
 
 ```
-jungle run <id | "task"> [--workflow w]   # start or continue a change; at a human step, opens the session
+jungle run <id | "task"> [--workflow w] [--chat]   # start or continue a change; continuing a waiting human step approves it; --chat goes through it in a session
 jungle check [<file> ...] [--template t]  # agents and workflows; documents and wiki pages against a template
 jungle gate --only <dir> | --except <dir> --expect pass|fail   # a code step's check: scope and tests
 jungle cost [<id>] [--by …]

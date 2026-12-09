@@ -72,7 +72,7 @@ steps:
   - id: review
     human: Read prd.md and answer its open questions.
     needs: [critique]
-    back_to: prd               # the session resumes the writer's; changes go round the loop again
+    back_to: prd               # the developer's changes go round the loop again, through the writer
 ```
 
 The top level has `name`, `steps` and an optional `description`. Each step has an `id`, unique in the workflow, and exactly one of these four, which sets its type:
@@ -82,7 +82,7 @@ The top level has `name`, `steps` and an optional `description`. Each step has a
 | `agent` | runs an agent. A list, such as `[reviewer, security]`, runs them side by side on the same input and merges their findings. |
 | `run` | runs a shell command |
 | `workflow` | runs another workflow, which must not lead back to this one |
-| `human` | opens an interactive session with the developer, resuming the `back_to` step's session; the text says what it's for. The developer is told, in colour, that ending the session approves the step |
+| `human` | waits for the developer: the run stops, and the text, with what's open, goes to the PR as a comment. The developer edits the documents and runs again, which approves the step; `--chat` instead opens a session that resumes the `back_to` step's, where ending the session approves it. The text says what the step is for |
 
 Any step can also have these:
 

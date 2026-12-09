@@ -1,6 +1,6 @@
 """Akela, the pack leader: runs a workflow (workflows/*.yaml) on a change, one step at a time.
 
-    jungle run <id | "task"> [--workflow tdd] [--no-chat] [--model agent=model]
+    jungle run <id | "task"> [--workflow tdd] [--chat] [--model agent=model]
 
 The run record, .jungle/runs/<id>/*.jsonl, is the state: every start rebuilds from it what's done. It stays out of the
 change; at each checkpoint it's pushed to the side ref refs/jungle/runs/<id>, so a run can stop for a day and continue
@@ -453,11 +453,11 @@ class Record:
 
 
 class Runner:
-    def __init__(self, wt: str, change: str, workflow: str | None, chat: bool, no_chat: bool, models: dict):
+    def __init__(self, wt: str, change: str, workflow: str | None, chat: bool, models: dict):
         self.wt, self.change, self.branch = wt, change, f"jungle/{change}"
         self.rec = Record(wt, change, workflow)
         self.wf, self.home = load_workflow(self.rec.workflow, wt)
-        self.chat, self.no_chat, self.models = chat and not no_chat, no_chat, models
+        self.chat, self.models = chat, models
 
     async def go(self) -> dict:
         self.tidy()
@@ -658,8 +658,11 @@ class Runner:
                 progress(f"{paint('●', '1')} {paint(path, '1')} · you\n│ {paint('✓', '32')} nothing new to ask you", "")
                 return
             started = self.rec.add(started=path, agent="human", head=git(self.wt, "rev-parse", "HEAD"), shown=shown)
-            if not self.chat:  # no terminal, or --no-chat for an earlier human step: wait for the developer
-                progress(f"{paint('◐', '33')} {paint(path, '1')} · waiting for you")
+            if not self.chat:  # the developer answers in the documents, and runs again
+                self.checkpoint()
+                if url := self.pr():
+                    gh(self.wt, "pr", "comment", url, "--body", self.ask(s, path, shown, bagent))
+                progress(f"{paint('◐', '33')} {paint(path, '1')} · waiting for you" + (f" on {url}" if url else ""))
                 raise Stop(self.waiting(path))
         rc = 0
         if self.chat:
@@ -669,9 +672,6 @@ class Runner:
             rc = roles.interactive(bagent, self.human_prompt(s, shown), self.wt, m, self.rec.session(bpath, bagent),
                                   ending="approves this step, and the run carries on")
             commit(self.wt, f"{path}: the developer's review", bot=False)
-        elif not self.no_chat:
-            progress(f"{paint('◐', '33')} {paint(path, '1')} · waiting for you")
-            raise Stop(self.waiting(path))
         else:
             progress(f"{paint('●', '1')} {paint(path, '1')} · you, from your edits")
         files = git(self.wt, "diff", "--name-only", started["head"], "HEAD").splitlines()
@@ -753,8 +753,18 @@ class Runner:
                 f"it. Don't write a step output: when the session ends, the runner records what changed.\n\nOpen questions and findings:\n{items_}")
 
     def waiting(self, path: str) -> str:
-        return (f"{path} is waiting for the developer. Run `jungle run {self.change}` in a terminal to go through it, "
-                f"or edit the files in {self.wt} and run `jungle run {self.change} --no-chat`")
+        return (f"{path} is waiting for the developer. Answer its open questions in the documents, in {self.wt} or on "
+                f"the PR's branch, then run `jungle run {self.change}`: that approves it, and the run carries on. Or run "
+                f"`jungle run {self.change} --chat` to go through them with the writer in your terminal.")
+
+    def ask(self, s: dict, path: str, shown: list[str], writer: str) -> str:
+        """The PR comment for a human step that's waiting: what to do, and what's open."""
+        items_ = "\n".join(f"- {x}" for x in shown) or "- Nothing is open: read the documents, and change what you'd change."
+        return (f"**`{path}` is waiting for you.** {s['human']}\n\n**Open questions and findings:**\n{items_}\n\n"
+                f"Answer them by editing the documents in `changes/{self.change}/` on this branch, here or in your checkout, "
+                f"then run `jungle run {self.change}`. That approves the step, and the run carries on; the {writer} folds "
+                f"in what you changed. Or run `jungle run {self.change} --chat` to go through them with the {writer} in "
+                "your terminal.")
 
     def merged(self, path: str) -> dict:
         """A step's output. Agents side by side merge theirs, each finding tagged with its agent."""
@@ -1026,18 +1036,17 @@ def paint(text: str, sgr: str) -> str:
     return f"\033[{sgr}m{text}\033[0m" if sys.stderr.isatty() and not os.environ.get("NO_COLOR") else text
 
 
-def run(cwd: str, arg: str, workflow: str | None = None, no_chat: bool = False, models: dict | None = None,
-        chat: bool | None = None) -> dict:
-    """`jungle run`: start or continue a change in the git repo at `cwd`."""
+def run(cwd: str, arg: str, workflow: str | None = None, chat: bool = False, models: dict | None = None) -> dict:
+    """`jungle run`: start or continue a change in the git repo at `cwd`. With `chat`, a human step opens a session in
+    the developer's terminal; without it, the run waits there for their edits."""
     repo = git(cwd, "rev-parse", "--show-toplevel")
     change, task = resolve(repo, arg)
     if workflow:
         load_workflow(workflow, repo)
     wt = worktree(repo, change, task)
-    chat = sys.stdin.isatty() and sys.stdout.isatty() if chat is None else chat
     with lock(wt, change):
         awake()
-        return asyncio.run(Runner(wt, change, workflow, chat, no_chat, models or {}).go())
+        return asyncio.run(Runner(wt, change, workflow, chat, models or {}).go())
 
 
 def cost(cwd: str, change: str | None = None, by: str = "change") -> list[tuple[str, int, float]]:
