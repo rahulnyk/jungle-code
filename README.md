@@ -58,6 +58,7 @@ Install the engine once, as a tool. Its agents, workflows, templates, skills, ex
 uv tool install git+ssh://git@github.com/<owner>/jungle-code.git@<tag>
 uv tool upgrade jungle-code         # later, for a newer release
 jungle --version                    # which release you have
+jungle                              # in a terminal: a menu to run a workflow, resume a run, see costs, and the rest
 ```
 
 Credentials are the harness's: log in to Claude Code once (`claude`), or set `ANTHROPIC_API_KEY` in your environment. Jungle Code keeps none of its own. `jungle run` checks first that Claude Code and `gh` are installed and logged in, and if not, stops with the command that fixes it. It warns, and carries on, when the org repo's `engine:` names a newer jungle-code than yours.
@@ -92,7 +93,7 @@ jungle run "add a slugify(text) function that lowercases, trims and joins words 
 jungle cost --by agent
 ```
 
-While it runs, the terminal shows a timeline: a line as each step starts (and why, if it's running again), then a line as it ends, with its time, cost, model and any findings to fix, and two lines of what it did. A human step that's waiting for you is marked ◐, and its questions are on the PR as a comment: answer them in the documents on the branch, then `jungle run <id>`, which approves the step. `jungle run <id> --chat` goes through them with the writer in your terminal instead. Colour follows `NO_COLOR`. At the end, the output shows the status (`done` or `stopped`, and why), the change's worktree under `~/.jungle/worktrees/`, what it spent, and anything still open that you haven't already gone through at a human step. Continue a stopped change with `jungle run <id>`; every stop ends with that line. To drop one and start its ID again, `jungle discard <id>` closes its PR and deletes its branch and worktree, here and on origin; its run record stays, so `jungle cost` still counts it. For any other repo, set `test_cmd` and `paths` in its `.jungle/config.yaml`.
+While it runs, the terminal shows a timeline: a line as each step starts (and why, if it's running again), then a line as it ends, with its time, cost, model and any findings to fix, and two lines of what it did. A human step that's waiting for you is marked ◐, and its questions are on the PR as a comment: answer them in the documents on the branch, then `jungle run <id>`, which approves the step. `jungle run <id> --chat` goes through them with the writer in your terminal instead. Colour follows `NO_COLOR`. At the end, the output shows the status (`done` or `stopped`, and why), the change's worktree under `~/.jungle/worktrees/`, what it spent, and anything still open that you haven't already gone through at a human step. Every stop ends with *Next steps*, a few bullets saying what to do, such as `jungle run <id>` to carry on; a waiting human step's PR comment ends with the same bullets. Typing just `jungle` in a terminal lists the changes you can resume, waiting or stopped, or takes the ID of one on GitHub. To drop one and start its ID again, `jungle discard <id>` closes its PR and deletes its branch and worktree, here and on origin; its run record stays, so `jungle cost` still counts it. For any other repo, set `test_cmd` and `paths` in its `.jungle/config.yaml`.
 
 ## Your own agents and workflows
 

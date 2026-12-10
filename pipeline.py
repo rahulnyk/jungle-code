@@ -60,11 +60,21 @@ class GateError(Exception):
 
 
 class Stop(Exception):
-    """The run can't go on without the developer. `path` is the step it stopped at, which then starts afresh."""
+    """The run can't go on without the developer. `path` is the step it stopped at, which then starts afresh. `kind` is
+    `waiting` at a human step, else `stopped`: it picks the next steps the developer is shown."""
 
-    def __init__(self, reason: str, path: str | None = None):
+    def __init__(self, reason: str, path: str | None = None, kind: str = "stopped"):
         super().__init__(reason)
-        self.path = path
+        self.path, self.kind = path, kind
+
+
+def next_steps(kind: str, change: str) -> list[str]:
+    """What the developer does after a stop, one short line each, for the terminal and the PR comment alike."""
+    if kind == "waiting":
+        return [f"Answer the open questions in changes/{change}/, in the worktree or on the PR's branch",
+                f"Run `jungle run {change}` to approve and carry on",
+                f"Run `jungle run {change} --chat` to go through them with the writer"]
+    return ["Fix it in the worktree, or change the budget or workflow", f"Run `jungle run {change}` to carry on"]
 
 
 def git(cwd, *args) -> str:
@@ -661,7 +671,7 @@ class Runner:
                 if url := self.pr():
                     gh(self.wt, "pr", "comment", url, "--body", self.ask(s, path, shown, bagent))
                 progress(f"{paint('◐', '33')} {paint(path, '1')} · waiting for you" + (f" on {url}" if url else ""))
-                raise Stop(self.waiting(path))
+                raise Stop(f"{path} is waiting for the developer", kind="waiting")
         rc = 0
         if self.chat:
             progress(f"{paint('●', '1')} {paint(path, '1')} · you, in a session")
@@ -750,19 +760,12 @@ class Runner:
                 f"you agree. Ending the session is their approval: tell them so first, and that the run carries on after "
                 f"it. Don't write a step output: when the session ends, the runner records what changed.\n\nOpen questions and findings:\n{items_}")
 
-    def waiting(self, path: str) -> str:
-        return (f"{path} is waiting for the developer. Answer its open questions in the documents, in {self.wt} or on "
-                f"the PR's branch, then run `jungle run {self.change}`: that approves it, and the run carries on. Or run "
-                f"`jungle run {self.change} --chat` to go through them with the writer in your terminal.")
-
     def ask(self, s: dict, path: str, shown: list[str], writer: str) -> str:
         """The PR comment for a human step that's waiting: what to do, and what's open."""
         items_ = "\n".join(f"- {x}" for x in shown) or "- Nothing is open: read the documents, and change what you'd change."
-        return (f"**`{path}` is waiting for you.** {s['human']}\n\n**Open questions and findings:**\n{items_}\n\n"
-                f"Answer them by editing the documents in `changes/{self.change}/` on this branch, here or in your checkout, "
-                f"then run `jungle run {self.change}`. That approves the step, and the run carries on; the {writer} folds "
-                f"in what you changed. Or run `jungle run {self.change} --chat` to go through them with the {writer} in "
-                "your terminal.")
+        steps = "\n".join(f"- {x}" for x in next_steps("waiting", self.change))
+        return (f"**`{path}` is waiting for you.** {s['human']} The {writer} folds in what you change.\n\n"
+                f"**Open questions and findings:**\n{items_}\n\n**Next steps:**\n{steps}")
 
     def merged(self, path: str) -> dict:
         """A step's output. Agents side by side merge theirs, each finding tagged with its agent."""
@@ -816,10 +819,9 @@ class Runner:
             base = git(self.wt, "rev-parse", "HEAD")
             commit(self.wt, f"{e.path or 'run'}: the last attempt, as the run stopped")
             head = git(self.wt, "rev-parse", "HEAD")
-        self.rec.add(stop=e.path, reason=str(e), base=base, head=head)
+        self.rec.add(stop=e.path, kind=e.kind, reason=str(e), base=base, head=head)
         self.checkpoint()
-        then = "" if "jungle run" in str(e) else f"\nFix it in {self.wt}, or change the budget or workflow, then run `jungle run {self.change}` to carry on."
-        return self.result("stopped", str(e) + then)
+        return self.result("stopped", str(e), next=next_steps(e.kind, self.change))
 
     def stopped(self) -> dict | None:
         """The latest stop, if it was at a step and nothing has run since."""
@@ -833,8 +835,7 @@ class Runner:
 
     def result(self, status: str, reason: str, **extra) -> dict:
         return {"status": status, "reason": reason, "change": self.change, "branch": self.branch, "worktree": self.wt,
-                "usd": round(self.rec.spent(), 4), "open": self.still_open(),
-                **extra}
+                "usd": round(self.rec.spent(), 4), "open": self.still_open(), "next": [], **extra}
 
     def checkpoint(self) -> None:
         """Where a run pauses: a human step, a stop, the end. Pushes the branch, and the record to its side ref."""
@@ -1070,3 +1071,23 @@ def cost(cwd: str, change: str | None = None, by: str = "change") -> list[tuple[
             n, usd = rows.get(key, (0, 0.0))
             rows[key] = (n + 1, usd + x["usd"])
     return sorted(((k, n, round(u, 4)) for k, (n, u) in rows.items()), key=lambda r: -r[2])
+
+
+def resumable(cwd: str) -> list[tuple[str, str]]:
+    """(change, `waiting` or `stopped`) for each change here whose run ended at a stop, newest commit first. Its record is
+    read from its worktree, else its side ref, as `cost` reads them; a finished or discarded change isn't listed."""
+    repo = git(cwd, "rev-parse", "--show-toplevel")
+    wts = {b.split("\nbranch refs/heads/")[1].split("\n")[0]: b.split("\n")[0].removeprefix("worktree ")
+           for b in git(repo, "worktree", "list", "--porcelain").split("\n\n") if "\nbranch refs/heads/" in b}
+    found = []
+    for branch in git(repo, "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/jungle/").split():
+        change, ref = branch.removeprefix("jungle/"), RUNS_REF + branch.removeprefix("jungle/")
+        if files := (sorted(Path(wts[branch], RUNS, change).glob("*.jsonl")) if branch in wts else []):
+            text = files[-1].read_text()
+        elif git_ok(repo, "rev-parse", "-q", "--verify", ref):
+            text = git(repo, "show", f"{ref}:{max(git(repo, 'ls-tree', '--name-only', ref).split())}")
+        else:
+            continue
+        if "stop" in (last := json.loads(text.strip().splitlines()[-1])):
+            found.append((change, "waiting" if last.get("kind") == "waiting" else "stopped"))
+    return found
