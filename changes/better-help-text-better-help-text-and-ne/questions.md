@@ -30,13 +30,13 @@ None yet.
 - T-2: `jungle` with no subcommand and a terminal opens the wizard; without a terminal it prints usage and exits with an error as today, because a menu can't be answered there.
 - T-3: New text keeps the `NO_COLOR` and terminal checks, because the rule exists.
 - T-4: The wizard is a branch in `main`, not a command. It calls the code `jungle run`, `cost` and the others already use, so a stop it starts prints the same bullets. Because of that, no new command, step type or field is added.
-- T-5: Starting a run asks for the task in words, as `jungle run "task"` does, because a new run needs nothing else.
-- T-6: Nothing to resume prints "nothing to resume" and returns to the menu, because a dead end would be worse.
-- T-7: Ctrl-C or Esc leaves quietly, with no error or traceback, because it's a choice, not a fault.
+- T-5: Run a workflow lists the workflows the pack provides, from the same source `jungle run` uses, then asks for the task in words. One workflow is chosen without asking.
+- T-6: Nothing to resume prints "nothing to resume" and returns to the menu.
+- T-7: Ctrl-C or Esc leaves quietly, with no error or traceback.
 - T-8: A choice that needs setup the repo lacks (not a git repo, no config) says what's missing and stops, with the same check `jungle run` makes first.
-- T-9: "Resume" reads the records `jungle cost` reads, and takes each change's status from its last stop or waiting line, because no second source of state should exist.
+- T-9: Resume lists changes whose branch still exists (a discarded change's branch is gone, and its `.discarded-` record is left out) and whose record ends at a stop or a waiting human step (a finished run is left out), because it should read the records `jungle cost` reads and keep no second state.
 - T-10: Choices pass through one small function that tests replace. The menu library isn't run in tests, so the real arrow-key screen isn't covered by them.
-- T-11: Arrow keys come from one small existing library, because a TUI was asked for and borrowing beats building. The cost is a third dependency; typed numbers would need none. Say if you'd trade it back.
+- T-11: Arrow keys come from one small existing library, because a TUI was asked for. The cost is a third dependency; typed numbers need none.
 - T-12: ARCHITECTURE, README and the design reference are updated, and the tests that quote the old stop text.
 - T-13: Not in this change: new commands, step types or fields, or rewording `check`, `gate`, `cost` or `design` output.
 
