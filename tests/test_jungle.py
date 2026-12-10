@@ -352,6 +352,33 @@ def test_run_and_cost_commands(repo, monkeypatch, capsys):
     assert jungle.main(["run", "x y", "--model", "ghost=m"]) == 1
 
 
+def test_a_waiting_run_ends_with_next_steps_and_the_menu_resumes_it(repo, workflows, monkeypatch, capsys):
+    import test_pipeline
+    workflows("spec", test_pipeline.SPEC)
+    monkeypatch.chdir(repo)
+    run, _ = test_pipeline.fake({"dev_green": [test_pipeline.PRD], "reviewer": [{}]})
+    monkeypatch.setattr(roles, "run_role", run)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert jungle.main(["run", "add numbers", "--workflow", "spec"]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("stopped: review is waiting for the developer\n") and out.index("still open:") < out.index("Next steps:")
+    assert out.endswith("Next steps:\n" + "".join(f"- {x}\n" for x in pipeline.next_steps("waiting", "add-numbers")))
+    with pytest.raises(SystemExit) as e:  # no terminal, no menu
+        jungle.main([])
+    assert e.value.code == 2
+    picks, words = iter(["design", "resume a run", "add-numbers  (waiting)", "go through it with the writer",
+                         "run a workflow", "spec"]), iter(["", "add more"])
+    monkeypatch.setattr(jungle, "choose", lambda prompt, options: next(picks))
+    monkeypatch.setattr(jungle, "typed", lambda prompt: next(words))
+    helps = dict.fromkeys(["run", "cost", "design", "check", "discard", "init", "sync"], "")
+    assert jungle.menu(helps) == ["run", "add-numbers", "--chat"]  # the empty design request went back to the top
+    assert jungle.menu(helps) == ["run", "add more", "--workflow", "spec"]
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(jungle, "choose", lambda prompt, options: (_ for _ in ()).throw(KeyboardInterrupt))  # Esc
+    assert jungle.main([]) == 130
+
+
 def test_gate_red_needs_the_new_tests_in_the_failure(repo):
     (repo / "tests/test_calc.py").write_text(CALC_TEST)
     ok, report = jungle.gate(str(repo), ["tests"], "fail", f"{sys.executable} -m no_such_runner")

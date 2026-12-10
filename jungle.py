@@ -11,6 +11,7 @@
     jungle design "<what you want>"          # opens the designer in your harness, in the repo you're in
     jungle sync                              # refreshes the clones of the org repo and repos:, and prints where they are
     jungle init [<org repo URL>]             # sets up the org repo, in an empty folder; or onboards the repo you're in
+    jungle                                   # in a terminal: a menu of the commands above, picked with the arrow keys
 
 `check` validates agent files (agents/*.md) and workflows (workflows/<name>/workflow.yaml, or workflows/<name>.yaml),
 prints each workflow's step graph, and holds a folder workflow's diagram.md to it; `--mermaid` writes the diagram.
@@ -25,6 +26,7 @@ from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 import yaml
+from simple_term_menu import TerminalMenu
 
 import pipeline
 import roles
@@ -318,6 +320,9 @@ def main(argv: list[str] | None = None) -> int:
     i = sub.add_parser("init", help="set up the org repo, in an empty folder; or onboard the repo you're in")
     i.add_argument("url", nargs="?", help="the org repo's git URL, to onboard the repo you're in; without it, set up the org repo")
     sub.add_parser("sync", help="refresh the clones of the org repo and of repos: in ~/.jungle/cache/, and print where they are")
+    if not (sys.argv[1:] if argv is None else argv) and sys.stdin.isatty() and sys.stdout.isatty():
+        picked = menu({x.dest: x.help for x in sub._choices_actions})
+        return picked if isinstance(picked, int) else main(picked)
     a = ap.parse_args(argv)
     if a.cmd == "design":
         return design(a.request)
@@ -355,6 +360,62 @@ def main(argv: list[str] | None = None) -> int:
     for e in (pins := check_pins(".")):
         print(e)
     return 0 if check([Path(shown(p)) for p in visible(".")]) and not pins else 1
+
+
+def choose(prompt: str, options: dict[str, str]) -> str:
+    """One of `options` ({label: help}), picked with the arrow keys. Esc or Ctrl-C raises KeyboardInterrupt."""
+    w = max(map(len, options)) + 3
+    i = TerminalMenu([f"{k:<{w}}{v}".rstrip() for k, v in options.items()], title=prompt).show()
+    if i is None:
+        raise KeyboardInterrupt
+    return list(options)[i]
+
+
+def typed(prompt: str) -> str:
+    return input(f"{prompt}: ").strip()
+
+
+def menu(helps: dict[str, str]) -> list[str] | int:
+    """`jungle` alone, in a terminal: what developers do most, and `more` for the rest. Returns the command line the
+    choices add up to, for `main` to run, or an exit code: 130 on Esc or Ctrl-C, 1 if the machine isn't set up for a
+    run. Empty input goes back to the top."""
+    top = {"run a workflow": helps["run"], "resume a run": "continue a change that stopped or is waiting for you",
+           "costs": helps["cost"], "design": helps["design"], "more": "check, discard, init and sync"}
+    try:
+        while True:
+            pick = choose("jungle", top)
+            if pick == "more":
+                pick = choose("jungle: more", {k: helps[k] for k in ("check", "discard", "init", "sync")} | {"back": ""})
+            if pick in ("costs", "check", "sync"):
+                return [{"costs": "cost"}.get(pick, pick)]
+            if pick == "init":
+                return ["init", *filter(None, [typed("the org repo's URL (empty: set up the org repo, in this empty folder)")])]
+            if pick in ("discard", "design") and (x := typed("the change id" if pick == "discard" else "what you want")):
+                return [pick, x]
+            if pick in ("run a workflow", "resume a run") and not ready():
+                return 1
+            if pick == "run a workflow":
+                wfs = {n: (yaml.safe_load(p.read_text()).get("description") or "").strip().split("\n")[0]
+                       for n, p in roles.workflows(pipeline.git(".", "rev-parse", "--show-toplevel")).items()}
+                wf = next(iter(wfs)) if len(wfs) == 1 else choose("which workflow?", wfs)
+                if task := typed("the task, in a few words"):
+                    return ["run", task, "--workflow", wf]
+            if pick == "resume a run":
+                runs = {f"{c}  ({k})": (c, k) for c, k in pipeline.resumable(".")}
+                if not runs:
+                    print("nothing to resume")
+                r = choose("resume which run?", dict.fromkeys([*runs, "enter a run's id", "back"], ""))
+                c, kind = runs.get(r, (None, None))
+                if kind == "waiting":
+                    how = choose(f"{c} is waiting for you", {"I've answered in the documents": f"jungle run {c}",
+                                                             "go through it with the writer": f"jungle run {c} --chat"})
+                    return ["run", c, *(["--chat"] if how.startswith("go") else [])]
+                if c:
+                    return ["run", c]
+                if r == "enter a run's id" and (x := typed("the run's id, here or on GitHub")):
+                    return ["run", x]
+    except (KeyboardInterrupt, EOFError):
+        return 130
 
 
 def sync(cwd: str) -> int:
@@ -425,9 +486,15 @@ def older(v: str, than: str) -> bool:
     return nums(v) < nums(than)
 
 
-def run(a) -> int:
+def ready() -> bool:
+    """Whether this machine has what a run needs; if not, it prints the fixes."""
     if fix := roles.missing():
         print(*fix, "Fix these, then run again.", sep="\n")
+    return not fix
+
+
+def run(a) -> int:
+    if not ready():
         return 1
     repo = pipeline.git(".", "rev-parse", "--show-toplevel")
     roles.pack(repo, fresh=True)  # the org's latest agents, workflows and wiki, before anything reads them
@@ -447,7 +514,7 @@ def run(a) -> int:
     out = pipeline.run(".", a.change, a.workflow, a.chat, models)
     print(f"{out['status']}: {out['reason'] or out['branch']}", f"worktree: {out['worktree']}", f"spent: ${out['usd']:.2f}",
           *([f"PR: {out['pr']}"] if out.get("pr") else []), *(["still open:", *(f"- {x}" for x in out["open"])] if out["open"] else []),
-          sep="\n")
+          *(["", "Next steps:", *(f"- {x}" for x in out["next"])] if out["next"] else []), sep="\n")
     return 0 if out["status"] == "done" else 2
 
 

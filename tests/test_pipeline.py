@@ -218,9 +218,11 @@ def test_needs_input_stops_the_run(repo):
                        "dev_green": [GREEN], "reviewer": [OK]})
     out = go(repo, run)
     assert out["status"] == "stopped" and "can't reach the staging DB" in out["reason"]
-    assert out["reason"].endswith(f"then run `jungle run {out['change']}` to carry on.")  # every stop says how to go on
+    assert out["next"] == pipeline.next_steps("stopped", "add-numbers")  # every stop says how to go on
+    assert pipeline.resumable(str(repo)) == [("add-numbers", "stopped")]
     again = go(repo, run, "add-numbers")
     assert again["status"] == "done", (again["reason"], [x for x in record(again) if "stop" in x or "step" in x])  # the developer sorted it out
+    assert again["next"] == [] and pipeline.resumable(str(repo)) == []
 
 
 def test_an_interrupted_step_runs_again_and_its_leftovers_are_stashed(repo):
@@ -293,7 +295,8 @@ def test_a_human_step_waits_then_takes_hand_edits(repo, workflows):
     workflows("spec", SPEC)
     run, calls = fake({"dev_green": [PRD, FOLDED], "reviewer": [OK, OK]})
     out = go(repo, run, workflow="spec")
-    assert out["status"] == "stopped" and "review is waiting for the developer" in out["reason"]
+    assert out["status"] == "stopped" and out["reason"] == "review is waiting for the developer"
+    assert out["next"] == pipeline.next_steps("waiting", "add-numbers")
     Path(out["worktree"], "changes/add-numbers/prd.md").write_text("# PRD\n\nInts only.\n")
     out = go(repo, run, "add-numbers")  # running again is the approval
     assert out["status"] == "done" and [c.name for c in calls] == ["dev_green", "reviewer", "dev_green", "reviewer"]
@@ -697,7 +700,8 @@ def test_a_waiting_human_step_asks_on_the_pr(repo, workflows, tmp_path, monkeypa
     run, _ = fake({"dev_green": [PRD], "reviewer": [OK]})
     assert go(repo, run, workflow="spec")["status"] == "stopped"
     comment = [c[1] for c in calls if c[0] == ("pr", "comment")]
-    assert len(comment) == 1 and "Q1: ints only?" in comment[0][-1] and "`jungle run add-numbers`" in comment[0][-1]
+    assert len(comment) == 1 and "Q1: ints only?" in comment[0][-1]
+    assert comment[0][-1].endswith("**Next steps:**\n" + "\n".join(f"- {x}" for x in pipeline.next_steps("waiting", "add-numbers")))
 
 
 def test_discard_frees_the_id_and_keeps_the_cost(repo, tmp_path):

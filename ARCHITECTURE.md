@@ -154,7 +154,7 @@ steps:
 
 **Back to a workflow step** ✅. A finding sent back to a `workflow` step lands on the first steps of the workflow it runs, those that need nothing. With `for_each`, each finding names its piece of work by ID as `item`, such as `"item": "W2"`, and only that piece runs again; the runner tells the sending agent so. A finding with no `item` isn't sent back: it travels forward to the developer. In `tdd`, the piece's red adds a test that fails for the finding, and its check holds a rerun only to the ACs whose tests it added; green, review, and then the step that sent it, run again as for any loop. Pieces don't need each other, and green's full test run keeps the others passing, so they don't run again. Adding a piece for a finding would need the planner, and steps made at run time, so it isn't built.
 
-**Human steps** ✅ wait for the developer in the documents, not the terminal, so a run in CI or the cloud waits the same way. The run stops at the human step, and posts the step's text, the open questions and the blocking findings so far as a comment on the change's PR, which GitHub notifies the developer of. The developer answers by editing the documents on the branch, on GitHub or in their checkout, then runs `jungle run <id>`. Running again is the approval:
+**Human steps** ✅ wait for the developer in the documents, not the terminal, so a run in CI or the cloud waits the same way. The run stops at the human step, and posts the step's text, the open questions and the blocking findings so far as a comment on the change's PR, which GitHub notifies the developer of. The developer answers by editing the documents on the branch, on GitHub or in their checkout, then runs `jungle run <id>`. ✅ The terminal and the comment both end with the same *Next steps* bullets, from one function, and so does every other stop, after what's still open; the stop line in the record carries its `kind` (`waiting` or `stopped`). Running again is the approval:
 - **Files changed:** they're committed as the developer's, and the `back_to` writer runs once more, headless, to fold them in. The steps that need it run again, and the run comes back to the human step only if something new is open.
 - **Nothing changed:** the step is done.
 - **`jungle run <id> --chat`** goes through it in the terminal instead: a session in the developer's harness that resumes a fork of the writer's session, showing what's open. The developer is told first, in colour and by the writer, that ending the session approves the step. The writer's own session stays as it was, so the headless run that folds in the changes doesn't carry the whole conversation. A session that ends with an error isn't an approval.
@@ -427,9 +427,12 @@ jungle design "<what you want>"            # the designer, interactively
 jungle eval <agent> [--against <ref>]      # Phase 3
 jungle sync                                # refresh the clones of the org repo and repos:, and print where they are
 jungle init [<org repo URL>]               # set up the org repo, in an empty folder; or onboard the repo you're in (§15)
+jungle                                     # in a terminal: a menu (run a workflow, resume a run, costs, design, more) that runs the commands above
 ```
 
 The wiki lifecycle and the coach are workflows, run with `jungle run --workflow …`, not commands.
+
+✅ `jungle` alone, in a terminal, is a menu picked with the arrow keys (`simple-term-menu`); it builds one of the command lines above and runs it, so it adds no logic of its own. *Resume a run* lists this repo's `jungle/*` branches whose record ends at a stop, newest first, as `waiting` (a human step: answer in the documents, or `--chat`) or `stopped`; or takes an ID, fetched from origin. Without a terminal, `jungle` prints usage as before. `gate` stays out of the menu: it needs flags.
 
 ## 15. Adoption
 
