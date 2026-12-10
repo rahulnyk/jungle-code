@@ -1,0 +1,1 @@
+Not every agent is using the wiki. The idea of the wiki was to have agents use standards and past decisions to better craft the new features. How can we ensure that the agents aplty use wiki and follow the org standards etc.
