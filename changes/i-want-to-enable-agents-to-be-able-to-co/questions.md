@@ -19,9 +19,15 @@ None yet.
 ## Technical calls <!-- 400 words -->
 - T-1: Your question "what are the ways, and is it instructed?" is answered in *What we found*: one generic prompt sentence plus per-agent wording in two pack agents. The spec should not re-ask it.
 - T-2: Keep grep and Read on plain files as the way in, with no search server, because the architecture reserves one for when grep stops being enough, and nothing here shows that.
-- T-3: Any improvement goes into the shared prompt sentence, the core skills and the templates, not a new field, step or command, because AGENTS.md asks for the fewest mechanisms.
+- T-3: The engine changes only the shared prompt sentence, the core agents and skills, and the templates, not a new field, step or command, because AGENTS.md asks for the fewest mechanisms. Most agents that skip the wiki are in the org's pack, which the engine can't edit. Their owners add their own wording; the shared sentence already reaches them.
 - T-4: A human step's chat session gets the same wiki sentence, because its prompt omits it and a developer chatting with the writer should get the same pointer.
 - T-5: The build must prove with one real run that a headless agent can read the wiki clone outside its worktree, because the fake adapter can't reach it.
+- T-6: If T-5 shows the clone is unreadable, the adapter grants read access to the cache folder. That is the only change allowed in `roles.py`, because nothing else outside the adapter may depend on the harness.
+- T-7: A pack with no wiki folders keeps today's behaviour: no sentence, because there's nothing to read.
+- T-8: Out of scope: a check on wiki use, a search server, a new field or step, and the `knowledge` and `standards` workflows, because no evidence yet says they're needed.
+- T-9: Every agent reading the wiki costs tokens, so the real run measures each step's cost with and without the change, and reports it, because cost is recorded per attempt and cheaper tiers are the default.
+- T-10 (provisional, for Q3): Every agent consults the wiki through the shared sentence, because decisions bind builders too. It becomes a question next round if Q1 and Q2 show builders aren't the problem.
+- T-11 (provisional, for Q4): Agents use judgement on when to look, and cite the pages they relied on, as now, because AGENTS.md says to assume good judgement. It depends on how Q2 is answered, so it is settled after that.
 ## Open questions
 ### Q1: What goes wrong today when an agent doesn't use the wiki, and why does it matter now?
 Say who has felt it, and give one example if you have one: a document that contradicted a decision, or a question the wiki already answered. This sets what "better" has to fix.
@@ -29,9 +35,3 @@ Recommended: The team's own decisions get missed, so the spec or code contradict
 ### Q2: How will we know it worked?
 Pick what you'd look at: citations in documents, fewer questions asked of the developer that the wiki answers, or fewer problems found at review.
 Recommended: Documents cite the wiki pages that bear on them, and developers see fewer questions the wiki already answers. Yes?
-### Q3: Should every agent consult the wiki, or only the ones that write the spec?
-Today the planner, test writer, code writer and verifier get one generic sentence and no instruction of their own. If they consult it, code and docs would follow decisions such as money being whole cents.
-Recommended: Yes, every agent, through the one shared sentence, because decisions bind builders too.
-### Q4: Must agents show they looked, or is it left to their judgement?
-"Show" means each document says which pages it relied on, or says none bore on it. "Judgement" means they cite only when something helps, as now.
-Recommended: Judgement, as now, but each document that relies on a page cites it, because we assume good judgement.
