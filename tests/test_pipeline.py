@@ -727,6 +727,21 @@ def test_a_waiting_human_step_asks_on_the_pr(repo, workflows, tmp_path, monkeypa
                                    + "\n\n" + host.MARK)
 
 
+def test_a_waiting_step_quotes_the_writers_document(repo, workflows, tmp_path, monkeypatch):
+    (repo / ".jungle/templates").mkdir()
+    (repo / ".jungle/templates/prd.md").write_text("# PRD\n\n## Open questions\nEach, with a proposed answer.\n")
+    workflows("spec", [{**SPEC[0], "template": "prd.md"}, *SPEC[1:]])
+    calls = github(repo, tmp_path, monkeypatch)
+    doc = "# PRD\n\n## Open questions\n### Q1: ints only?\nFloats would need rounding rules.\n\nProposed: yes\n"
+    run, _ = fake({"dev_green": [{"files": {"changes/add-numbers/prd.md": doc},
+                                  "output": {"status": "done", "summary": "wrote it", "questions": ["Q1: ints only?"]}}],
+                   "reviewer": [OK]})
+    out = go(repo, run, workflow="spec")
+    comment = next(c[1][-1] for c in calls if c[0] == ("pr", "comment"))
+    assert "### Q1: ints only?\nFloats would need rounding rules.\n\nProposed: yes" in comment and "- Q1: ints only?" not in comment
+    assert out["asked"] in comment and out["next"] == pipeline.next_steps("waiting", "add-numbers", "changes/add-numbers/prd.md")
+
+
 def test_replies_on_the_pr_reach_the_writer(repo, workflows, tmp_path, monkeypatch):
     workflows("spec", SPEC)
     replies = []

@@ -361,7 +361,7 @@ def test_a_waiting_run_ends_with_next_steps_and_the_menu_resumes_it(repo, workfl
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     assert jungle.main(["run", "add numbers", "--workflow", "spec"]) == 2
     out = capsys.readouterr().out
-    assert out.startswith("stopped: review is waiting for the developer\n") and out.index("still open:") < out.index("Next steps:")
+    assert out.startswith("stopped: review is waiting for the developer\n") and out.index("Open questions and findings:\n- Q1: ints only?") < out.index("Next steps:")
     assert out.endswith("Next steps:\n" + "".join(f"- {x}\n" for x in pipeline.next_steps("waiting", "add-numbers")))
     with pytest.raises(SystemExit) as e:  # no terminal, no menu
         jungle.main([])

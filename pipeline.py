@@ -38,8 +38,9 @@ BLOCKING = ("blocker", "major")
 FRESH = ("first", "need", "human", "developer")  # a rerun for one of these starts the step's round count again
 BOT_NAME = "agent-harness"
 BOT = ["-c", f"user.name={BOT_NAME}", "-c", f"user.email={BOT_NAME}@localhost"]
-OUTPUT = """Don't stop to ask anyone anything. Put each question for the developer in your document's *Open questions* \
-section, with your proposed answer, and carry on: the developer answers them together later. Stop only if you can't \
+OUTPUT = """Don't stop to ask anyone anything. Put each question for the developer, with your proposed answer, in the \
+*Open questions* section of the template you fill in, or in your step output if you have no template, and carry on: \
+the developer answers them together later. Stop only if you can't \
 go on at all, for example without access to a system you need, and then say so with `status: needs_input`.
 
 Finish by writing {out}, a JSON object with these keys:
@@ -48,7 +49,9 @@ Finish by writing {out}, a JSON object with these keys:
 - "summary": what you did, in a few lines
 - "files": every file you wrote or changed
 - "findings": for a review, a list of {{"severity": "blocker", "major" or "minor", "file": ..., "issue": ..., "fix": ...}}
-- "questions": every question still open in your document, or that you'd ask the developer
+- "questions": every question still open, one per item. With a template, copy each one's first line as written in its \
+*Open questions*: the developer is shown that section itself. Without one, give the whole question and your proposed \
+answer, because this is all the developer sees
 - "data": an object with anything later steps should have"""
 
 # A workflow's steps, as the step being looked at sees them. `sent` maps the steps outside the workflow whose back_to
@@ -62,20 +65,34 @@ class GateError(Exception):
 
 class Stop(Exception):
     """The run can't go on without the developer. `path` is the step it stopped at, which then starts afresh. `kind` is
-    `waiting` at a human step, else `stopped`: it picks the next steps the developer is shown."""
+    `waiting` at a human step, else `stopped`: it picks the next steps the developer is shown. A waiting step also
+    carries what it asks (`asked`), as on the PR, and the document its questions are in (`doc`), if they're in one."""
 
-    def __init__(self, reason: str, path: str | None = None, kind: str = "stopped"):
+    def __init__(self, reason: str, path: str | None = None, kind: str = "stopped", asked: str = "", doc: str | None = None):
         super().__init__(reason)
-        self.path, self.kind = path, kind
+        self.path, self.kind, self.asked, self.doc = path, kind, asked, doc
 
 
-def next_steps(kind: str, change: str) -> list[str]:
-    """What the developer does after a stop, one short line each, for the terminal and the PR comment alike."""
+def next_steps(kind: str, change: str, doc: str | None = None) -> list[str]:
+    """What the developer does after a stop, one short line each, for the terminal and the PR comment alike. At a
+    human step, `doc` is the document the open questions are in; without one, they're answered on the PR."""
     if kind == "waiting":
-        return [f"Answer the open questions in changes/{change}/ (in the worktree or on the PR's branch), or in replies on the PR",
+        return [f"Answer the open questions in {doc} (in the worktree or on the PR's branch), or in replies on the PR" if doc
+                else "Answer the open questions in replies on the PR, or change the files in the worktree or on the PR's branch",
                 f"Run `jungle run {change}` to approve and carry on",
                 f"Run `jungle run {change} --chat` to go through them with the writer"]
     return ["Fix it in the worktree, or change the budget or workflow", f"Run `jungle run {change}` to carry on"]
+
+
+def section(text: str, title: str = "Open questions") -> str:
+    """A Markdown section's text, as written, without its heading: up to the next heading of its level or higher."""
+    lines = text.splitlines()
+    i = next((i for i, x in enumerate(lines) if re.match(rf"#+\s+{title}\b", x)), None)
+    if i is None:
+        return ""
+    level = len(lines[i]) - len(lines[i].lstrip("#"))
+    end = next((j for j in range(i + 1, len(lines)) if re.match(rf"#{{1,{level}}}\s", lines[j])), len(lines))
+    return "\n".join(lines[i + 1:end]).strip()
 
 
 def utc() -> str:
@@ -677,10 +694,11 @@ class Runner:
             started = self.rec.add(started=path, agent="human", head=git(self.wt, "rev-parse", "HEAD"), shown=shown, at=utc())
             if not self.chat:  # the developer answers in the documents, and runs again
                 self.checkpoint()
+                asked, doc = self.asked(b, scope, shown)
                 if url := self.pr():
-                    host.comment(self.wt, url, self.ask(s, path, shown, bagent))
+                    host.comment(self.wt, url, self.ask(s, path, asked, doc, bagent))
                 progress(f"{paint('◐', '33')} {paint(path, '1')} · waiting for you" + (f" on {url}" if url else ""))
-                raise Stop(f"{path} is waiting for the developer", kind="waiting")
+                raise Stop(f"{path} is waiting for the developer", kind="waiting", asked=asked, doc=doc)
         rc = 0
         if self.chat:
             progress(f"{paint('●', '1')} {paint(path, '1')} · you, in a session")
@@ -796,12 +814,23 @@ class Runner:
                 f"you agree. Ending the session is their approval: tell them so first, and that the run carries on after "
                 f"it. Don't write a step output: when the session ends, the runner records what changed.\n\nOpen questions and findings:\n{items_}")
 
-    def ask(self, s: dict, path: str, shown: list[str], writer: str) -> str:
-        """The PR comment for a human step that's waiting: what to do, and what's open."""
-        items_ = "\n".join(f"- {x}" for x in shown) or "- Nothing is open: read the documents, and change what you'd change."
-        steps = "\n".join(f"- {x}" for x in next_steps("waiting", self.change))
-        return (f"**`{path}` is waiting for you.** {s['human']} The {writer} folds in what you change.\n\n"
-                f"**Open questions and findings:**\n{items_}\n\n**Next steps:**\n{steps}")
+    def asked(self, b: dict, scope: Scope, shown: list[str]) -> tuple[str, str | None]:
+        """What a waiting human step puts to the developer, the same on the PR and in the terminal, and the document its
+        questions are in. The back_to writer's new questions are quoted from its document's *Open questions*, as
+        written there, so whichever way the developer answers, they read the same words. A writer with no document, or
+        none with that section, has its questions listed from its step output, and the developer answers on the PR."""
+        mine = {q for _, _, o in self.rec.outputs(scope.prefix + b["id"]) for q in o["questions"]}
+        doc = f"changes/{self.change}/{Path(b['template']).name}" if b.get("template") else None
+        quoted = section(Path(self.wt, doc).read_text()) if doc and Path(self.wt, doc).exists() and mine & set(shown) else ""
+        rest = [x for x in shown if not (quoted and x in mine)]
+        parts = ([f"**Open questions**, from `{doc}`:\n\n{quoted}"] if quoted else []) + (
+            ["**Open questions and findings:**\n" + "\n".join(f"- {x}" for x in rest)] if rest else [])
+        return "\n\n".join(parts) or "Nothing is open: read the documents, and change what you'd change.", doc if quoted else None
+
+    def ask(self, s: dict, path: str, asked: str, doc: str | None, writer: str) -> str:
+        """The PR comment for a human step that's waiting: what to do, what's open, and the next steps."""
+        steps = "\n".join(f"- {x}" for x in next_steps("waiting", self.change, doc))
+        return f"**`{path}` is waiting for you.** {s['human']} The {writer} folds in what you change.\n\n{asked}\n\n**Next steps:**\n{steps}"
 
     def merged(self, path: str) -> dict:
         """A step's output. Agents side by side merge theirs, each finding tagged with its agent."""
@@ -863,7 +892,7 @@ class Runner:
             head = git(self.wt, "rev-parse", "HEAD")
         self.rec.add(stop=e.path, kind=e.kind, reason=str(e), base=base, head=head)
         self.checkpoint()
-        return self.result("stopped", str(e), next=next_steps(e.kind, self.change))
+        return self.result("stopped", str(e), next=next_steps(e.kind, self.change, e.doc), **({"asked": e.asked} if e.asked else {}))
 
     def stopped(self) -> dict | None:
         """The latest stop, if it was at a step and nothing has run since."""
