@@ -380,12 +380,12 @@ def menu(helps: dict[str, str]) -> list[str] | int:
     choices add up to, for `main` to run, or an exit code: 130 on Esc or Ctrl-C, 1 if the machine isn't set up for a
     run. Empty input goes back to the top."""
     top = {"run a workflow": helps["run"], "resume a run": "continue a change that stopped or is waiting for you",
-           "costs": helps["cost"], "design": helps["design"], "more": "check, discard, init and sync"}
+           "costs": helps["cost"], "more": "check, design, discard, init and sync"}
     try:
         while True:
             pick = choose("jungle", top)
             if pick == "more":
-                pick = choose("jungle: more", {k: helps[k] for k in ("check", "discard", "init", "sync")} | {"back": ""})
+                pick = choose("jungle: more", {k: helps[k] for k in ("check", "design", "discard", "init", "sync")} | {"back": ""})
             if pick in ("costs", "check", "sync"):
                 return [{"costs": "cost"}.get(pick, pick)]
             if pick == "init":

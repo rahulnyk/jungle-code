@@ -366,13 +366,15 @@ def test_a_waiting_run_ends_with_next_steps_and_the_menu_resumes_it(repo, workfl
     with pytest.raises(SystemExit) as e:  # no terminal, no menu
         jungle.main([])
     assert e.value.code == 2
-    picks, words = iter(["design", "resume a run", "add-numbers  (waiting)", "go through it with the writer",
+    picks, words = iter(["more", "design", "resume a run", "add-numbers  (waiting)", "go through it with the writer",
                          "run a workflow", "spec"]), iter(["", "add more"])
-    monkeypatch.setattr(jungle, "choose", lambda prompt, options: next(picks))
+    menus = []
+    monkeypatch.setattr(jungle, "choose", lambda prompt, options: menus.append(options) or next(picks))
     monkeypatch.setattr(jungle, "typed", lambda prompt: next(words))
     helps = dict.fromkeys(["run", "cost", "design", "check", "discard", "init", "sync"], "")
     assert jungle.menu(helps) == ["run", "add-numbers", "--chat"]  # the empty design request went back to the top
     assert jungle.menu(helps) == ["run", "add more", "--workflow", "spec"]
+    assert list(menus[0]) == ["run a workflow", "resume a run", "costs", "more"] and "design" in menus[1]
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setattr(jungle, "choose", lambda prompt, options: (_ for _ in ()).throw(KeyboardInterrupt))  # Esc

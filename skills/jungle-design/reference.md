@@ -82,7 +82,7 @@ The top level has `name`, `steps` and an optional `description`. Each step has a
 | `agent` | runs an agent. A list, such as `[reviewer, security]`, runs them side by side on the same input and merges their findings. |
 | `run` | runs a shell command |
 | `workflow` | runs another workflow, which must not lead back to this one |
-| `human` | waits for the developer: the run stops, and the text, with what's open, goes to the PR as a comment. The developer edits the documents and runs again, which approves the step (the comment and the terminal end with these as *Next steps*); `--chat` instead opens a session that resumes the `back_to` step's, where ending the session approves it. The text says what the step is for |
+| `human` | waits for the developer: the run stops, and the text, with what's open, goes to the PR as a comment. What an earlier human step showed isn't shown again: approving a step accepts the proposed answers to what it showed. The developer edits the documents and runs again, which approves the step (the comment and the terminal end with these as *Next steps*); `--chat` instead opens a session that resumes the `back_to` step's, where ending the session approves it. The text says what the step is for |
 
 Any step can also have these:
 
@@ -97,7 +97,7 @@ An agent step can also take `template` (a file in a layer's `templates/` for the
 
 **Back to a `workflow` step.** The findings land on the first steps of the workflow it runs, those with no `needs`. With `for_each`, a finding names its piece of work by ID, `"item": "W2"`, and only that piece runs again, then the steps after it, the sender included; a finding without an `item` travels forward to the developer. The runner tells an agent whose step goes back to a `for_each` step to set `item`. The piece's first step must be able to take a finding: in the example `tdd`, red adds a test that fails for it, and `tdd_red.py` holds a rerun only to the ACs named in the lines it added.
 
-`rounds` in config caps a loop. Each run of a step is a round, whether its check failed, its output failed or a `back_to` sent it back. A rerun only because a step it needs ran again starts a fresh count, and so does the developer stepping in. After the last round, open findings travel forward, and a failing check stops the run for the developer.
+`rounds` in config caps a loop. Each run of a step is a round, whether its check failed, its output failed or a `back_to` sent it back. A rerun only because a step it needs ran again starts a fresh count, and so does the developer stepping in, at a stop or at any human step, even one they approve unchanged. After the last round, open findings travel forward to the next human step; once one has been shown there, it's settled and isn't sent back, and a failing check stops the run for the developer.
 
 ### The step output
 
