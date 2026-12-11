@@ -82,7 +82,7 @@ The top level has `name`, `steps` and an optional `description`. Each step has a
 | `agent` | runs an agent. A list, such as `[reviewer, security]`, runs them side by side on the same input and merges their findings. |
 | `run` | runs a shell command |
 | `workflow` | runs another workflow, which must not lead back to this one |
-| `human` | waits for the developer: the run stops, and the text, with what's open, goes to the PR as a comment. What an earlier human step showed isn't shown again: approving a step accepts the proposed answers to what it showed. The developer edits the documents and runs again, which approves the step (the comment and the terminal end with these as *Next steps*); `--chat` instead opens a session that resumes the `back_to` step's, where ending the session approves it. The text says what the step is for |
+| `human` | waits for the developer: the run stops, and the text, with what's open, goes to the PR as a comment. What an earlier human step showed isn't shown again: approving a step accepts the proposed answers to what it showed. The developer edits the documents, or replies on the PR, and runs again, which approves the step (the comment and the terminal end with these as *Next steps*). Replies are copied to `changes/<id>/answers.md` and committed as the developer's edit, so they go back to the writer like any other edit: no step is needed for them; `--chat` instead opens a session that resumes the `back_to` step's, where ending the session approves it. The text says what the step is for |
 
 Any step can also have these:
 

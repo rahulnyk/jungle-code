@@ -65,7 +65,7 @@ jungle run "add a slugify(text) function that lowercases, trims and joins words 
 jungle cost --by agent
 ```
 
-A timeline shows each step's time, cost, model and findings. At a human step, answer the questions in the documents on the branch, then `jungle run <id>`. Every stop ends with *Next steps*. Typing `jungle` alone in a terminal opens a menu.
+A timeline shows each step's time, cost, model and findings. At a human step, answer the questions in the documents on the branch or in replies on the PR, then `jungle run <id>`. Every stop ends with *Next steps*. Typing `jungle` alone in a terminal opens a menu.
 
 ## Commands
 

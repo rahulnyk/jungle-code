@@ -24,6 +24,7 @@ from pathlib import Path
 
 import yaml
 
+import host
 import roles
 
 ROOT = roles.ENGINE
@@ -71,10 +72,15 @@ class Stop(Exception):
 def next_steps(kind: str, change: str) -> list[str]:
     """What the developer does after a stop, one short line each, for the terminal and the PR comment alike."""
     if kind == "waiting":
-        return [f"Answer the open questions in changes/{change}/, in the worktree or on the PR's branch",
+        return [f"Answer the open questions in changes/{change}/ (in the worktree or on the PR's branch), or in replies on the PR",
                 f"Run `jungle run {change}` to approve and carry on",
                 f"Run `jungle run {change} --chat` to go through them with the writer"]
     return ["Fix it in the worktree, or change the budget or workflow", f"Run `jungle run {change}` to carry on"]
+
+
+def utc() -> str:
+    """Now, as the host writes times: 2026-12-10T13:15:53Z."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def git(cwd, *args) -> str:
@@ -668,11 +674,11 @@ class Runner:
                              output=output("done", "nothing new to ask the developer"))
                 progress(f"{paint('●', '1')} {paint(path, '1')} · you\n│ {paint('✓', '32')} nothing new to ask you", "")
                 return
-            started = self.rec.add(started=path, agent="human", head=git(self.wt, "rev-parse", "HEAD"), shown=shown)
+            started = self.rec.add(started=path, agent="human", head=git(self.wt, "rev-parse", "HEAD"), shown=shown, at=utc())
             if not self.chat:  # the developer answers in the documents, and runs again
                 self.checkpoint()
                 if url := self.pr():
-                    gh(self.wt, "pr", "comment", url, "--body", self.ask(s, path, shown, bagent))
+                    host.comment(self.wt, url, self.ask(s, path, shown, bagent))
                 progress(f"{paint('◐', '33')} {paint(path, '1')} · waiting for you" + (f" on {url}" if url else ""))
                 raise Stop(f"{path} is waiting for the developer", kind="waiting")
         rc = 0
@@ -685,13 +691,40 @@ class Runner:
             commit(self.wt, f"{path}: the developer's review", bot=False)
         else:
             progress(f"{paint('●', '1')} {paint(path, '1')} · you, from your edits")
+        read = self.answers(path, started)
         files = git(self.wt, "diff", "--name-only", started["head"], "HEAD").splitlines()
         if rc and not files:
             raise Stop(f"the session at {path} ended with an error (exit {rc}) and changed nothing; run again to reopen it")
         summary = f"the developer changed {', '.join(files)}" if files else "the developer approved it as it was"
         self.rec.add(step=path, agent="human", status="done", changed=bool(files), base=started["head"],
-                     head=git(self.wt, "rev-parse", "HEAD"), shown=shown, output=output("done", summary, files=files))
+                     head=git(self.wt, "rev-parse", "HEAD"), shown=shown, output=output("done", summary, files=files),
+                     **({"read": read} if read else {}))
         progress(f"│ {paint('✓', '32')} {summary.replace('the developer', 'you')}", "")
+
+    def answers(self, path: str, started: dict) -> str | None:
+        """Copies the replies on the PR since the developer last went through a human step to changes/<id>/answers.md,
+        and commits them as theirs, so they reach the back_to writer as edits to the documents do. Returns when it read
+        up to, or None if it read nothing: no PR, no `gh`, or a record from before human steps read replies."""
+        since = next((x["read"] for x in reversed(self.rec.lines) if x.get("agent") == "human" and x.get("read")), started.get("at"))
+        if not (since and host.usable() and "origin" in git(self.wt, "remote").split() and (url := host.find(self.wt, self.branch))):
+            return None
+        now = utc()  # ponytail: this machine's clock against the host's; a reply in the same second may wait a round
+        got = host.replies(self.wt, url, since)
+        if got is None:
+            progress(f"│ {paint('!', '33')} couldn't read the replies on {url}; only the documents count", "")
+            return None
+        if got:
+            f = Path(self.wt, "changes", self.change, "answers.md")
+            text = f.read_text().rstrip() + "\n" if f.exists() else (
+                f"# Answers from the PR\n\nReplies on {url}, copied by the runner at each human step, oldest first. They're "
+                "the developer's answers to the open questions: fold each into the document as theirs.\n")
+            for c in got:
+                quote = f"\n> {c['context'].lstrip('+- ')}\n" if c.get("context") else ""
+                text += f"\n## {c['who']}, {c['at'][:10]}, {c['where']}\n{quote}\n{c['body']}\n"
+            f.write_text(text)
+            commit(self.wt, f"{path}: the developer's answers on the PR", str(f.relative_to(self.wt)), bot=False)
+            progress(f"│ {paint('✓', '32')} {len(got)} repl{'ies' if len(got) > 1 else 'y'} on the PR, copied to answers.md", "")
+        return now
 
     # What an agent is told.
 
@@ -867,10 +900,9 @@ class Runner:
     def pr(self, ready: bool = False) -> str | None:
         """The change's open PR: opened as a draft if there's none, and at the end given its final description and
         marked ready for review. Its URL, or None without `gh` or an origin."""
-        if not shutil.which("gh") or "origin" not in git(self.wt, "remote").split():
+        if not host.usable() or "origin" not in git(self.wt, "remote").split():
             return None
-        v = gh(self.wt, "pr", "view", self.branch, "--json", "url,state", "--jq", 'select(.state == "OPEN") | .url')
-        url = v.stdout.strip() if not v.returncode else ""
+        url = host.find(self.wt, self.branch)
         if url and not ready:
             return url
         intent = Path(self.wt, "changes", self.change, "intent.md").read_text()
@@ -880,18 +912,9 @@ class Runner:
                 + ("**Still open:**\n" + "\n".join(f"- {x}" for x in still) + "\n\n" if still else "")
                 + f"**Cost:** ${self.rec.spent():.2f} over {sum(1 for x in self.rec.lines if x.get('usd'))} agent runs.")
         if url:
-            gh(self.wt, "pr", "edit", url, "--body", body)
-            gh(self.wt, "pr", "ready", url)  # fails harmlessly when it was never a draft
+            host.finish(self.wt, url, body)
             return url
-        new = ["pr", "create", "--head", self.branch, "--title", f"{self.change}: {first_line(intent)}", "--body", body]
-        p = gh(self.wt, *new, *([] if ready else ["--draft"]))
-        if p.returncode and not ready:  # a plan without drafts on private repos: an ordinary PR, open from the start
-            p = gh(self.wt, *new)
-        return (p.stdout or p.stderr).strip()
-
-
-def gh(cwd, *args) -> subprocess.CompletedProcess:
-    return subprocess.run(["gh", *args], cwd=cwd, capture_output=True, text=True)
+        return host.open_pr(self.wt, self.branch, f"{self.change}: {first_line(intent)}", body, draft=not ready)
 
 
 def resolve(repo: str, arg: str) -> tuple[str, str | None]:
@@ -933,8 +956,7 @@ def discard(cwd: str, change: str) -> list[str]:
         raise SystemExit(f"no change {change!r} here, nor on origin")
     done = []
     with lock(repo, change):  # not while it runs
-        if origin and shutil.which("gh") and subprocess.run(["gh", "pr", "close", branch, "--comment", "Discarded with `jungle discard`."],
-                                                            cwd=repo, capture_output=True).returncode == 0:
+        if origin and host.usable() and host.close(repo, branch, "Discarded with `jungle discard`."):
             done.append(f"closed the PR for {branch}")
         for wt in found:
             git(repo, "worktree", "remove", "--force", wt)
