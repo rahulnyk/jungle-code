@@ -14,6 +14,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
+import host
 import pipeline
 import roles
 from roles import RoleResult, in_scope, path_guard
@@ -688,9 +689,9 @@ def test_run_records_ride_beside_the_change_and_continue_on_another_machine(repo
 URL = "https://github.com/o/r/pull/1"
 
 
-def github(repo, tmp_path, monkeypatch):
-    """An origin, and a fake `gh` with one PR, open once it's created. Returns each call: its first two arguments, the
-    whole call, and the branch's last commit on origin at the time."""
+def github(repo, tmp_path, monkeypatch, replies=()):
+    """An origin, and a fake `gh` with one PR, open once it's created, whose conversation is `replies`. Returns each
+    call: its first two arguments, the whole call, and the branch's last commit on origin at the time."""
     origin = tmp_path / "origin.git"
     subprocess.run(["git", "clone", "-q", "--bare", repo, origin], check=True)
     subprocess.run(["git", "remote", "add", "origin", origin], cwd=repo, check=True)
@@ -698,9 +699,11 @@ def github(repo, tmp_path, monkeypatch):
 
     def gh(cwd, *args):
         calls.append((args[:2], args, pipeline.git(origin, "log", "-1", "--format=%s", "jungle/add-numbers")))
+        if args[0] == "api":
+            return SimpleNamespace(returncode=0, stdout="".join(json.dumps(r) + "\n" for r in replies if "/issues/" in args[2]), stderr="")
         made = any(c[0] == ("pr", "create") for c in calls)
         return SimpleNamespace(returncode=0 if made or args[1] != "view" else 1, stdout=URL if made else "", stderr="")
-    monkeypatch.setattr(pipeline, "gh", gh)
+    monkeypatch.setattr(host, "gh", gh)
     return calls
 
 
@@ -720,7 +723,26 @@ def test_a_waiting_human_step_asks_on_the_pr(repo, workflows, tmp_path, monkeypa
     assert go(repo, run, workflow="spec")["status"] == "stopped"
     comment = [c[1] for c in calls if c[0] == ("pr", "comment")]
     assert len(comment) == 1 and "Q1: ints only?" in comment[0][-1]
-    assert comment[0][-1].endswith("**Next steps:**\n" + "\n".join(f"- {x}" for x in pipeline.next_steps("waiting", "add-numbers")))
+    assert comment[0][-1].endswith("**Next steps:**\n" + "\n".join(f"- {x}" for x in pipeline.next_steps("waiting", "add-numbers"))
+                                   + "\n\n" + host.MARK)
+
+
+def test_replies_on_the_pr_reach_the_writer(repo, workflows, tmp_path, monkeypatch):
+    workflows("spec", SPEC)
+    replies = []
+    calls = github(repo, tmp_path, monkeypatch, replies)
+    run, agents = fake({"dev_green": [PRD, FOLDED], "reviewer": [OK, OK]})
+    go(repo, run, workflow="spec")
+    asked = next(c[1][-1] for c in calls if c[0] == ("pr", "comment"))
+    replies += [{"who": "dev", "bot": False, "at": "2999-01-01T00:00:00Z", "body": "Q1 - ints only"},
+                {"who": "dev", "bot": False, "at": "2999-01-01T00:00:01Z", "body": asked},  # the runner's own comment
+                {"who": "ci", "bot": True, "at": "2999-01-01T00:00:02Z", "body": "coverage 90%"},
+                {"who": "dev", "bot": False, "at": "2000-01-01T00:00:00Z", "body": "before the question"}]
+    out = go(repo, run, "add-numbers")  # no edit to the documents: the reply is the change
+    assert out["status"] == "done" and [c.name for c in agents] == ["dev_green", "reviewer", "dev_green", "reviewer"]
+    assert "Q1 - ints only" in agents[2].prompt and "coverage" not in agents[2].prompt
+    answers = Path(out["worktree"], "changes/add-numbers/answers.md").read_text()
+    assert answers.count("\n## dev,") == 1 and "before the question" not in answers
 
 
 def test_discard_frees_the_id_and_keeps_the_cost(repo, tmp_path):
