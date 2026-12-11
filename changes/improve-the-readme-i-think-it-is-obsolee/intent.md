@@ -1,0 +1,1 @@
+Improve the readme. I think it is obsoleete. It has names and agents from long time ago. The new and improved readme should  Clear section for the why, what, how and how to set up and text. Possibly with the operational diagrams, etc. We dont have to have everything in the readme file itself, it can have links to the docs folder for details.
