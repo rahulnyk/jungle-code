@@ -423,10 +423,11 @@ class Record:
         return len(self.counted(path, agent))
 
     def counted(self, path: str, agent: str) -> list[dict]:
-        """The results that make up the step's round count, oldest first."""
+        """The results that make up the step's round count, oldest first. The developer stepping in, at a stop or at
+        any human step, starts it afresh, even when they changed nothing: what they say next must reach the step."""
         out = []
         for x in reversed(self.lines):
-            if x.get("stop") == path:
+            if x.get("stop") == path or (x.get("agent") == "human" and "step" in x):
                 break
             if x.get("step") == path and x["agent"] == agent:
                 out.insert(0, x)
@@ -550,8 +551,10 @@ class Runner:
         return None  # done; any findings still open travel forward
 
     def sent_back(self, sender: str, scope: Scope) -> list[dict]:
-        """The blocker and major findings a later step sends back here; to a piece of work, those naming it as `item`."""
-        found = blockers(self.merged(sender))
+        """The blocker and major findings a later step sends back here; to a piece of work, those naming it as `item`.
+        One the developer went through at a human step is settled, and isn't sent back again."""
+        seen = self.seen()
+        found = [f for f in blockers(self.merged(sender)) if said(f) not in seen]
         return [f for f in found if f.get("item") == scope.sent[sender]] if scope.sent.get(sender) else found
 
     # Running a step.
@@ -782,15 +785,21 @@ class Runner:
         """The questions and blocking findings in some outputs, each once."""
         return list(dict.fromkeys([q for _, _, o in outs for q in o["questions"]] + [said(f) for _, _, o in outs for f in blockers(o)]))
 
+    def seen(self) -> set[str]:
+        """What the developer already went through at a human step."""
+        return {x for line in self.rec.lines if line.get("agent") == "human" and "step" in line for x in line.get("shown", [])}
+
     def still_open(self) -> list[str]:
         """What the run tells the developer is open: less what they already went through at a human step."""
-        seen = {x for line in self.rec.lines if line.get("agent") == "human" and "step" in line for x in line.get("shown", [])}
-        return [x for x in self.open_items(self.rec.outputs()) if x not in seen]
+        return [x for x in self.open_items(self.rec.outputs()) if x not in self.seen()]
 
     def shown(self, s: dict, scope: Scope) -> list[str]:
-        """What a human step puts to the developer: what's open in every step before it, and in the steps inside them."""
+        """What a human step puts to the developer: what's open in every step before it, and in the steps inside them,
+        less what an earlier human step showed them. Approving a step accepts the proposed answers to what it showed."""
         before = ancestors(s["id"], {k: needs(v) for k, v in scope.steps.items()})
-        return self.open_items([x for n in scope.steps if n in before and "human" not in scope.steps[n] for x in self.rec.outputs(scope.prefix + n)])
+        seen = self.seen()
+        return [x for x in self.open_items([x for n in scope.steps if n in before and "human" not in scope.steps[n]
+                                            for x in self.rec.outputs(scope.prefix + n)]) if x not in seen]
 
     def diff(self, base: str, head: str) -> str:
         return (git(self.wt, "diff", "--stat", base, head) + "\n\n" + git(self.wt, "diff", base, head)).strip()[:8000]

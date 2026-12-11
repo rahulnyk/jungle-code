@@ -311,6 +311,25 @@ def test_running_again_without_edits_approves(repo, workflows):
     assert out["status"] == "done" and len(calls) == 2 and out["open"] == []  # the developer saw Q1, and approved
 
 
+def test_a_later_human_step_shows_only_whats_new(repo, workflows):
+    workflows("spec", SPEC + [{"id": "final", "human": "Approve it.", "needs": ["review"], "back_to": "prd"}])
+    run, _ = fake({"dev_green": [PRD], "reviewer": [OK]})
+    go(repo, run, workflow="spec")
+    out = go(repo, run, "add-numbers")  # approves review, which showed Q1
+    started = [x for x in record(out) if x.get("started") == "final"]
+    assert out["reason"] == "final is waiting for the developer" and started[0]["shown"] == []
+
+
+def test_the_developer_stepping_in_gives_the_writer_fresh_rounds(repo, workflows):
+    # The critic uses up prd's rounds before the human step; a send-back after it still reaches prd.
+    workflows("spec", SPEC + [{"id": "recheck", "agent": "reviewer", "needs": ["review"], "back_to": "prd"}])
+    run, calls = fake({"dev_green": [PRD] * 3 + [FOLDED], "reviewer": [blocker("vague")] * 3 + [blocker("still vague"), OK, OK]})
+    go(repo, run, workflow="spec")
+    out = go(repo, run, "add-numbers")
+    assert out["status"] == "done" and [c.name for c in calls].count("dev_green") == 4
+    assert "recheck sent this back" in [c for c in calls if c.name == "dev_green"][-1].prompt
+
+
 def test_agents_side_by_side_merge_their_findings(repo, workflows):
     workflows("pair", [{"id": "prd", "agent": "dev_green"},
                        {"id": "critique", "agent": ["reviewer", "dev_red"], "needs": ["prd"], "back_to": "prd"}])
