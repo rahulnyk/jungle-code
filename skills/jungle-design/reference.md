@@ -109,14 +109,14 @@ Every step returns the same record, a JSON object, which an agent writes to `.ju
   "summary": "what it did, in a few lines",
   "files": ["every file it wrote or changed"],
   "findings": [{"severity": "major", "file": "src/refund.py", "issue": "…", "fix": "…", "item": "W2 (only when it goes back to a for_each step)"}],
-  "questions": ["every question still open in its document"],
+  "questions": ["each open question's first line, as in its document; in full without a template"],
   "data": {}
 }
 ```
 
 `status` is `done`, `failed`, or `needs_input` only when it can't go on at all. A finding's `severity` is `blocker`, `major` or `minor`; blocker and major send work `back_to`. A finding sent back to a `for_each` step names its piece of work as `item`. `data` is anything later steps should have. When a step is done, the runner prints the first two lines of its `summary` in the developer's terminal, so a summary leads with what it did. People write YAML (workflows, config, eval cases); what steps pass between them is JSON (ARCHITECTURE.md §4).
 
-Agents don't stop to ask questions. They put each one in their document's *Open questions* with a proposed answer, list it in `questions` too, and carry on. The developer answers them at a human step.
+Agents don't stop to ask questions. They put each one in their document's *Open questions* with a proposed answer, list its first line in `questions` too, and carry on. The developer answers them at a human step, where the comment and the terminal quote the `back_to` writer's *Open questions* as written in its document (the file its step's `template` names), so the developer reads the same words on the PR and in the file. A writer whose step has no template has its `questions` listed instead, written in full, and the developer answers on the PR.
 
 ### How steps pass information
 

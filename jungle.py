@@ -513,7 +513,8 @@ def run(a) -> int:
         return 1
     out = pipeline.run(".", a.change, a.workflow, a.chat, models)
     print(f"{out['status']}: {out['reason'] or out['branch']}", f"worktree: {out['worktree']}", f"spent: ${out['usd']:.2f}",
-          *([f"PR: {out['pr']}"] if out.get("pr") else []), *(["still open:", *(f"- {x}" for x in out["open"])] if out["open"] else []),
+          *([f"PR: {out['pr']}"] if out.get("pr") else []),
+          *(["", out["asked"].replace("**", "")] if out.get("asked") else ["still open:", *(f"- {x}" for x in out["open"])] if out["open"] else []),
           *(["", "Next steps:", *(f"- {x}" for x in out["next"])] if out["next"] else []), sep="\n")
     return 0 if out["status"] == "done" else 2
 
