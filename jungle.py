@@ -129,8 +129,13 @@ def check_step(s: dict, where: str, repo) -> list[str]:
                 errs.append(f"{where}: no agent {n!r} in any agents/")
             elif check_agent(path, repo):
                 errs.append(f"{where}: agent {n!r} has errors; run jungle check {shown(path)}")
-        if "template" in s and not roles.find(repo, "templates", str(s["template"])):
+        if "template" in s and not (t_path := roles.find(repo, "templates", str(s["template"]))):
             errs.append(f"{where}: no template {s['template']!r} in any templates/")
+        elif "template" in s and not re.search(r"^#+\s+Open questions\b", t_path.read_text(), re.M) and any(
+                (p := roles.find(repo, "agents", f"{n}.md")) and not check_agent(p, repo) and roles.load_agent(n, repo).tools != "read"
+                for n in names):  # a critic's template is its rubric
+            errs.append(f"{where}: template {s['template']!r} has no `Open questions` heading, where the writer's questions "
+                        "go for the developer to read")
         errs += missing_skills(where, s.get("skills", []), repo)
     elif t == "workflow" and not (text(s[t]) and roles.workflow(repo, s[t])):
         errs.append(f"{where}: no workflow {s[t]!r} in any workflows/")
@@ -234,6 +239,8 @@ def check_workflow(path: Path, repo=".") -> tuple[list[str], list[str]]:
         graph += [f"  {level}. {describe(steps[sid])}" for sid in ready]
         ts.done(*ready)
         level += 1
+    graph += [f"  note: at {sid}, {s['back_to']}'s questions are only a list on the PR, answered there, because {s['back_to']} "
+              "fills in no template" for sid, s in steps.items() if "human" in s and "template" not in steps[s["back_to"]]]
     return errs, graph
 
 
