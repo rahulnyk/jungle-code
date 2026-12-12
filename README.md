@@ -32,7 +32,7 @@ flowchart TD
     review -.->|"blocker or major finding<br>(at most 3 runs of green)"| green
 ```
 
-Core agents (`agents/`): `designer` (writes agents, workflows and templates), `critic` (checks documents against a rubric), `reviewer` (hunts bugs in a change), `librarian` (keeps the wiki). The `coach`, which improves agents from run records, isn't built yet (Phase 3). More ideas, not commitments, are in [IDEAS.md](IDEAS.md).
+Core agents (`agents/`): `designer` (writes agents, workflows and templates), `critic` (checks documents against a rubric and the wiki, citing its pages; the designer puts one in every workflow unless told otherwise), `reviewer` (hunts bugs in a change), `librarian` (keeps the wiki). The `coach`, which improves agents from run records, isn't built yet (Phase 3). More ideas, not commitments, are in [IDEAS.md](IDEAS.md).
 
 ## How it works
 
