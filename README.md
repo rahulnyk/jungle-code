@@ -47,6 +47,8 @@ uv tool install git+ssh://git@github.com/<owner>/jungle-code.git@<tag>
 jungle --version
 ```
 
+To update, run the same command with `--force` and the new tag. The install is pinned to its tag, so `uv tool upgrade` keeps it where it is; `jungle run` names the command when the org repo's `engine:` needs a newer one.
+
 An architect sets up the org once, in an empty folder that becomes the org repo; then each team onboards its repo from its checkout:
 
 ```bash
