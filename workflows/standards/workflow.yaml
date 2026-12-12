@@ -3,7 +3,8 @@ description: An architect's change to standards/, in the org repo. The intent sa
 steps:
   - id: draft
     agent: librarian
-    check: jungle gate --only standards --expect pass --test-cmd 'python3 "$JUNGLE_WORKFLOW_DIR/../wiki_pages.py"'
+    template: standards.md   # its Open questions: the pages that cite a changed or deleted standard
+    check: jungle gate --only standards changes --expect pass --test-cmd 'python3 "$JUNGLE_WORKFLOW_DIR/../wiki_pages.py"'
   - id: critique
     agent: critic
     template: standards_rubric.md

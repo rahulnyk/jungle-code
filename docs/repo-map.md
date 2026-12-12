@@ -8,7 +8,7 @@
 | `jungle.yaml` | Engine defaults: harness and model tiers, rounds, budget, test command and paths |
 | `agents/*.md` | Core agents (`designer`, `critic`, `reviewer`, `librarian`): frontmatter and prompt |
 | `workflows/` | Core workflows `wiki-seed`, `knowledge`, `standards`, each a folder with a `diagram.md`, and shared scripts |
-| `templates/` | Rubrics for standards and wiki pages, and the six wiki page templates in `templates/wiki/` |
+| `templates/` | Rubrics for standards and wiki pages, the `standards` workflow's document, and the six wiki page templates in `templates/wiki/` |
 | `jungle_pack/` | The example pack: `dev_red`, `dev_green` and the `tdd` workflow |
 | `skills/jungle-design/` | The designer's skill: `SKILL.md`, `setup.md` (for `jungle init`), `reference.md` (every file format), `script_template.py` |
 | `skills/jungle-wiki/` | The librarian's skill |
