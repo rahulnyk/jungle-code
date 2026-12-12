@@ -142,7 +142,7 @@ An item is a heading that starts with its ID, a capital letter or letters and a 
 
 Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must need to see it, it must be plain data with a fixed meaning, and a `run` step mustn't already cover it.
 
-`jungle check` rejects unknown fields, names that don't exist, `needs` that wait on each other in a cycle, a `back_to` that isn't upstream or doesn't name a single agent or a `workflow` step (a human step's must name a single agent), a human step without `back_to`, `for_each` anywhere but a `workflow` step, a `check` or `back_to` on a `workflow` step, and a workflow that calls itself. It fails a folder workflow whose `diagram.md` isn't what `--mermaid` would write. It prints the graph with a number per wave of steps that wait on the same things (the runner still takes them one at a time):
+`jungle check` rejects unknown fields, names that don't exist, `needs` that wait on each other in a cycle, a `back_to` that isn't upstream or doesn't name a single agent or a `workflow` step (a human step's must name a single agent), a human step without `back_to`, `for_each` anywhere but a `workflow` step, a `check` or `back_to` on a `workflow` step, a writer's template without an `Open questions` heading (a critic's template is its rubric, and needs none), and a workflow that calls itself. It fails a folder workflow whose `diagram.md` isn't what `--mermaid` would write. It prints the graph with a number per wave of steps that wait on the same things (the runner still takes them one at a time), and a note for each human step whose `back_to` writer fills in no template, since its questions are then only a list on the PR:
 
 ```
   1. red: dev_red  [check]

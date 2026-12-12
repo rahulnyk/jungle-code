@@ -200,7 +200,24 @@ def test_graph_numbers_steps_that_run_side_by_side(tmp_path):
         "  2. lint: run `make lint`",
         "  3. review: human  [back to prd]",
         "  4. build: workflow tdd, for each item in plan.md",
+        "  note: at review, prd's questions are only a list on the PR, answered there, because prd fills in no template",
     ])
+
+
+def test_a_writers_template_needs_open_questions(tmp_path):
+    (tmp_path / ".jungle/templates").mkdir(parents=True)
+    write(tmp_path / ".jungle/templates/prd.md", "# PRD\n\n## Problem\nWhat's wrong.\n")
+    write(tmp_path / ".jungle/templates/rubric.md", "# Rubric\n- Every claim is checked.\n")
+    w = write(tmp_path / "w.yaml", """
+        name: w
+        steps:
+          - {id: prd, agent: dev_green, template: prd.md}
+          - {id: critique, agent: critic, template: rubric.md, needs: [prd], back_to: prd}
+        """)
+    errs = jungle.check_workflow(w, tmp_path)[0]
+    assert errs == ["step prd: template 'prd.md' has no `Open questions` heading, where the writer's questions go for the developer to read"]
+    (tmp_path / ".jungle/templates/prd.md").write_text("# PRD\n\n## Problem\nWhat's wrong.\n\n## Open questions\nEach, with a proposed answer.\n")
+    assert jungle.check_workflow(w, tmp_path)[0] == []
 
 
 def test_gate(repo):
