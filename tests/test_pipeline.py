@@ -875,11 +875,14 @@ def test_knowledge_takes_in_what_merged_since_the_last_run(wiki):
 def test_standards_go_through_the_critic_to_the_architect(repo):
     standard = ("---\ntype: standard\ntitle: Integer money\ndescription: Money is never a float.\n---\n# Integer money\n\n"
                 "## Rule\nMoney is integer minor units.\n\n## Why\nFloats round.\n\n## How to check\nNo float money fields.\n")
-    cited = "standards/integer-money.md is changed; cited by decisions/refunds.md"
-    run, calls = fake({"librarian": [{"files": {"standards/integer-money.md": standard},
+    cited = "Q1: standards/integer-money.md is changed; cited by decisions/refunds.md"
+    doc = f"# Standards\n\n## Open questions\n- {cited}. Proposed: leave the page; it still holds.\n"
+    run, calls = fake({"librarian": [{"files": {"standards/integer-money.md": standard,
+                                                "changes/seed-standards-from-the-org-guide/standards.md": doc},
                                       "output": {"status": "done", "summary": "drafted", "questions": [cited]}}], "critic": [OK]})
     out = go(repo, run, "seed standards from the org guide", workflow="standards")
     assert out["status"] == "stopped" and "review is waiting for the developer" in out["reason"]
-    assert "jungle gate --only standards" in calls[0].prompt and "No duplicates" in calls[1].prompt
+    assert "jungle gate --only standards changes" in calls[0].prompt and "No duplicates" in calls[1].prompt
     assert next(x for x in record(out) if x.get("started") == "review")["shown"] == [cited]  # the architect sees the cited pages
+    assert "Proposed: leave the page" in out["asked"]  # quoted from the librarian's document, as written there
     assert go(repo, run, "seed-standards-from-the-org-guide")["status"] == "done"
