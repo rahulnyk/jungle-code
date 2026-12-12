@@ -224,7 +224,7 @@ Words don't include comments or marks such as `#` and `-`, and headings inside c
 
 **Frontmatter.** A template that starts with YAML frontmatter, as the wiki page templates in `templates/wiki/` do, names the keys every document from it must have, each with a value (`[]` counts). The values in the template are notes on what goes there, and its sections are the only ones a page may have at their levels. `jungle check <page> --template wiki/service.md` checks a page's keys, sections and caps; architects check their standards with `--template wiki/standard.md`.
 
-**Rubrics.** For an agent that only reads, such as the `critic`, the step's template is its rubric: the points it judges the work by. It writes no document. A rubric is a heading and a list of points, and nothing checks its shape.
+**Rubrics.** For an agent that only reads, such as the `critic`, the step's template is its rubric: the points it judges the work by. It writes no document. A rubric is a heading and a list of points, and nothing checks its shape. The `critic` checks the work against the wiki and cites the pages whatever its rubric, so a rubric leaves that out. The designer puts a critic step in every workflow unless the request says otherwise.
 
 ## Skills
 
