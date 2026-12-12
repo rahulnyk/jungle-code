@@ -47,6 +47,13 @@ Seen on 2026-12-02, setting up an org repo and seeding its standards. Engine cha
 - **No writer rerun after a review the writer was in.** At a human step the developer and the resumed writer edit the documents together, and the step's check can pass in the session. The runner still runs the writer again to fold the changes in, then the critic: more cost and time, and the point where that run died. When the session changed files, running only the writer's check may be enough. It changes ARCHITECTURE §4's *Human steps*.
 - **`jungle run <id>` from the wrong folder.** It says there's no such change, and suggests starting one. It could look in `~/.jungle/worktrees/*/<id>` and name the checkout to run it from.
 
+## Reading a large wiki
+
+Every agent step is told to read the wiki pages that bear on its change, and the critic checks against them. A page is capped near 1,000 tokens, so a step's cost grows with the pages it opens, not with the wiki. If `jungle cost --by step` on a real run against a large wiki shows those reads cost too much:
+
+- **Read once per run.** A first step finds the pages that bear on the change and writes their paths in a document; later steps read that list instead of searching. It's an ordinary agent step with a template, so a pack can build it with no engine change.
+- **A search server.** ARCHITECTURE §10's MCP search over the pages, for when searching titles and descriptions with grep stops being enough.
+
 ## Later
 
 - A Gemini CLI adapter after Codex, then CI running the scheduled workflows.
