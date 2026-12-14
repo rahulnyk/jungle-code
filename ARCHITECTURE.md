@@ -443,7 +443,7 @@ _Phase 2.5; built. Its done-when hasn't been run yet (§16)._ A developer instal
 
 | Piece | Where | Owner | Reaches a developer by |
 |---|---|---|---|
-| The engine | jungle-code: a private repo for now, with tagged releases | its maintainers | `uv tool install git+ssh://git@github.com/<owner>/jungle-code.git@<tag>`; `uv tool upgrade jungle-code` |
+| The engine | jungle-code: a private repo for now, with tagged releases | its maintainers | `uv tool install git+ssh://git@github.com/<owner>/jungle-code.git@<tag>`; to update, the same with `--force` and the new tag |
 | The org repo: pack and wiki | `<org>/jungle` | architects, by CODEOWNERS | cloned into `~/.jungle/cache/` on first use, and fast-forwarded at the start of every run |
 | A repo's config | the repo's `.jungle/config.yaml` | the repo's team | `jungle init <org repo URL>`, merged as a PR |
 | Credentials | the harness's own login | each developer | `claude`, once. No `.env` in the engine |
@@ -456,7 +456,7 @@ claude                                                                   # log i
 jungle run "add refund limits"
 ```
 
-✅ `jungle run` starts with two checks, run by code. **Prerequisites:** the adapter says whether its harness is installed and logged in, and whether `gh` is; if not, the run stops with the command that fixes it. **The engine's version:** `engine:` in the org config names the oldest jungle-code the org repo needs; an older install warns, naming `uv tool upgrade jungle-code`, and carries on.
+✅ `jungle run` starts with two checks, run by code. **Prerequisites:** the adapter says whether its harness is installed and logged in, and whether `gh` is; if not, the run stops with the command that fixes it. **The engine's version:** `engine:` in the org config names the oldest jungle-code the org repo needs; an older install warns, naming the command that installs that version (for a tagged install, `uv tool install --force` with the tag `v<engine>`), and carries on.
 
 **The org repo** holds the pack and the wiki, which have the same readers (every step) and the same owners (architects):
 
@@ -485,7 +485,7 @@ jungle run "add refund limits"
 
 **Workflows and agents** aren't part of setup. The example `tdd`, copied into the org repo, is the org's to change, and it's enough to start. Anything else is designed when a team needs it: an architect runs `jungle design "<what>"` in their checkout of the org repo, and the PR reaches every developer's next run, with nothing for them to do. A team can design in its own repo's `.jungle/`, and architects move what's useful to others into the org repo.
 
-**Updates.** Merged changes to the org repo reach a developer at their next run, and the run's header records the org repo's SHA, as it does the pack's today. A change continued after the org repo moved runs its remaining steps with the new one. The engine updates with `uv tool upgrade`, prompted by the `engine:` warning.
+**Updates.** Merged changes to the org repo reach a developer at their next run, and the run's header records the org repo's SHA, as it does the pack's today. A change continued after the org repo moved runs its remaining steps with the new one. The engine updates by reinstalling from the new tag, with the command the `engine:` warning names; a tagged install is pinned, so `uv tool upgrade` keeps it where it is.
 
 ## 16. Build plan
 

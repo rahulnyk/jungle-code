@@ -19,10 +19,12 @@ Names are looked up in the repo's .jungle/, then the pack, then jungle-code. The
 """
 import asyncio
 import argparse
+import json
 import os
 import re
 import sys
 from graphlib import CycleError, TopologicalSorter
+from importlib import metadata
 from pathlib import Path
 
 import yaml
@@ -493,6 +495,18 @@ def older(v: str, than: str) -> bool:
     return nums(v) < nums(than)
 
 
+def reinstall(need: str) -> str:
+    """The command that gets jungle-code `need`, from how this one was installed (PEP 610's direct_url.json). An
+    install from a tag is pinned to it, so `uv tool upgrade` would keep the old one."""
+    src = json.loads(metadata.distribution("jungle-code").read_text("direct_url.json") or "{}")
+    if "vcs_info" in src:
+        return f"uv tool install --force git+{src['url']}@v{need}"
+    if src.get("dir_info", {}).get("editable"):
+        path = src["url"].removeprefix("file://")
+        return f"git -C {path} pull && uv tool install -e {path} --force"
+    return "uv tool upgrade jungle-code"
+
+
 def ready() -> bool:
     """Whether this machine has what a run needs; if not, it prints the fixes."""
     if fix := roles.missing():
@@ -506,8 +520,8 @@ def run(a) -> int:
     repo = pipeline.git(".", "rev-parse", "--show-toplevel")
     roles.pack(repo, fresh=True)  # the org's latest agents, workflows and wiki, before anything reads them
     if older(pipeline.VERSION, need := str(pipeline.config(repo).get("engine") or 0)):
-        print(f"The org repo needs jungle-code {need} or later, and this is {pipeline.VERSION}: run `uv tool upgrade "
-              "jungle-code`. Carrying on.", file=sys.stderr)
+        print(f"The org repo needs jungle-code {need} or later, and this is {pipeline.VERSION}: run `{reinstall(need)}`. "
+              "Carrying on.", file=sys.stderr)
     models = dict(m.split("=", 1) for m in a.model if "=" in m)
     if bad := [m for m in a.model if "=" not in m] + sorted(set(models) - {Path(n).stem for n in roles.every(repo, "agents", "*.md")}):
         print(f"--model takes AGENT=MODEL for an agent this repo can use: {bad}")

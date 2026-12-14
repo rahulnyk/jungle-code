@@ -528,4 +528,10 @@ def test_an_older_engine_than_the_org_repo_needs_warns_and_carries_on(repo, work
         assert "upgrade" not in capsys.readouterr().err
         (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nengine: '99.0'\n")
         assert jungle.main(["run", "look again", "--workflow", "look"]) == 0
-    assert f"needs jungle-code 99.0 or later, and this is {pipeline.VERSION}: run `uv tool upgrade jungle-code`" in capsys.readouterr().err
+    assert f"needs jungle-code 99.0 or later, and this is {pipeline.VERSION}: run `{jungle.reinstall('99.0')}`" in capsys.readouterr().err
+
+
+def test_reinstall_names_the_tag_a_git_install_needs():
+    url = '{"url": "ssh://git@github.com/o/jungle-code.git", "vcs_info": {"vcs": "git", "requested_revision": "v0.6.0"}}'
+    with patch.object(jungle.metadata, "distribution", return_value=type("D", (), {"read_text": lambda s, n: url})()):
+        assert jungle.reinstall("0.7.0") == "uv tool install --force git+ssh://git@github.com/o/jungle-code.git@v0.7.0"
