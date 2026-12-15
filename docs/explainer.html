@@ -122,7 +122,7 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid 
 .fll{font:12px "Schibsted Grotesk",sans-serif;fill:var(--tiger)}
 .side{display:grid;gap:14px}
 .file{border-radius:16px;overflow:hidden;border:1px solid var(--line)}
-.file p{margin:0;padding:9px 16px;font-size:13.5px;background:light-dark(#e9ede6,#16251e);color:var(--mute);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.file p{margin:0;max-width:none;padding:9px 16px;font-size:13.5px;background:light-dark(#e9ede6,#16251e);color:var(--mute);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .file p b{color:var(--ink);font-weight:600;font-family:"JetBrains Mono",monospace;font-size:13px}
 .yaml{background:var(--code);padding:10px 0;font-family:"JetBrains Mono",monospace;font-size:13px;color:#cfe6d8;overflow-x:auto}
 .yaml .ln{padding:0 16px;white-space:pre;line-height:1.6;transition:background .3s}
@@ -143,7 +143,10 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid 
 .card h3{margin:0 0 .4em}
 .card ul{margin:0;padding-left:1.1em;color:var(--mute);font-size:15px}
 .card li{margin-bottom:4px}
-.card.hi{border-color:var(--tiger);background:var(--tigerbg)}
+.who button.card{text-align:left;cursor:pointer;transition:border-color .2s,background .2s}
+.who button.card:hover{border-color:var(--leaf)}
+.who button.card[aria-pressed=true]{border-color:var(--tiger);background:var(--tigerbg);box-shadow:inset 0 0 0 1px var(--tiger)}
+#dcmd{margin-top:16px;white-space:pre-wrap}
 .card p{margin:0;color:var(--mute);font-size:15px}
 .card pre{margin-top:14px}
 .num{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--glow);color:#fff;font-weight:800;margin-bottom:12px}
@@ -261,14 +264,14 @@ footer .gh{font-size:16px;padding:12px 20px;background:#ffffff10}
 
 <section class="band" id="design" style="padding-top:0"><div class="wrap">
 <h2>Designed by your people, PMs included</h2>
-<p class="lead">Describe your part of the process in plain words. The designer agent turns it into workflows, and it lands as a pull request.</p>
-<div class="g4">
-<div class="card hi"><h3>Product managers</h3><ul><li>What a spec must answer</li><li>Where product decides</li></ul></div>
-<div class="card"><h3>Architects</h3><ul><li>Standards and knowledge</li><li>Which agent, which models</li></ul></div>
-<div class="card"><h3>Engineering leads</h3><ul><li>How code is built</li><li>How it's reviewed</li></ul></div>
-<div class="card"><h3>Teams</h3><ul><li>What's different in their repo</li><li>Ideas others can adopt</li></ul></div>
+<p class="lead">Describe your part of the process in plain words. The designer agent turns it into workflows, and it lands as a pull request. Pick a role to see what they might ask for.</p>
+<div class="g4 who" role="group" aria-label="Roles">
+<button class="card" data-r="pm" aria-pressed="true"><h3>Product managers</h3><ul><li>What a spec must answer</li><li>Where product decides</li></ul></button>
+<button class="card" data-r="arch" aria-pressed="false"><h3>Architects</h3><ul><li>Standards and knowledge</li><li>Which agent, which models</li></ul></button>
+<button class="card" data-r="lead" aria-pressed="false"><h3>Engineering leads</h3><ul><li>How code is built</li><li>How it's reviewed</li></ul></button>
+<button class="card" data-r="team" aria-pressed="false"><h3>Teams</h3><ul><li>What's different in their repo</li><li>Ideas others can adopt</li></ul></button>
 </div>
-<pre style="margin-top:16px">jungle design "specs must cover rollback; product signs off on scope before we build"</pre>
+<pre id="dcmd" aria-live="polite"></pre>
 </div></section>
 
 <section class="band dark" id="guard">
@@ -386,6 +389,18 @@ document.querySelectorAll('.node').forEach(n=>{
  n.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showPlace(n.dataset.k)}});
 });
 showPlace('org');
+
+/* ---------- who designs ---------- */
+const asks={
+ pm:'jungle design "a feature workflow: write a spec from our PRD template, then wait for product to settle scope before any code"',
+ arch:'jungle design "add an architecture review to the feature workflow that checks the plan against our standards"',
+ lead:'jungle design "a bugfix workflow: reproduce it with a failing test, fix it, then a security review"',
+ team:'jungle design "a release workflow for this repo that runs our migration checks before review"'
+};
+const who=$('.who');
+const pick=b=>{press(who,b);$('#dcmd').textContent=asks[b.dataset.r]};
+who.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b)});
+pick(who.querySelector('[data-r=pm]'));
 
 /* ---------- flowchart ---------- */
 const HZ=[{k:'claude',n:'Claude Code'},{k:'codex',n:'Codex'},{k:'gemini',n:'Gemini CLI'}];
