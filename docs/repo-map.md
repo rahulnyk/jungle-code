@@ -16,3 +16,4 @@
 | `ARCHITECTURE.md` | The design and build plan |
 | `AGENTS.md` | Rules for working on this repo; `CLAUDE.md` imports it |
 | `IDEAS.md` | Agents and workflows to build when a team needs them |
+| `docs/logo/` | The logo: `logo.svg` and `mark.svg`, each with a `-dark` version for dark grounds, and `favicon.svg` |
