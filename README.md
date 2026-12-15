@@ -1,8 +1,15 @@
 # Jungle Code
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg">
+  <img src="docs/logo/logo.svg" alt="Jungle Code" width="320">
+</picture>
+
 Workflows of coding agents that take a change from an intent to a pull request, with every check run by code and the team's knowledge kept in a wiki.
 
 Jungle Code is a substrate, not a fixed process: a small engine (the runner, checks, state in git, harness adapters, cost) plus a few core agents. Your org's own agents and workflows are written by the designer, on request, and live in your org repo. Today it drives Claude Code; Codex and Gemini CLI are planned.
+
+New here? The [explainer](https://rahulnyk.github.io/jungle-code/explainer.html) shows how the pieces fit together, on one interactive page.
 
 ## Why
 

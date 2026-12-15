@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Jungle Code">
+<g fill="none" stroke="#eaf3ec" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"><path d="M38 28L14 60L38 92"/><path d="M82 28L106 60L82 92"/></g>
+<g fill="#f27a3a"><path d="M47 72C47 61 54 57 60 57C66 57 73 61 73 72C73 79 67 80 60 78C53 80 47 79 47 72Z"/><ellipse cx="45" cy="52" rx="4.6" ry="5.8" transform="rotate(-25 45 52)"/><ellipse cx="54" cy="44" rx="4.6" ry="5.8" transform="rotate(-8 54 44)"/><ellipse cx="66" cy="44" rx="4.6" ry="5.8" transform="rotate(8 66 44)"/><ellipse cx="75" cy="52" rx="4.6" ry="5.8" transform="rotate(25 75 52)"/></g>
+</svg>

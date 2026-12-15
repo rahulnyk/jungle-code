@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jungle Code explained</title>
+<meta name="claude:search" content="An interactive explainer for Jungle Code, written for CTOs: how an organisation keeps one way of building software while AI coding tools, models and skills keep changing. It shows where the org's process lives, a sample workflow drawn as a flowchart whose harness and skills can be swapped, who designs the process, product managers included, and how it evolves from run records. Forest green and tiger orange, with a clickable map and flowchart.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%20role%3D%22img%22%20aria-label%3D%22Jungle%20Code%22%3E%0A%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%230e3a2c%22/%3E%0A%3Cg%20fill%3D%22none%22%20stroke%3D%22%23f4f5ef%22%20stroke-width%3D%226%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M20%2016L8%2032L20%2048%22/%3E%3Cpath%20d%3D%22M44%2016L56%2032L44%2048%22/%3E%3C/g%3E%0A%3Cg%20fill%3D%22%23f27a3a%22%3E%3Cellipse%20cx%3D%2232%22%20cy%3D%2238%22%20rx%3D%227.5%22%20ry%3D%226%22/%3E%3Ccircle%20cx%3D%2223.8%22%20cy%3D%2228.5%22%20r%3D%223.1%22/%3E%3Ccircle%20cx%3D%2228.7%22%20cy%3D%2223.6%22%20r%3D%223.1%22/%3E%3Ccircle%20cx%3D%2235.3%22%20cy%3D%2223.6%22%20r%3D%223.1%22/%3E%3Ccircle%20cx%3D%2240.2%22%20cy%3D%2228.5%22%20r%3D%223.1%22/%3E%3C/g%3E%0A%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f5ef,#0c1511);--ink:light-dark(#13211b,#e6eee8);--mute:light-dark(#4d5d55,#9fb2a7);
+--panel:light-dark(#ffffff,#14221b);--line:light-dark(#d5dbd2,#29392f);
+--forest:#0e3a2c;--forest2:#164b39;--leaf:light-dark(#2e7d55,#5fbf8a);--tiger:light-dark(#d4581a,#f27a3a);--tigerbg:light-dark(#fdebdf,#3a2216);
+--code:light-dark(#0f2a20,#0a120e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;margin:0 0 .5em;font-weight:800;letter-spacing:-.01em}
+h1{font-size:clamp(34px,4.6vw,54px)}
+h2{font-size:clamp(28px,3.6vw,42px)}
+h3{font-size:clamp(19px,2vw,23px);font-weight:700}
+p{margin:0 0 1em;max-width:68ch}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
+code{overflow-wrap:anywhere}
+pre{overflow-x:auto;margin:0;background:var(--code);color:#d9efe2;padding:16px 18px;border-radius:10px;line-height:1.55}
+a{color:var(--leaf)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--tiger);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding-block:clamp(36px,5vw,72px);padding-inline:max(5vw,16px)}
+.alt{background:var(--panel);border-block:1px solid var(--line)}
+.hero{background:var(--forest);color:#eaf3ec;padding-top:clamp(28px,4vw,48px)}
+.hero p{color:#c4d8cb}
+.lead{font-size:clamp(17px,1.6vw,20px)}
+.kicker{font-weight:600;color:var(--tiger);margin:0 0 .4em;font-size:17px}
+.hero .kicker{color:#ff9a5e}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+.hgrid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:clamp(20px,3vw,48px);align-items:center}
+@media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1000px){.hgrid{grid-template-columns:minmax(0,1fr)}}
+nav.top{position:sticky;top:0;z-index:5;background:var(--forest);border-bottom:1px solid #ffffff22}
+nav.top .scroll{display:flex;gap:4px;max-width:1240px;margin:0 auto;padding:8px max(5vw,16px)}
+nav.top a{flex:none;color:#d7e7dc;text-decoration:none;padding:8px 12px;border-radius:999px;font-weight:500;font-size:15px}
+nav.top a:hover{background:#ffffff18}
+nav.top a.part{color:#fff;font-weight:700}
+.scroll{overflow-x:auto}
+.partband{background:var(--forest2);color:#eaf3ec}
+.partband p{color:#c4d8cb}
+.partband h2{font-size:clamp(34px,4.6vw,52px)}
+.partnum{display:inline-block;background:var(--tiger);color:#fff;font-weight:700;padding:4px 12px;border-radius:999px;margin-bottom:14px;font-size:15px}
+.muted{color:var(--mute)}
+.small{font-size:14px}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.t-built{background:light-dark(#dcefe3,#173a29);color:light-dark(#1d6b44,#7fd6a4)}
+.t-data{background:light-dark(#fff1c9,#3a3014);color:light-dark(#7a5a00,#f0cf6a)}
+.t-plan{background:light-dark(#e9e9e4,#262a27);color:var(--mute)}
+.pbtn{border:1.5px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 14px;min-height:44px;text-align:left}
+.pbtn[aria-pressed=true]{border-color:var(--tiger);background:var(--tigerbg)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,2vw,24px)}
+/* hero: pains */
+.pains{background:#0a2d22;border:1px solid #ffffff1a;border-radius:16px;overflow:hidden}
+.pains h3{margin:0;padding:14px 18px;font-size:15px;font-weight:600;color:#ff9a5e;border-bottom:1px solid #ffffff1a;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px}
+.pain{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:16px;padding:14px 18px;border-bottom:1px solid #ffffff14}
+.pain:last-child{border-bottom:0}
+.pain b{color:#fff;font-weight:700;font-size:16.5px;line-height:1.3}
+.pain span{color:#c4d8cb;font-size:15px}
+@media(max-width:520px){.pain,.pains h3{grid-template-columns:minmax(0,1fr);gap:4px}.pains h3 span:last-child{display:none}}
+/* map */
+.map{background:#0a2d22;border-radius:16px;padding:14px;border:1px solid #ffffff1a}
+.map svg{width:100%;height:auto;display:block}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.chip{border:1px solid #ffffff33;background:transparent;color:#e3efe7;border-radius:999px;padding:9px 14px;min-height:44px;font-weight:500}
+.chip[aria-pressed=true]{background:var(--tiger);border-color:var(--tiger);color:#fff}
+.node rect.box{fill:#123f30;stroke:#3d7a60;stroke-width:1.5;transition:fill .2s,stroke .2s}
+.node{cursor:pointer}
+.node.on rect.box{fill:#1b5641;stroke:#ff8a4c;stroke-width:3}
+.node text{fill:#eaf3ec;font-family:"Schibsted Grotesk",sans-serif}
+.node .t{font-weight:700;font-size:15px}
+.node .s{font-size:11.5px;fill:#b5cdbf}
+.node rect.in{fill:#0c3124;stroke:#2f6450}
+.edge path{fill:none;stroke:#6f9c87;stroke-width:1.6;transition:stroke .2s}
+.edge text{fill:#a9c4b5;font-size:11px;font-family:"Schibsted Grotesk",sans-serif}
+.edge.on path{stroke:#ff8a4c;stroke-width:2.6}
+.edge.on text{fill:#ffb48a;font-weight:600}
+.detail{background:#ffffff0d;border:1px solid #ffffff1f;border-radius:12px;padding:16px 18px;margin-top:12px;min-height:150px;color:#dbe9df}
+.detail h3{color:#fff;margin-bottom:.3em}
+.detail dl{display:grid;grid-template-columns:6.5em minmax(0,1fr);gap:4px 12px;margin:0}
+.detail dt{color:#ff9a5e;font-weight:600}
+.detail dd{margin:0}
+.detail code{color:#fff;background:#ffffff14;padding:1px 5px;border-radius:4px;font-size:13px}
+.own{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:18px}
+@media(max-width:700px){.own{grid-template-columns:minmax(0,1fr)}}
+.own div{border-top:4px solid var(--line);padding-top:10px}
+.own div:nth-child(2){border-color:var(--tiger)}
+.own b{display:block;font-size:18px}
+/* flowchart example */
+.ctrl{display:flex;flex-wrap:wrap;gap:18px 28px;margin:0 0 18px}
+.seg{display:grid;gap:6px}
+.seg>span{font-weight:600;font-size:15px}
+.seg div{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{border:1.5px solid var(--line);background:var(--panel);border-radius:10px;padding:8px 14px;min-height:44px;display:grid;text-align:left;line-height:1.25}
+.seg button small{font-size:12.5px;color:var(--mute)}
+.seg button[aria-pressed=true]{border-color:var(--tiger);background:var(--tigerbg)}
+.fx{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){.fx{grid-template-columns:minmax(0,1fr)}}
+.flow{background:light-dark(#fbfbf8,#111c17);border:1px solid var(--line);border-radius:16px;padding:12px}
+.flow svg{width:100%;height:auto;display:block;max-width:520px;margin:0 auto}
+.fn{cursor:pointer}
+.fn rect.b{fill:var(--panel);stroke:var(--line);stroke-width:1.5;transition:stroke .2s,fill .2s}
+.fn.h rect.b{fill:var(--tigerbg);stroke:var(--tiger);stroke-dasharray:5 4}
+.fn.on rect.b{stroke:var(--tiger);stroke-width:3}
+.fn .t{font:700 15px "Schibsted Grotesk",sans-serif;fill:var(--ink)}
+.fn .s{font:12px "Schibsted Grotesk",sans-serif;fill:var(--mute)}
+.fn .o{font:600 11px "Schibsted Grotesk",sans-serif;fill:var(--tiger)}
+.fn .hz{font:600 11px "Schibsted Grotesk",sans-serif;fill:var(--leaf);transition:opacity .25s}
+.fn rect.stack{fill:var(--panel);stroke:var(--line)}
+.fl{fill:none;stroke:var(--mute);stroke-width:1.6}
+.fl.back{stroke:var(--tiger);stroke-dasharray:5 4}
+.fll{font:12px "Schibsted Grotesk",sans-serif;fill:var(--tiger)}
+.side{display:grid;gap:14px}
+.file{border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.file p{margin:0;padding:8px 16px;font-size:13.5px;background:light-dark(#e6ebe3,#1a2a22);color:var(--mute);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.file p b{color:var(--ink);font-weight:600;font-family:"JetBrains Mono",monospace;font-size:13px}
+.yaml{background:var(--code);padding:10px 0;font-family:"JetBrains Mono",monospace;font-size:13px;color:#cfe6d8;overflow-x:auto}
+.yaml .ln{padding:0 16px;white-space:pre;line-height:1.6;transition:background .3s}
+.yaml .ln.on{background:#ff8a4c2e;box-shadow:inset 3px 0 0 #ff8a4c}
+.yaml .ln.ch{background:#5fbf8a33;box-shadow:inset 3px 0 0 #5fbf8a}
+.yaml .k{color:#8fd3ad}.yaml .c{color:#7a9a89}
+.why{min-height:4.6em;margin:12px 4px 0}
+.why b{display:block}
+.note{font-size:14px;color:var(--mute);margin:0}
+.chg{font-weight:600;color:var(--leaf)}
+/* who designs */
+.who{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+@media(max-width:960px){.who{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:520px){.who{grid-template-columns:minmax(0,1fr)}}
+.wc{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.wc.pm{border-color:var(--tiger);background:var(--tigerbg)}
+.wc h3{margin:0 0 .4em}
+.wc ul{margin:0;padding-left:1.1em;color:var(--mute);font-size:15px}
+.wc li{margin-bottom:4px}
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin-top:22px;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+@media(max-width:760px){.how{grid-template-columns:minmax(0,1fr)}}
+.how div{padding:16px 18px;background:var(--panel)}
+.how div+div{border-left:1px solid var(--line)}
+@media(max-width:760px){.how div+div{border-left:0;border-top:1px solid var(--line)}}
+.how b{display:block;margin-bottom:4px}
+.how code{font-size:13px}
+/* guardrails */
+.guard{display:grid;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.3fr);gap:14px}
+@media(max-width:960px){.guard{grid-template-columns:minmax(0,1fr)}}
+.gc{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:18px}
+.gc h3{margin:.4em 0 .4em}
+.gc p{font-size:15px;color:var(--mute);margin:0}
+.gc.sec{border-color:var(--tiger)}
+.gc ul{margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:15px;color:var(--mute)}
+.gc li b{color:var(--ink)}
+/* evolve loop */
+.loopfig svg{width:100%;height:auto;display:block;max-width:560px;margin:0 auto}
+.lp rect{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
+.lp.k rect{fill:var(--tigerbg);stroke:var(--tiger)}
+.lp .t{font:700 17px "Schibsted Grotesk",sans-serif;fill:var(--ink)}
+.lp .s{font:14px "Schibsted Grotesk",sans-serif;fill:var(--mute)}
+.la{fill:none;stroke:var(--leaf);stroke-width:2}
+.signals{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+.signals li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+.signals li b{font-weight:600}
+.signals li span{color:var(--mute)}
+/* setup row */
+.start{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media(max-width:860px){.start{grid-template-columns:minmax(0,1fr)}}
+.sc{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:6px}
+.sc .who2{font-size:14px;color:var(--tiger);font-weight:600}
+.sc h3{margin:0}
+.sc pre{font-size:12.5px;padding:10px 12px;margin-top:auto}
+/* part 2 (unchanged) */
+.moves{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media(max-width:760px){.moves{grid-template-columns:minmax(0,1fr)}}
+.move{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:8px}
+.move .big{font-size:42px;font-weight:800;color:var(--tiger);line-height:1}
+.move pre{font-size:12.5px;padding:10px 12px;margin-top:auto}
+.roll{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:8px}
+@media(max-width:760px){.roll{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.rs{padding:14px 16px;border-top:4px solid var(--leaf);background:var(--panel)}
+.rs:nth-child(2){border-color:#4f9a72}.rs:nth-child(3){border-color:var(--tiger)}.rs:nth-child(4){border-color:#a74512}
+.rs b{display:block;margin-bottom:4px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:14px}
+.mcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:8px}
+.mcard h3{font-size:19px;margin:0}
+.mcard .m{font-weight:600}
+.mcard .src{font-size:14px;color:var(--mute)}
+.mcard .src code{font-size:13px}
+.mcard[hidden]{display:none}
+.baseline{background:var(--forest);color:#eaf3ec;border-radius:16px;padding:clamp(18px,3vw,32px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px;align-items:center;margin-top:28px}
+.baseline p{color:#c4d8cb}
+@media(max-width:760px){.baseline{grid-template-columns:minmax(0,1fr)}}
+.bars{display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:10px;align-items:center;font-size:14px}
+.bar div{height:26px;border-radius:6px;background:#ffffff1f;position:relative}
+.bar div span{position:absolute;inset:0 auto 0 0;border-radius:6px;background:#6fbf93}
+.bar.after div span{background:#ff8a4c}
+.loop{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+@media(max-width:900px){.loop{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:520px){.loop{grid-template-columns:minmax(0,1fr)}}
+.lc{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.lc h3{font-size:18px;margin:.4em 0 .3em}
+footer{background:var(--forest);color:#c4d8cb;font-size:15px}
+footer p{max-width:none}
+footer code{color:#fff}
+
+/* jungle styling */
+.hero,.partband,footer{position:relative;overflow:hidden;isolation:isolate}
+.hero>.wrap,.partband>.wrap,footer>.wrap{position:relative;z-index:1}
+.hero{background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 160 46%22%3E%3Cpath transform=%22translate%280 46%29 scale%281%29%22 d=%22M-26 0C-22-26-8-40 0-44C8-40 22-26 26 0Z%22 fill=%22%230b3226%22/%3E%3Cpath transform=%22translate%2840 46%29 scale%280.8%29%22 d=%22M-26 0C-22-26-8-40 0-44C8-40 22-26 26 0Z%22 fill=%22%23124535%22/%3E%3Cpath transform=%22translate%2880 46%29 scale%281.1%29%22 d=%22M-26 0C-22-26-8-40 0-44C8-40 22-26 26 0Z%22 fill=%22%230b3226%22/%3E%3Cpath transform=%22translate%28120 46%29 scale%280.75%29%22 d=%22M-26 0C-22-26-8-40 0-44C8-40 22-26 26 0Z%22 fill=%22%23124535%22/%3E%3Cpath transform=%22translate%28160 46%29 scale%281%29%22 d=%22M-26 0C-22-26-8-40 0-44C8-40 22-26 26 0Z%22 fill=%22%230b3226%22/%3E%3C/svg%3E") repeat-x left bottom/160px 46px,var(--forest);padding-bottom:calc(clamp(36px,5vw,72px) + 40px)}
+.hero::before,.hero::after,.partband::after{content:"";position:absolute;pointer-events:none;z-index:0;background:no-repeat center/contain}
+.hero::before{left:-70px;bottom:10px;width:min(40vw,440px);aspect-ratio:1;background-image:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 300 300%22%3E%3Cpath d=%22M20 290Q90 60 290 20%22 fill=%22none%22 stroke=%22%230b3226%22 stroke-width=%224%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M32 254Q68 260 98 240Q62 234 32 254ZM32 254Q23 219 -8 200Q1 235 32 254ZM44 226Q78 233 108 215Q74 208 44 226ZM44 226Q37 191 8 171Q15 205 44 226ZM57 199Q89 208 119 193Q87 183 57 199ZM57 199Q52 165 26 144Q31 178 57 199ZM71 173Q101 185 131 172Q101 161 71 173ZM71 173Q69 141 45 120Q47 152 71 173ZM87 150Q114 163 143 153Q116 140 87 150ZM87 150Q87 119 66 97Q66 128 87 150ZM103 128Q129 143 157 135Q132 121 103 128ZM103 128Q106 99 87 77Q85 106 103 128ZM121 109Q144 124 172 119Q149 104 121 109ZM121 109Q126 81 110 58Q106 86 121 109ZM140 91Q161 107 187 105Q167 88 140 91ZM140 91Q147 65 134 42Q128 68 140 91ZM161 75Q179 92 204 92Q186 75 161 75ZM161 75Q169 51 159 29Q151 52 161 75ZM183 61Q198 78 222 80Q206 62 183 61ZM183 61Q192 39 184 17Q175 38 183 61ZM206 48Q219 66 241 69Q227 52 206 48ZM206 48Q216 29 211 8Q200 27 206 48ZM230 37Q241 55 261 60Q250 42 230 37ZM230 37Q241 20 238 0Q226 17 230 37ZM255 29Q264 45 282 52Q273 35 255 29ZM255 29Q267 14 265 -5Q253 10 255 29Z%22 fill=%22%230b3226%22/%3E%3Cg transform=%22translate%28-10 40%29 rotate%2812 150 150%29%22%3E%3Cpath d=%22M20 290Q90 60 290 20%22 fill=%22none%22 stroke=%22%23124535%22 stroke-width=%224%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M32 254Q63 260 89 242Q58 237 32 254ZM32 254Q24 224 -3 208Q5 238 32 254ZM46 221Q75 227 101 213Q72 206 46 221ZM46 221Q41 191 16 174Q22 203 46 221ZM62 189Q89 198 114 186Q87 177 62 189ZM62 189Q59 161 37 143Q40 171 62 189ZM79 160Q104 171 129 161Q104 151 79 160ZM79 160Q79 134 60 115Q60 141 79 160ZM99 134Q121 146 145 139Q123 127 99 134ZM99 134Q100 109 84 89Q82 115 99 134ZM120 110Q140 124 163 119Q143 106 120 110ZM120 110Q123 87 110 67Q106 91 120 110ZM142 89Q160 103 182 101Q165 87 142 89ZM142 89Q148 68 137 48Q131 70 142 89ZM167 71Q182 85 203 86Q188 71 167 71ZM167 71Q174 51 166 32Q158 51 167 71ZM193 55Q205 70 225 72Q212 57 193 55ZM193 55Q202 37 196 19Q187 36 193 55ZM221 41Q231 56 249 60Q239 45 221 41ZM221 41Q230 26 227 8Q217 23 221 41ZM251 30Q259 45 274 50Q266 35 251 30ZM251 30Q261 17 259 0Q249 14 251 30Z%22 fill=%22%23124535%22/%3E%3C/g%3E%3C/svg%3E")}
+.hero::after{right:-60px;top:-30px;width:min(34vw,380px);aspect-ratio:1;background-image:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 300 300%22%3E%3Cg transform=%22translate%28300 0%29 scale%28-1 1%29 rotate%2890 150 150%29%22%3E%3Cpath d=%22M20 290Q90 60 290 20%22 fill=%22none%22 stroke=%22%230b3226%22 stroke-width=%224%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M32 254Q68 260 98 240Q62 234 32 254ZM32 254Q23 219 -8 200Q1 235 32 254ZM44 226Q78 233 108 215Q74 208 44 226ZM44 226Q37 191 8 171Q15 205 44 226ZM57 199Q89 208 119 193Q87 183 57 199ZM57 199Q52 165 26 144Q31 178 57 199ZM71 173Q101 185 131 172Q101 161 71 173ZM71 173Q69 141 45 120Q47 152 71 173ZM87 150Q114 163 143 153Q116 140 87 150ZM87 150Q87 119 66 97Q66 128 87 150ZM103 128Q129 143 157 135Q132 121 103 128ZM103 128Q106 99 87 77Q85 106 103 128ZM121 109Q144 124 172 119Q149 104 121 109ZM121 109Q126 81 110 58Q106 86 121 109ZM140 91Q161 107 187 105Q167 88 140 91ZM140 91Q147 65 134 42Q128 68 140 91ZM161 75Q179 92 204 92Q186 75 161 75ZM161 75Q169 51 159 29Q151 52 161 75ZM183 61Q198 78 222 80Q206 62 183 61ZM183 61Q192 39 184 17Q175 38 183 61ZM206 48Q219 66 241 69Q227 52 206 48ZM206 48Q216 29 211 8Q200 27 206 48ZM230 37Q241 55 261 60Q250 42 230 37ZM230 37Q241 20 238 0Q226 17 230 37ZM255 29Q264 45 282 52Q273 35 255 29ZM255 29Q267 14 265 -5Q253 10 255 29Z%22 fill=%22%230b3226%22/%3E%3C/g%3E%3Cg transform=%22translate%28300 0%29 scale%28-1 1%29 rotate%2870 150 150%29%22%3E%3Cpath d=%22M20 290Q90 60 290 20%22 fill=%22none%22 stroke=%22%23124535%22 stroke-width=%224%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M32 254Q60 259 84 243Q56 238 32 254ZM32 254Q25 227 0 212Q8 239 32 254ZM48 217Q74 224 98 210Q71 204 48 217ZM48 217Q43 191 21 175Q26 201 48 217ZM65 183Q90 192 113 181Q89 172 65 183ZM65 183Q63 158 43 141Q46 166 65 183ZM85 152Q107 162 130 154Q108 144 85 152ZM85 152Q85 128 68 111Q68 135 85 152ZM107 124Q126 136 149 130Q129 119 107 124ZM107 124Q109 102 95 84Q93 106 107 124ZM131 100Q148 112 169 109Q152 97 131 100ZM131 100Q135 79 124 61Q120 82 131 100ZM157 78Q171 91 191 91Q177 77 157 78ZM157 78Q163 59 154 41Q148 60 157 78ZM185 59Q197 73 215 74Q203 61 185 59ZM185 59Q192 43 186 25Q179 42 185 59ZM215 44Q225 57 241 61Q232 47 215 44ZM215 44Q224 29 220 13Q211 27 215 44ZM248 31Q255 44 270 49Q262 36 248 31ZM248 31Q257 19 255 4Q246 16 248 31Z%22 fill=%22%23124535%22/%3E%3C/g%3E%3C/svg%3E")}
+.partband::after{right:-40px;bottom:-60px;width:min(38vw,400px);aspect-ratio:1;background-image:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 300 300%22%3E%3Cg transform=%22translate%28300 0%29 scale%28-1 1%29%22%3E%3Cpath d=%22M20 290Q90 60 290 20%22 fill=%22none%22 stroke=%22%231c5844%22 stroke-width=%224%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M32 254Q68 260 98 240Q62 234 32 254ZM32 254Q23 219 -8 200Q1 235 32 254ZM44 226Q78 233 108 215Q74 208 44 226ZM44 226Q37 191 8 171Q15 205 44 226ZM57 199Q89 208 119 193Q87 183 57 199ZM57 199Q52 165 26 144Q31 178 57 199ZM71 173Q101 185 131 172Q101 161 71 173ZM71 173Q69 141 45 120Q47 152 71 173ZM87 150Q114 163 143 153Q116 140 87 150ZM87 150Q87 119 66 97Q66 128 87 150ZM103 128Q129 143 157 135Q132 121 103 128ZM103 128Q106 99 87 77Q85 106 103 128ZM121 109Q144 124 172 119Q149 104 121 109ZM121 109Q126 81 110 58Q106 86 121 109ZM140 91Q161 107 187 105Q167 88 140 91ZM140 91Q147 65 134 42Q128 68 140 91ZM161 75Q179 92 204 92Q186 75 161 75ZM161 75Q169 51 159 29Q151 52 161 75ZM183 61Q198 78 222 80Q206 62 183 61ZM183 61Q192 39 184 17Q175 38 183 61ZM206 48Q219 66 241 69Q227 52 206 48ZM206 48Q216 29 211 8Q200 27 206 48ZM230 37Q241 55 261 60Q250 42 230 37ZM230 37Q241 20 238 0Q226 17 230 37ZM255 29Q264 45 282 52Q273 35 255 29ZM255 29Q267 14 265 -5Q253 10 255 29Z%22 fill=%22%231c5844%22/%3E%3Cg transform=%22rotate%2814 150 150%29%22%3E%3Cpath d=%22M20 290Q90 60 290 20%22 fill=%22none%22 stroke=%22%23123f2f%22 stroke-width=%224%22 stroke-linecap=%22round%22/%3E%3Cpath d=%22M32 254Q62 259 87 242Q57 237 32 254ZM32 254Q24 225 -1 209Q6 239 32 254ZM46 221Q74 227 99 213Q71 206 46 221ZM46 221Q41 192 17 175Q23 204 46 221ZM62 189Q88 198 113 186Q86 177 62 189ZM62 189Q59 162 38 144Q41 172 62 189ZM79 160Q103 170 128 161Q104 151 79 160ZM79 160Q79 134 60 116Q61 142 79 160ZM99 134Q120 146 144 139Q122 127 99 134ZM99 134Q100 110 84 91Q83 115 99 134ZM120 110Q139 123 162 119Q142 106 120 110ZM120 110Q123 88 110 69Q106 91 120 110ZM142 89Q159 103 181 101Q164 87 142 89ZM142 89Q148 68 137 49Q132 70 142 89ZM167 71Q181 85 201 85Q187 71 167 71ZM167 71Q174 52 166 33Q159 52 167 71ZM193 55Q205 69 224 71Q212 57 193 55ZM193 55Q201 38 196 20Q187 37 193 55ZM221 41Q231 56 248 59Q238 45 221 41ZM221 41Q230 26 226 9Q217 24 221 41ZM251 30Q258 44 274 49Q266 35 251 30ZM251 30Q260 17 258 1Q249 14 251 30Z%22 fill=%22%23123f2f%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")}
+.alt{background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 220 220%22 fill=%22none%22 stroke=%22%232e7d55%22 stroke-opacity=%22.09%22 stroke-width=%221.4%22%3E%3Cg transform=%22translate%2830 60%29 rotate%28-30%29%22%3E%3Cpath d=%22M0 0C6-22 22-36 48-40C44-16 28 2 0 0Z%22/%3E%3Cpath d=%22M3-2L44-37%22/%3E%3C/g%3E%3Cg transform=%22translate%28140 40%29 rotate%2820%29%22%3E%3Cpath d=%22M0 0C6-22 22-36 48-40C44-16 28 2 0 0Z%22/%3E%3Cpath d=%22M3-2L44-37%22/%3E%3C/g%3E%3Cg transform=%22translate%2890 150%29 rotate%28-60%29%22%3E%3Cpath d=%22M0 0C6-22 22-36 48-40C44-16 28 2 0 0Z%22/%3E%3Cpath d=%22M3-2L44-37%22/%3E%3C/g%3E%3Cg transform=%22translate%28190 170%29 rotate%2840%29%22%3E%3Cpath d=%22M0 0C6-22 22-36 48-40C44-16 28 2 0 0Z%22/%3E%3Cpath d=%22M3-2L44-37%22/%3E%3C/g%3E%3Cg transform=%22translate%2820 200%29 rotate%2810%29%22%3E%3Cpath d=%22M0 0C6-22 22-36 48-40C44-16 28 2 0 0Z%22/%3E%3Cpath d=%22M3-2L44-37%22/%3E%3C/g%3E%3C/svg%3E") 0 0/220px 220px,var(--panel)}
+footer{background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 40%22%3E%3Cg transform=%22translate%2825 14%29 rotate%2880%29 scale%28.5%29%22 fill=%22%23ffffff%22 fill-opacity=%22.14%22%3E%3Cpath d=%22M-13 12C-13 1-6-3 0-3C6-3 13 1 13 12C13 19 7 20 0 18C-7 20-13 19-13 12Z%22/%3E%3Cellipse cx=%22-15%22 cy=%22-8%22 rx=%224.6%22 ry=%225.8%22/%3E%3Cellipse cx=%22-6%22 cy=%22-16%22 rx=%224.6%22 ry=%225.8%22/%3E%3Cellipse cx=%226%22 cy=%22-16%22 rx=%224.6%22 ry=%225.8%22/%3E%3Cellipse cx=%2215%22 cy=%22-8%22 rx=%224.6%22 ry=%225.8%22/%3E%3C/g%3E%3Cg transform=%22translate%2885 28%29 rotate%28100%29 scale%28.5%29%22 fill=%22%23ffffff%22 fill-opacity=%22.14%22%3E%3Cpath d=%22M-13 12C-13 1-6-3 0-3C6-3 13 1 13 12C13 19 7 20 0 18C-7 20-13 19-13 12Z%22/%3E%3Cellipse cx=%22-15%22 cy=%22-8%22 rx=%224.6%22 ry=%225.8%22/%3E%3Cellipse cx=%22-6%22 cy=%22-16%22 rx=%224.6%22 ry=%225.8%22/%3E%3Cellipse cx=%226%22 cy=%22-16%22 rx=%224.6%22 ry=%225.8%22/%3E%3Cellipse cx=%2215%22 cy=%22-8%22 rx=%224.6%22 ry=%225.8%22/%3E%3C/g%3E%3C/svg%3E") repeat-x 0 14px/120px 40px,var(--forest);padding-top:calc(clamp(36px,5vw,72px) + 30px)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700!important;color:#fff!important}
+.brand svg{width:24px;height:24px;flex:none}
+.hmark{width:64px;height:64px;display:block;margin:0 0 12px -6px}
+.pains,.map{position:relative;z-index:1}
+@media(max-width:700px){.hero::after{opacity:.6}.partband::after{opacity:.7}}
+</style>
+</head>
+<body>
+
+<nav class="top" aria-label="Sections"><div class="scroll">
+<a class="brand" href="#top"><svg viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="#eaf3ec" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"><path d="M38 28L14 60L38 92"/><path d="M82 28L106 60L82 92"/></g><g fill="#f27a3a"><path d="M47 72C47 61 54 57 60 57C66 57 73 61 73 72C73 79 67 80 60 78C53 80 47 79 47 72Z"/><ellipse cx="45" cy="52" rx="4.6" ry="5.8" transform="rotate(-25 45 52)"/><ellipse cx="54" cy="44" rx="4.6" ry="5.8" transform="rotate(-8 54 44)"/><ellipse cx="66" cy="44" rx="4.6" ry="5.8" transform="rotate(8 66 44)"/><ellipse cx="75" cy="52" rx="4.6" ry="5.8" transform="rotate(25 75 52)"/></g></svg>Jungle Code</a>
+<a class="part" href="#part1">Part 1 · Your way of working</a>
+<a href="#map">Where it lives</a><a href="#example">Swap the tools</a><a href="#design">Who designs</a><a href="#guard">Guardrails</a><a href="#evolve">Evolve</a><a href="#start">Start</a>
+<a class="part" href="#part2">Part 2 · Use and measure</a>
+</div></nav>
+
+<header class="band hero" id="top"><div class="wrap hgrid">
+<div>
+<svg class="hmark" viewBox="0 0 120 120" aria-hidden="true"><g fill="none" stroke="#eaf3ec" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"><path d="M38 28L14 60L38 92"/><path d="M82 28L106 60L82 92"/></g><g fill="#f27a3a"><path d="M47 72C47 61 54 57 60 57C66 57 73 61 73 72C73 79 67 80 60 78C53 80 47 79 47 72Z"/><ellipse cx="45" cy="52" rx="4.6" ry="5.8" transform="rotate(-25 45 52)"/><ellipse cx="54" cy="44" rx="4.6" ry="5.8" transform="rotate(-8 54 44)"/><ellipse cx="66" cy="44" rx="4.6" ry="5.8" transform="rotate(8 66 44)"/><ellipse cx="75" cy="52" rx="4.6" ry="5.8" transform="rotate(25 75 52)"/></g></svg>
+<p class="kicker">Jungle Code, for CTOs</p>
+<h1>Keep one way of building software while the AI tools keep changing</h1>
+<p class="lead">Every team is adopting AI differently, the coding agents change every quarter, and new skills appear every week. Jungle Code keeps your process stable underneath all that.</p>
+<p>You describe how your org builds software once, product work included. It runs the same way on every repo, on whichever coding agent and skills you choose today. You improve it from what your runs show.</p>
+</div>
+<div class="pains" role="table" aria-label="What a CTO is facing, and what Jungle Code does about it">
+<h3 role="row"><span role="columnheader">On a CTO's desk</span><span role="columnheader">What Jungle Code does</span></h3>
+<div class="pain" role="row"><b role="cell">Every team uses AI its own way</b><span role="cell">You write the process once, as workflows. Every repo runs the same ones.</span></div>
+<div class="pain" role="row"><b role="cell">A new coding agent every quarter</b><span role="cell">The harness is one line of config. Workflows never name a vendor or a model.</span></div>
+<div class="pain" role="row"><b role="cell">New skills every week</b><span role="cell">Each step names its skills. You swap one without touching the rest of the process.</span></div>
+<div class="pain" role="row"><b role="cell">AI speeds up coding, but product work hasn't changed</b><span role="cell">PMs design the product stages too: what a spec must answer, and where product decides.</span></div>
+<div class="pain" role="row"><b role="cell">Knowledge and standards live in people's heads</b><span role="cell">A wiki and standards in one repo, kept by architects and read by every step.</span></div>
+<div class="pain" role="row"><b role="cell">Unvetted skills and injected prompts reaching your code</b><span role="cell">Only reviewed, pinned skills run. Agents get least access, and people merge.</span></div>
+<div class="pain" role="row"><b role="cell">Nobody can tell what's working</b><span role="cell">Every run leaves a record, so you change the process based on what the records show.</span></div>
+</div>
+</div></header>
+
+<section class="band partband" id="part1"><div class="wrap grid2">
+<div><span class="partnum">Part 1</span><h2>Your way of working, in one place you own</h2></div>
+<div><p class="lead">Your process is the asset. Tools, models and skills are replaceable parts of it. Jungle Code keeps them apart, so you can change the parts without rebuilding the process.</p></div>
+</div></section>
+
+<section class="band" id="map"><div class="wrap grid2" style="align-items:center">
+<div>
+<h2>Three places, and the middle one is yours</h2>
+<p>The <b>engine</b> is the same for every org. It runs and checks the work, and you never fork it. Your <b>org repo</b> holds what makes your org yours: its workflows, document templates, skills, standards and knowledge. <b>Target repos</b>, the repos being developed, point at it and get its latest version at every run.</p>
+<p>A target repo can adjust one piece when it really differs, such as its own test command or a tweaked template. It keeps the rest of the org's process, and nothing is forked.</p>
+<div class="own">
+<div><b>Engine</b><span class="small muted">shared and generic; upgraded by tag</span></div>
+<div><b>Org repo</b><span class="small muted">your process and knowledge; architects own it</span></div>
+<div><b>Target repos</b><span class="small muted">where the work happens; teams own them</span></div>
+</div>
+</div>
+<div class="map">
+<div class="chips" role="group" aria-label="Places on the map" id="chips"></div>
+<svg viewBox="0 0 760 450" role="img" aria-label="Map: architects own the org repo, which holds the pack and wiki. Developers install the engine; every run reads the pack and wiki and opens a branch and PR in a target repo. Merged PRs flow back to the wiki weekly.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9cc4b0"/></marker></defs>
+<g class="edge" data-e="arch org"><path d="M186 95H254" marker-end="url(#ah)"/><text x="220" y="82" text-anchor="middle">design,</text><text x="220" y="114" text-anchor="middle">review</text></g>
+<g class="edge" data-e="org dev"><path d="M385 222V286" marker-end="url(#ah)"/><text x="394" y="250">your process,</text><text x="394" y="264">fresh every run</text></g>
+<g class="edge" data-e="eng dev"><path d="M186 360H254" marker-end="url(#ah)"/><text x="220" y="348" text-anchor="middle">install</text><text x="220" y="380" text-anchor="middle">once</text></g>
+<g class="edge" data-e="dev team"><path d="M512 360H662V226" marker-end="url(#ah)"/><text x="586" y="378" text-anchor="middle">a branch + PR</text><text x="586" y="392" text-anchor="middle">per change</text></g>
+<g class="edge" data-e="team org"><path d="M584 110H516" marker-end="url(#ah)"/><text x="550" y="84" text-anchor="middle">what</text><text x="550" y="97" text-anchor="middle">merged</text><text x="550" y="130" text-anchor="middle">weekly</text></g>
+
+<g class="node" data-k="arch" tabindex="0" role="button" aria-label="Architects and PMs"><rect class="box" x="16" y="40" width="170" height="110" rx="12"/>
+<text class="t" x="32" y="72">Architects, PMs</text><text class="s" x="32" y="94">describe the way</text><text class="s" x="32" y="112">of working; architects</text><text class="s" x="32" y="128">review and merge</text></g>
+
+<g class="node" data-k="org" tabindex="0" role="button" aria-label="Org repo"><rect class="box" x="258" y="24" width="254" height="198" rx="12"/>
+<text class="t" x="274" y="54">Org repo</text><text class="s" x="350" y="54">&lt;org&gt;/jungle</text>
+<rect class="in" x="272" y="68" width="110" height="98" rx="8"/><text class="t" x="284" y="90" style="font-size:13.5px">Process</text><text class="s" x="284" y="108">workflows</text><text class="s" x="284" y="124">templates</text><text class="s" x="284" y="140">agents</text><text class="s" x="284" y="156">skills</text>
+<rect class="in" x="390" y="68" width="108" height="98" rx="8"/><text class="t" x="402" y="90" style="font-size:13.5px">Knowledge</text><text class="s" x="402" y="108">services</text><text class="s" x="402" y="124">decisions</text><text class="s" x="402" y="140">standards</text><text class="s" x="402" y="156">lessons …</text>
+<rect class="in" x="272" y="174" width="226" height="36" rx="8"/><text class="s" x="284" y="197" style="fill:#dbe9df">config: harness · model tiers · repos</text></g>
+
+<g class="node" data-k="team" tabindex="0" role="button" aria-label="Target repos"><rect class="box" x="584" y="24" width="160" height="200" rx="12"/>
+<text class="t" x="600" y="54">Target repos</text>
+<rect class="in" x="598" y="68" width="132" height="44" rx="8"/><text class="s" x="610" y="87" style="fill:#dbe9df">payments</text><text class="s" x="610" y="103">points at org repo</text>
+<rect class="in" x="598" y="118" width="132" height="44" rx="8"/><text class="s" x="610" y="137" style="fill:#dbe9df">web</text><text class="s" x="610" y="153">a folder per change</text>
+<rect class="in" x="598" y="168" width="132" height="44" rx="8"/><text class="s" x="610" y="187" style="fill:#dbe9df">mobile</text><text class="s" x="610" y="203">its own code</text></g>
+
+<g class="node" data-k="eng" tabindex="0" role="button" aria-label="Engine"><rect class="box" x="16" y="300" width="170" height="120" rx="12"/>
+<text class="t" x="32" y="332">Engine</text><text class="s" x="32" y="352">jungle-code, one tag</text><text class="s" x="32" y="372">runs and checks steps</text><text class="s" x="32" y="390">talks to each harness</text><text class="s" x="32" y="406">never forked</text></g>
+
+<g class="node" data-k="dev" tabindex="0" role="button" aria-label="Developer's machine"><rect class="box" x="258" y="290" width="254" height="140" rx="12"/>
+<text class="t" x="274" y="320">Developer's machine</text><text class="s" x="274" y="342">jungle run "&lt;task&gt;"</text>
+<rect class="in" x="272" y="356" width="226" height="60" rx="8"/><text class="s" x="284" y="378" style="fill:#dbe9df">whichever harness the org picked</text><text class="s" x="284" y="398">Claude Code today · Codex, Gemini next</text></g>
+</svg>
+<div class="detail" id="detail" aria-live="polite"></div>
+</div>
+</div></section>
+
+<section class="band alt" id="example"><div class="wrap">
+<h2>A workflow is your process, drawn. Swap the tools and it stays the same.</h2>
+<p>Here is a sample feature workflow. Change the coding agent or the spec skill: only a line or two changes, and the process stays the same. Tap a step to see who designs it and its lines in the file.</p>
+<div class="ctrl">
+<div class="seg"><span>Coding agent (harness)</span><div id="hzs" role="group" aria-label="Harness"></div></div>
+<div class="seg"><span>Skill for writing specs</span><div id="sks" role="group" aria-label="Spec skill"></div></div>
+</div>
+<div class="fx">
+<div class="flow">
+<svg id="flow" viewBox="0 0 460 640" role="img" aria-label="Flowchart of the sample feature workflow: spec, spec review looping back to spec, product decides, plan, build each piece test-first, code review looping back to build, then the PR."></svg>
+<div class="why" id="why" aria-live="polite"></div>
+</div>
+<div class="side">
+<div class="file"><p><b>workflows/feature/workflow.yaml</b><span id="wfst"></span></p><div class="yaml" id="wf"></div></div>
+<div class="file"><p><b>.jungle/config.yaml</b><span>the org config</span></p><div class="yaml" id="cf"></div></div>
+<p class="note" id="chg"></p>
+</div>
+</div>
+<p class="note" style="margin-top:14px">The workflow, the skill names and the owners are samples. Codex and Gemini CLI adapters are planned (Phase 4); Claude Code is supported today. Skills use the open Agent Skills format, which all three read.</p>
+</div></section>
+
+<section class="band" id="design"><div class="wrap">
+<h2>Your people design it, product managers included</h2>
+<p>Workflows aren't written by a vendor or by one platform team. Whoever owns a part of the process describes it in plain words, and the designer agent turns that into workflows and templates. Architects review the PR, as they would any change to a shared repo.</p>
+<div class="who">
+<div class="wc pm"><h3>Product managers</h3><ul><li>What a spec must answer</li><li>Where product makes the call</li><li>Which product skills to use</li></ul></div>
+<div class="wc"><h3>Architects</h3><ul><li>Standards every critic applies</li><li>The org repo, and its reviews</li><li>The harness and model tiers</li></ul></div>
+<div class="wc"><h3>Engineering leads</h3><ul><li>How code is built and checked</li><li>Review steps, such as security</li><li>Budgets and retry limits</li></ul></div>
+<div class="wc"><h3>Teams</h3><ul><li>Their repo's test command</li><li>A tweak where their repo differs</li><li>Proposals that others can adopt</li></ul></div>
+</div>
+<div class="how">
+<div><b>1 · Describe it</b><code>jungle design "specs must cover rollback; product signs off on scope before we build"</code></div>
+<div><b>2 · The designer builds it</b><span class="small muted">It reuses what exists first, writes the workflow and its diagram, and checks them.</span></div>
+<div><b>3 · Merge, and everyone has it</b><span class="small muted">A PR to the org repo. Every repo's next run uses it, with nothing to install.</span></div>
+</div>
+</div></section>
+
+<section class="band alt" id="guard"><div class="wrap">
+<h2>Knowledge, standards and security stay in your hands</h2>
+<p>Moving fast with agents shouldn't mean losing track of what the org knows, which rules apply, or which prompts and skills the agents are running on your code.</p>
+<div class="guard">
+<div class="gc"><span class="tag t-built">Built</span><h3>Org knowledge</h3><p>A wiki in the org repo covers your services, decisions and lessons, and every step reads it. Once a week the librarian agent proposes pages from what merged, and an architect merges one PR. When the wiki and the code disagree, the code wins.</p></div>
+<div class="gc"><span class="tag t-built">Built</span><h3>Standards</h3><p>Only architects add, change or remove standards, through their own workflow, and code owners review every change. A critic in every workflow applies the standards and cites the page behind each finding. No agent writes a standard on its own.</p></div>
+<div class="gc sec"><span class="tag t-built">Built</span><h3>Skills and security</h3>
+<ul>
+<li><b>Only reviewed skills run.</b> A skill is either your own, in the org repo, or someone else's pinned to a commit and a licence. Updating one is a PR.</li>
+<li><b>Laptops don't leak in.</b> Runs ignore each developer's personal skills and settings, so an unvetted skill can't slip in.</li>
+<li><b>Agents get least access.</b> Agents that only judge are read-only, and code checks that each step changed only what it was allowed to.</li>
+<li><b>No stored secrets.</b> Jungle keeps no credentials. Each harness uses its own login.</li>
+<li><b>People merge.</b> Every change to code, process or standards goes through PR review.</li>
+</ul>
+</div>
+</div>
+<p class="note" style="margin-top:14px">These measures limit what a malicious skill or an injected prompt can reach and change. Jungle doesn't scan a skill's content, so reviewing a skill before it's pinned is still a person's job.</p>
+</div></section>
+
+<section class="band" id="evolve"><div class="wrap grid2" style="align-items:center">
+<div>
+<h2>It evolves from what your runs show</h2>
+<p>Every run records what happened at each step. So when you change the process, you can point to the runs that justify it, and see whether the change helped.</p>
+<ul class="signals">
+<li><b>Where people keep correcting the agents</b><span>a template or prompt to fix</span></li>
+<li><b>Where steps keep going round</b><span>a weak step, or one on too cheap a model</span></li>
+<li><b>What reviews keep finding</b><span>a check or standard that's missing</span></li>
+<li><b>Where the money goes</b><span>steps that cost more than they deliver</span></li>
+</ul>
+<p class="note" style="margin-top:12px">Today, people read the records and propose the changes. A coach agent that proposes them with evaluation results is planned (Phase 3). Knowledge already feeds back every week: what merged becomes wiki pages that every step reads.</p>
+</div>
+<div class="loopfig">
+<svg viewBox="0 0 520 440" role="img" aria-label="A loop: runs in target repos produce run records; people read them and change the process with a PR to the org repo; the next run everywhere uses the change.">
+<defs><marker id="lh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4f9a72"/></marker></defs>
+<path class="la" d="M260 110V150" marker-end="url(#lh)"/>
+<path class="la" d="M385 196Q440 196 440 250Q440 300 395 300" marker-end="url(#lh)"/>
+<path class="la" d="M260 330V354" marker-end="url(#lh)"/>
+<path class="la" d="M120 390Q40 390 40 250Q40 70 120 70" marker-end="url(#lh)"/>
+<g class="lp"><rect x="120" y="30" width="280" height="80" rx="14"/><text class="t" x="140" y="62">Runs, in every target repo</text><text class="s" x="140" y="86">your workflows, on today's tools</text></g>
+<g class="lp"><rect x="120" y="156" width="270" height="80" rx="14"/><text class="t" x="140" y="188">Run records</text><text class="s" x="140" y="212">cost · rounds · findings · edits · stops</text></g>
+<g class="lp k"><rect x="130" y="252" width="270" height="78" rx="14"/><text class="t" x="150" y="284">Change the process</text><text class="s" x="150" y="308">a PR to the org repo</text></g>
+<g class="lp"><rect x="120" y="358" width="280" height="64" rx="14"/><text class="t" x="140" y="396">Next run, everywhere</text></g>
+</svg>
+</div>
+</div></section>
+
+<section class="band alt" id="start"><div class="wrap">
+<h2>Getting started is three commands</h2>
+<p>Setup belongs to architects and to each repo's first run. Start with the example workflow, and design more as teams need them.</p>
+<div class="start">
+<div class="sc"><span class="who2">An architect, once</span><h3>Create the org repo</h3><p class="small muted">With an example workflow, code-owner review and the standards you name.</p><pre>jungle init</pre></div>
+<div class="sc"><span class="who2">Each target repo, once</span><h3>Point it at the org repo</h3><p class="small muted">A small config PR, plus a first set of wiki pages about the repo.</p><pre>jungle init &lt;org repo URL&gt;</pre></div>
+<div class="sc"><span class="who2">Anyone, as needs arise</span><h3>Design your way of working</h3><p class="small muted">In plain words. It lands as a PR to the org repo.</p><pre>jungle design "…"</pre></div>
+</div>
+</div></section>
+
+<section class="band partband" id="part2"><div class="wrap grid2">
+<div><span class="partnum">Part 2</span><h2>Everyone follows it, and you can see it working</h2></div>
+<div><p class="lead">Developers get the org's process without learning it: install, log in, run. Process changes reach every team at their next run. Every run leaves a record, so you can measure what the process costs and what it delivers.</p></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>For a developer, it's three moves</h2>
+<div class="moves">
+<div class="move"><span class="big">1</span><h3>Install and log in, once</h3><p class="small muted">One tool, plus the harness's own login. Jungle keeps no credentials.</p><pre>uv tool install git+ssh://…/jungle-code.git@&lt;tag&gt;
+claude   # log in</pre></div>
+<div class="move"><span class="big">2</span><h3>Start a change</h3><p class="small muted">From a task or a ticket. The org's workflow runs, opens a draft PR and checks every step with code.</p><pre>jungle run "add refund limits"</pre></div>
+<div class="move"><span class="big">3</span><h3>Step in once, sign off on the PR</h3><p class="small muted">Agents don't stop to ask. Their questions wait in the documents, with proposed answers, so you answer them all at once.</p><pre>jungle run &lt;id&gt;   # after answering</pre></div>
+</div>
+</div></section>
+
+<section class="band" id="rollout" style="background:var(--panel);border-block:1px solid var(--line)"><div class="wrap">
+<h2>Change the process once, and every team has it at their next run</h2>
+<p>No announcements, no wiki page about the new way, no retraining. The org repo is fetched at the start of every run, and each run's record names the pack version it used.</p>
+<div class="roll">
+<div class="rs"><b>Design</b><span class="small muted">An architect asks the designer for a change, such as adding a security review.</span></div>
+<div class="rs"><b>Review</b><span class="small muted">A PR to the org repo, reviewed by architects through CODEOWNERS.</span></div>
+<div class="rs"><b>Merge</b><span class="small muted">Nothing for developers to install or learn.</span></div>
+<div class="rs"><b>Next run, everywhere</b><span class="small muted">Every team's runs use it. The run record shows which pack version each run used.</span></div>
+</div>
+</div></section>
+
+<section class="band" id="measures"><div class="wrap">
+<h2>What it brings, and how you'd measure it</h2>
+<p>Every attempt, check, finding, stop and cost lands in a run record in git. Some measures can be read today; for others the data is recorded but no report exists yet; a few depend on phases that aren't built.</p>
+<div class="filters" role="group" aria-label="Filter measures" id="filters"></div>
+<div class="mgrid" id="mgrid"></div>
+
+<div class="baseline">
+<div><h3 style="color:#fff">Take a baseline before you start</h3>
+<p>Some outcomes, such as lead time and review rounds, live in GitHub and your tracker, not in Jungle. Measure them on two or three repos for a month first, then compare after adoption.</p><p class="small" style="margin:0">The bars are an illustration of the comparison, not results.</p></div>
+<div class="bars" aria-label="Illustrative before and after comparison">
+<div class="bar"><span>Lead time, before</span><div><span style="width:82%"></span></div></div>
+<div class="bar after"><span>after</span><div><span style="width:58%"></span></div></div>
+<div class="bar"><span>Review rounds, before</span><div><span style="width:70%"></span></div></div>
+<div class="bar after"><span>after</span><div><span style="width:45%"></span></div></div>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="loop" style="background:var(--panel);border-block:1px solid var(--line)"><div class="wrap">
+<h2>The process gets better from its own record</h2>
+<p>Runs and merged PRs feed two loops: knowledge about the system, which goes to the wiki, and lessons about the agents, which go to the pack.</p>
+<div class="loop">
+<div class="lc"><span class="tag t-built">Built</span><h3>Weekly wiki run</h3><p class="small muted">The librarian reads the PRs merged across your repos and proposes wiki pages. An architect merges one PR a week.</p></div>
+<div class="lc"><span class="tag t-built">Built</span><h3>Critics cite the wiki</h3><p class="small muted">Every critic step checks documents against the standards and decisions in the wiki, and cites the pages it relies on.</p></div>
+<div class="lc"><span class="tag t-plan">Phase 3</span><h3>Coach and evals</h3><p class="small muted">The coach reads 30 days of run records and proposes better prompts, rules and model tiers, each with an eval table. A person merges.</p></div>
+<div class="lc"><span class="tag t-plan">Phase 4</span><h3>More harnesses</h3><p class="small muted">The same pack runs on Codex, then Gemini CLI. Only the adapter changes, so your process doesn't.</p></div>
+</div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+<p><b style="color:#fff">Where it stands.</b> The engine, the core agents (designer, critic, reviewer, librarian), the wiki workflows and org setup are built, but setup hasn't yet been tried end to end on a clean laptop. The coach, evals and the second harness aren't built.</p>
+<p>The details are in the jungle-code repo: <code>README.md</code>, <code>docs/org-and-wiki.md</code>, <code>docs/how-it-works.md</code> and <code>ARCHITECTURE.md</code>.</p>
+</div></footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const press=(box,el)=>box.querySelectorAll('[aria-pressed]').forEach(b=>b.setAttribute('aria-pressed',b===el));
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+/* ---------- map ---------- */
+const places={
+ org:{n:'Org repo',h:'Your process and knowledge, in one repo you own',d:[['Process','Workflows, document templates, agents and skills, as files reviewed like code.'],['Knowledge','A wiki of services, decisions, standards and lessons, read by every step.'],['Config','Which harness to use, and what fast, balanced and deep mean on it.'],['Owner','Architects, through code-owner review.']]},
+ eng:{n:'Engine',h:'Shared and generic: it knows formats, not your process',d:[['Does','Runs each step, checks it with code, keeps state in git, tracks cost, and talks to each coding agent through an adapter.'],['Ships','Five core agents: designer, critic, reviewer, librarian and, coming next, a coach.'],['Upgrade','Reinstall at a new tag. Your process isn\'t touched.'],['Never','Forked. Nothing org-specific lives here.']]},
+ team:{n:'Target repos',h:'The repos being developed with Jungle',d:[['Holds','Their own code, a small config that points at the org repo, and a folder per change with its documents.'],['Gets','The org\'s latest process at every run.'],['Adjusts','Only what really differs, such as the test command.'],['Owner','Each team.']]},
+ dev:{n:"Developer's machine",h:'Where a change runs',d:[['Does','Runs the org\'s workflow step by step, then opens a PR.'],['Harness','Whichever the org picked: Claude Code today, Codex and Gemini CLI next.'],['Logins','The harness\'s own. Jungle stores no credentials.'],['Command','<code>jungle run "&lt;task&gt;"</code>']]},
+ arch:{n:'Architects and PMs',h:'The people who shape the way of working',d:[['Describe','Each part of the process they own, in plain words, with <code>jungle design</code>.'],['Review','Architects review every change to the org repo, standards included.'],['Merge','One wiki PR a week, from what merged.'],['Don\'t','Approve each change. The PR is the sign-off, as it is today.']]}
+};
+const order=['org','arch','team','dev','eng'];
+const chips=$('#chips');
+chips.innerHTML=order.map(k=>`<button class="chip" data-k="${k}" aria-pressed="false">${places[k].n}</button>`).join('');
+function showPlace(k){
+ const p=places[k];
+ document.querySelectorAll('.node').forEach(n=>n.classList.toggle('on',n.dataset.k===k));
+ document.querySelectorAll('.edge').forEach(e=>e.classList.toggle('on',e.dataset.e.split(' ').includes(k)));
+ press(chips,chips.querySelector(`[data-k="${k}"]`));
+ $('#detail').innerHTML=`<h3>${p.n}</h3><p style="color:#c4d8cb;margin-bottom:.7em">${p.h}</p><dl>${p.d.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
+}
+chips.addEventListener('click',e=>{const b=e.target.closest('.chip');if(b)showPlace(b.dataset.k)});
+document.querySelectorAll('.node').forEach(n=>{
+ n.addEventListener('click',()=>showPlace(n.dataset.k));
+ n.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showPlace(n.dataset.k)}});
+});
+showPlace('org');
+
+/* ---------- flowchart example ---------- */
+const HZ=[{k:'claude',n:'Claude Code',s:'supported today'},{k:'codex',n:'Codex',s:'Phase 4'},{k:'gemini',n:'Gemini CLI',s:'Phase 4'}];
+const SK=[{k:'acme-prd',s:'your own, in the org repo'},{k:'lean-prd',s:'pinned from another repo'}];
+let hz=0,sk=0,sel='a',changed='';
+const N=[
+ {k:'a',t:'Spec',s:'writer fills spec.md',o:'PM',w:'Designed by PMs. The writer agent fills your spec template, grounded in the code and the wiki. The skill sets how it writes, and you can swap it above.'},
+ {k:'b',t:'Spec review',s:'critic, against your standards',o:'Architect',w:'Designed by architects. A critic checks the spec against your standards and cites the page behind each finding. Serious findings send it back to the writer.'},
+ {k:'c',t:'Product decides',s:'answers the open questions',o:'PM',h:1,w:'Designed by PMs. This is the one place the run waits. Every agent\'s open questions, each with a proposed answer, are gathered here for product to settle at once.'},
+ {k:'d',t:'Plan',s:'writer fills plan.md',o:'Eng lead',w:'Designed by engineering leads. The same writer agent, given another template, splits the work into pieces.'},
+ {k:'e',t:'Build each piece',s:'test-first, once per piece',o:'Eng lead',m:1,w:'Designed by engineering leads. A reusable test-first workflow runs once per piece. Code checks that new tests fail first, then that everything passes.'},
+ {k:'f',t:'Code review',s:'reviewer looks for bugs',o:'Eng lead',w:'Designed by engineering leads. A serious finding sends its piece back to be fixed. Then the pull request is the sign-off, as it is today.'}
+];
+const Y=i=>16+i*98,W=320,X=40,H=62;
+function drawFlow(){
+ let s=`<defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7d8f86"/></marker><marker id="fb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0661c"/></marker></defs>`;
+ N.forEach((n,i)=>{if(i<N.length)s+=`<path class="fl" d="M${X+W/2} ${Y(i)+H}V${Y(i+1)-2}" marker-end="url(#fa)"/>`});
+ [[1,0],[5,4]].forEach(([f,t])=>{s+=`<path class="fl back" d="M${X+W} ${Y(f)+H/2}H${X+W+34}V${Y(t)+H/2}H${X+W+4}" marker-end="url(#fb)"/><text class="fll" x="${X+W+40}" y="${(Y(f)+Y(t))/2+H/2+4}">rework</text>`});
+ N.forEach((n,i)=>{const y=Y(i);
+  s+=`<g class="fn${n.h?' h':''}${n.k===sel?' on':''}" data-k="${n.k}" tabindex="0" role="button" aria-label="${n.t}">`;
+  if(n.m)s+=`<rect class="stack" x="${X+10}" y="${y+10}" width="${W}" height="${H}" rx="12"/><rect class="stack" x="${X+5}" y="${y+5}" width="${W}" height="${H}" rx="12"/>`;
+  const sub=n.k==='a'?`${n.s} · skill: ${SK[sk].k}`:n.s;
+  const hzt=n.h?'a person, on the PR':`runs on ${HZ[hz].n}`;
+  s+=`<rect class="b" x="${X}" y="${y}" width="${W}" height="${H}" rx="12"/><text class="t" x="${X+16}" y="${y+26}">${n.t}</text><text class="s" x="${X+16}" y="${y+46}">${esc(sub)}</text><text class="o" x="${X+W-14}" y="${y+24}" text-anchor="end">${n.o}</text><text class="hz" x="${X+W-14}" y="${y+46}" text-anchor="end">${hzt}</text></g>`;
+ });
+ const py=Y(6);
+ s+=`<rect x="${X+60}" y="${py}" width="${W-120}" height="34" rx="17" fill="var(--forest)"/><text x="${X+W/2}" y="${py+22}" text-anchor="middle" style="font:700 14px 'Schibsted Grotesk',sans-serif;fill:#fff">Pull request: the sign-off</text>`;
+ $('#flow').innerHTML=s;
+}
+const wf=()=>[
+ ['name: feature',''],['steps:',''],
+ ['  - id: spec','a'],['    agent: writer','a'],['    template: spec.md','a'],[`    skills: [${SK[sk].k}]`,'a','sk'],
+ ['  - id: spec_review','b'],['    agent: critic','b'],['    template: spec_rubric.md','b'],['    needs: [spec]','b'],['    back_to: spec','b'],
+ ['  - id: decide','c'],['    human: Answer the open questions in spec.md.','c'],['    needs: [spec_review]','c'],['    back_to: spec','c'],
+ ['  - id: plan','d'],['    agent: writer','d'],['    template: plan.md','d'],['    needs: [decide]','d'],
+ ['  - id: build','e'],['    workflow: tdd','e'],['    for_each: plan.md','e'],['    needs: [plan]','e'],
+ ['  - id: review','f'],['    agent: reviewer','f'],['    needs: [build]','f'],['    back_to: build','f']];
+const cf=()=>[
+ [`harness: ${HZ[hz].k}`,'','hz'],['tiers:                  # agents ask for a tier, not a model',''],[`  ${HZ[hz].k}: {fast: …, balanced: …, deep: …}`,'','hz'],['skills:',''],
+ [sk?'  lean-prd: {repo: git@…/lean-prd.git, path: skills/lean-prd, commit: 4f2c9a1, license: MIT}':'  # acme-prd is in the org repo\'s skills/ folder: nothing to pin','','sk']];
+const hl=s=>{const i=s.indexOf('#');const [a,c]=i>=0?[s.slice(0,i),s.slice(i)]:[s,''];return esc(a).replace(/^(\s*-?\s*)([a-z_-]+):/,'$1<span class="k">$2</span>:')+(c?`<span class="c">${esc(c)}</span>`:'')};
+const lines=(el,arr)=>{el.innerHTML=arr.map(([l,k,c])=>`<div class="ln${k&&k===sel?' on':''}${c&&c===changed?' ch':''}">${hl(l)}</div>`).join('')};
+function render(){
+ drawFlow();lines($('#wf'),wf());lines($('#cf'),cf());
+ const n=N.find(x=>x.k===sel);$('#why').innerHTML=`<b>${n.t}</b>${n.w}`;
+ $('#wfst').textContent=changed==='hz'?'unchanged':changed==='sk'?'1 line changed':'';
+ $('#chg').innerHTML=changed==='hz'?`<span class="chg">Switched to ${HZ[hz].n}:</span> two lines of the org config changed. The workflow, its templates and its skills didn't.${hz?' (This adapter is planned for Phase 4.)':''}`:changed==='sk'?`<span class="chg">Switched to ${SK[sk].k}:</span> one line in the spec step, plus where the skill comes from. Every other step is untouched.`:'Pick another coding agent or skill above to see exactly what changes.';
+}
+const hzs=$('#hzs'),sks=$('#sks');
+hzs.innerHTML=HZ.map((h,i)=>`<button data-i="${i}" aria-pressed="${i===0}">${h.n}<small>${h.s}</small></button>`).join('');
+sks.innerHTML=SK.map((h,i)=>`<button data-i="${i}" aria-pressed="${i===0}"><code>${h.k}</code><small>${h.s}</small></button>`).join('');
+hzs.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;press(hzs,b);hz=+b.dataset.i;changed='hz';render()});
+sks.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;press(sks,b);sk=+b.dataset.i;changed='sk';sel='a';render()});
+const flow=$('#flow');
+flow.addEventListener('click',e=>{const g=e.target.closest('.fn');if(g){sel=g.dataset.k;render()}});
+flow.addEventListener('keydown',e=>{const g=e.target.closest('.fn');if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();sel=g.dataset.k;render();flow.querySelector(`[data-k="${sel}"]`).focus()}});
+render();
+
+/* ---------- measures ---------- */
+const S={b:['Built','t-built'],d:['Data recorded, no report yet','t-data'],p:['Planned','t-plan']};
+const ms=[
+ {h:'One way of working across teams',m:'Share of merged PRs with a change folder, and documents that pass their template check',src:'git, and <code>jungle check</code>',s:'b'},
+ {h:'Process changes roll out at once',m:'Runs on the newest pack version after a design PR merges',src:'Each run record\'s header holds the pack\'s SHA',s:'b'},
+ {h:'Cost is known and controlled',m:'Dollars per change, agent, step, model or workflow, and budget stops',src:'<code>jungle cost --by agent</code> and the other <code>--by</code> views',s:'b'},
+ {h:'Quality goes in before review',m:'Review findings per change by severity, and rounds before checks pass',src:'Run records: findings, attempts and rounds',s:'d'},
+ {h:'Developers step in once',m:'Human steps and stops per change, and why each run stopped',src:'Run records: stop lines with their kind and reason',s:'d'},
+ {h:'Fewer corrections over time',m:'How much the developer changes at human steps',src:'git: those edits are committed as the developer\'s',s:'d'},
+ {h:'Cheaper models do more of the work',m:'Steps that had to move up a model tier, per agent',src:'Run records: the model used for each attempt',s:'d'},
+ {h:'Standards are applied everywhere',m:'Critic findings that cite standards pages',src:'Findings and citations in the run records and change folders',s:'d'},
+ {h:'Knowledge compounds',m:'Wiki pages cited per change, and pages added each week',src:'Citations in change folders; the weekly knowledge PR',s:'d'},
+ {h:'Agents improve from evidence',m:'Coach proposals and the change in their eval pass rate',src:'<code>jungle eval</code> and the coach',s:'p'},
+ {h:'Free to switch coding tools',m:'The same pack and measures on a second harness',src:'Codex, then Gemini CLI adapters',s:'p'}
+];
+const fl=[['all','All'],['b','Built'],['d','Data recorded'],['p','Planned']];
+const filt=$('#filters');
+filt.innerHTML=fl.map(([k,n],i)=>`<button class="pbtn" data-f="${k}" aria-pressed="${i===0}">${n}</button>`).join('');
+$('#mgrid').innerHTML=ms.map(x=>`<article class="mcard" data-s="${x.s}"><span><span class="tag ${S[x.s][1]}">${S[x.s][0]}</span></span><h3>${x.h}</h3><p class="m" style="margin:0">${x.m}</p><p class="src" style="margin:0">${x.src}</p></article>`).join('');
+filt.addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;press(filt,b);
+ document.querySelectorAll('.mcard').forEach(c=>c.hidden=!(b.dataset.f==='all'||c.dataset.s===b.dataset.f));});
+
+}
+</script>
+</body>
+</html>
