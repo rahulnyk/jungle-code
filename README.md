@@ -101,6 +101,14 @@ A timeline shows each step's time, cost, model and findings. At a human step, an
 
 Phases 0–2 are done and Phase 2.5 (adoption) is built, but its "done when" hasn't been run on a clean laptop. Phase 3 (evals and the `coach`) and Phase 4 (Codex, MCP, then Gemini) aren't built. See [ARCHITECTURE.md](ARCHITECTURE.md) §16.
 
+To do:
+
+- Run Phase 2.5's "done when" on a clean laptop.
+- Phase 3: evals and the `coach`, which proposes changes from run records.
+- Phase 4: Codex, then Gemini CLI adapters. Claude Code is the only harness today. Skills already use the Agent Skills format, which all three read.
+- Reports for what run records already hold: review findings, stops, and steps that moved up a model tier.
+- Jungle doesn't scan a skill's content, so a person reviews a skill before pinning it.
+
 ## Working on jungle-code
 
 ```bash

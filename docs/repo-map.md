@@ -17,4 +17,4 @@
 | `AGENTS.md` | Rules for working on this repo; `CLAUDE.md` imports it |
 | `IDEAS.md` | Agents and workflows to build when a team needs them |
 | `docs/logo/` | The logo: `logo.svg` and `mark.svg`, each with a `-dark` version for dark grounds, and `favicon.svg` |
-| `docs/explainer.html` | A one-page interactive explainer for CTOs: how the org repo, the pack and target repos fit together. Self-contained; open it in a browser |
+| `docs/explainer.html` | The one-page explainer of the idea, served on GitHub Pages |
