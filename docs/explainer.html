@@ -143,6 +143,12 @@ button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid 
 .card h3{margin:0 0 .4em}
 .card ul{margin:0;padding-left:1.1em;color:var(--mute);font-size:15px}
 .card li{margin-bottom:4px}
+.dz{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:860px){.dz{grid-template-columns:minmax(0,1fr)}}
+.who{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media(max-width:520px){.who{grid-template-columns:minmax(0,1fr)}}
+.lbl{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--tiger);margin:0 0 10px}
+.card.use{border-style:dashed}
 .who button.card{text-align:left;cursor:pointer;transition:border-color .2s,background .2s}
 .who button.card:hover{border-color:var(--leaf)}
 .who button.card[aria-pressed=true]{border-color:var(--tiger);background:var(--tigerbg);box-shadow:inset 0 0 0 1px var(--tiger)}
@@ -263,15 +269,22 @@ footer .gh{font-size:16px;padding:12px 20px;background:#ffffff10}
 </div></section>
 
 <section class="band" id="design" style="padding-top:0"><div class="wrap">
-<h2>Designed by your people, PMs included</h2>
-<p class="lead">Describe your part of the process in plain words. The designer agent turns it into workflows, and it lands as a pull request. Pick a role to see what they might ask for.</p>
-<div class="g4 who" role="group" aria-label="Roles">
+<h2>Architects and PMs design it. Teams run it.</h2>
+<p class="lead">They describe the process in plain words. The designer agent turns it into workflows, which land as a pull request. Pick a role to see an example.</p>
+<div class="dz">
+<div>
+<p class="lbl">Design it</p>
+<div class="who" role="group" aria-label="Roles that design workflows">
 <button class="card" data-r="pm" aria-pressed="true"><h3>Product managers</h3><ul><li>What a spec must answer</li><li>Where product decides</li></ul></button>
-<button class="card" data-r="arch" aria-pressed="false"><h3>Architects</h3><ul><li>Standards and knowledge</li><li>Which agent, which models</li></ul></button>
-<button class="card" data-r="lead" aria-pressed="false"><h3>Engineering leads</h3><ul><li>How code is built</li><li>How it's reviewed</li></ul></button>
-<button class="card" data-r="team" aria-pressed="false"><h3>Teams</h3><ul><li>What's different in their repo</li><li>Ideas others can adopt</li></ul></button>
+<button class="card" data-r="arch" aria-pressed="false"><h3>Architects</h3><ul><li>How code is built and reviewed</li><li>Standards, agents and models</li></ul></button>
 </div>
 <pre id="dcmd" aria-live="polite"></pre>
+</div>
+<div>
+<p class="lbl">Use it</p>
+<div class="card use"><h3>Engineering leads and teams</h3><ul><li>Run the workflows on their repos</li><li>Answer the questions, sign off the PR</li><li>Their runs show what to improve next</li></ul></div>
+</div>
+</div>
 </div></section>
 
 <section class="band dark" id="guard">
@@ -338,7 +351,7 @@ footer .gh{font-size:16px;padding:12px 20px;background:#ffffff10}
 <div class="g3 steps">
 <div class="card"><span class="num">1</span><h3>Create the org repo</h3><p>An architect, once.</p><pre>jungle init</pre></div>
 <div class="card"><span class="num">2</span><h3>Connect a repo</h3><p>Each target repo, once.</p><pre>jungle init &lt;org repo URL&gt;</pre></div>
-<div class="card"><span class="num">3</span><h3>Design your way of working</h3><p>Anyone, whenever it needs to change.</p><pre>jungle design "…"</pre></div>
+<div class="card"><span class="num">3</span><h3>Design your way of working</h3><p>Architects and PMs, as needs change.</p><pre>jungle design "…"</pre></div>
 </div>
 </div></section>
 
@@ -393,9 +406,7 @@ showPlace('org');
 /* ---------- who designs ---------- */
 const asks={
  pm:'jungle design "a feature workflow: write a spec from our PRD template, then wait for product to settle scope before any code"',
- arch:'jungle design "add an architecture review to the feature workflow that checks the plan against our standards"',
- lead:'jungle design "a bugfix workflow: reproduce it with a failing test, fix it, then a security review"',
- team:'jungle design "a release workflow for this repo that runs our migration checks before review"'
+ arch:'jungle design "a bugfix workflow: reproduce it with a failing test, fix it, then a security review against our standards"',
 };
 const who=$('.who');
 const pick=b=>{press(who,b);$('#dcmd').textContent=asks[b.dataset.r]};
@@ -410,9 +421,9 @@ const N=[
  {k:'a',t:'Spec',s:'writer fills spec.md',o:'PM',w:'Designed by PMs. An agent fills your spec template, using the skill you pick above.'},
  {k:'b',t:'Spec review',s:'critic, against your standards',o:'Architect',w:'Designed by architects. A critic checks the spec against your standards, and sends it back if needed.'},
  {k:'c',t:'Product decides',s:'answers the open questions',o:'PM',h:1,w:'Designed by PMs. The one place the run waits: product settles every open question at once.'},
- {k:'d',t:'Plan',s:'writer fills plan.md',o:'Eng lead',w:'Designed by engineering leads. The work is split into pieces.'},
- {k:'e',t:'Build each piece',s:'test-first, once per piece',o:'Eng lead',m:1,w:'Designed by engineering leads. Each piece is built test-first, and code checks the tests.'},
- {k:'f',t:'Code review',s:'reviewer looks for bugs',o:'Eng lead',w:'Designed by engineering leads. Serious findings go back to be fixed. Then the pull request is the sign-off.'}
+ {k:'d',t:'Plan',s:'writer fills plan.md',o:'Architect',w:'Designed by architects. The work is split into pieces.'},
+ {k:'e',t:'Build each piece',s:'test-first, once per piece',o:'Architect',m:1,w:'Designed by architects. Each piece is built test-first, and code checks the tests.'},
+ {k:'f',t:'Code review',s:'reviewer looks for bugs',o:'Architect',w:'Designed by architects. Serious findings go back to be fixed. Then the pull request is the sign-off.'}
 ];
 const Y=i=>16+i*98,W=320,X=40,H=62;
 function drawFlow(){
