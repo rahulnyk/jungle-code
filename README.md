@@ -84,8 +84,8 @@ A timeline shows each step's time, cost, model and findings. At a human step, an
 | `jungle cost [<id>] [--by change\|agent\|model\|step\|workflow]` | what changes cost |
 | `jungle discard <id>` | close the PR, delete branch and worktree; keep the record |
 | `jungle design "<request>"` | the designer writes an agent, workflow or template |
-| `jungle check [files] [--template t]` | validate agents, workflows and documents |
-| `jungle gate --only DIR \| --except DIR --expect pass\|fail` | a step's scope and test check |
+| `jungle check [files] [--template t] [--mermaid]` | validate agents, workflows and documents; `--mermaid` writes each folder workflow's `diagram.md` |
+| `jungle gate --only DIR \| --except DIR --expect pass\|fail [--test-cmd CMD]` | a step's scope and test check |
 | `jungle init [<org repo URL>]` | set up the org repo, or onboard this repo |
 | `jungle sync` | refresh clones of the org repo and `repos:` |
 
