@@ -31,21 +31,20 @@ The pack's owners and architects change agents by feel and can't tell better fro
 - T-1: Two stacked PRs, `jungle eval` first, then the coach and `improve`, because the coach calls it.
 - T-2: `jungle eval` goes in its own module, reusing the runner's step code, because `pipeline.py` is past the signal.
 - T-3: Core agents' suites live in jungle-code's `evals/`, pack agents' in the org pack; existing org suites run as they are.
-- T-4: An architect starts the coach weekly, as `knowledge` is, with no scheduler.
+- T-4: An architect starts the coach weekly, as `knowledge` is; no scheduler.
 - T-5: The PR's eval table is the printed output of `jungle eval --against`; the coach fetches each `repos:` clone's side refs.
 - T-6: Each case runs 3 times, because agents vary. Pass rate is passed over all attempts. A proposal passes if no agent's rate falls below its baseline's.
 - T-7: Given D-3, a gain is the same or higher pass rate with lower cost and time per run, from the records' dollars and seconds.
-- T-8: Per D-5, a started eval finishes all its cases. Before starting, it prints an approximate cost: cases × 3 × the agent's usual attempt cost from records, else its `budget_usd`. It refuses to start, never stops midway, above a config ceiling (default $10; a flag overrides).
+- T-8: Per D-5, a started eval finishes all its cases. Before starting, it prints an approximate cost: cases × 3 × the agent's usual attempt cost, else its `budget_usd`. It refuses to start, never stops midway, above a config ceiling (default $10; a flag overrides).
 - T-9: Boundaries, each a plain message and non-zero exit:
   - An agent with no cases, or a missing baseline ref, is an error.
   - A case whose pinned commit can't be fetched is an error, left out of the rate.
-  - An `ask:` the `critic` can't answer counts as failed.
+  - An `ask:` the `critic` can't answer fails.
   - A coach run with no records, or a pattern in fewer than two runs, opens no PR.
   - With only the bundled example pack, the coach refuses to write.
-- T-10: Non-goals: evals on product changes, automatic runs.
-- T-11: Seed 5 cases each for designer, critic, reviewer, librarian; the coach's follow its first runs.
-- T-12: Per D-6 and D-7, the first coach proposes prompts and skills only. A standards-fit pattern is a finding in its report. Other kinds wait, departing from §11, for the spec review to confirm.
-- T-13: Per D-8, each core agent's prompt says that when it raises a question, it names the stage that should have settled it (spec, plan, or none), in the step's record, with no new field. The coach counts a question as slipped when the agent or developer says so, and the developer wins.
+- T-10: Non-goals: product-change evals, automatic runs. Seed 5 cases each for designer, critic, reviewer, librarian; the coach's follow its first runs.
+- T-11: Per D-6 and D-7, the first coach proposes prompts and skills only; a standards-fit pattern is a report finding. Other kinds wait, departing from §11, for review.
+- T-12: Per D-8, the runner adds one line to the output instructions it gives every agent step, core or pack, so no pack agent needs editing. For each question the agent raises, it adds `{"question": <its first line>, "stage": "spec" | "plan" | "none"}` to a `slipped` list in the output's `data`. The coach reads `data.slipped` from the records' attempt outputs; the developer's word wins.
 
 ## Open questions
 None.
