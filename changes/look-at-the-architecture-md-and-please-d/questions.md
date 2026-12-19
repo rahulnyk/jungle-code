@@ -40,14 +40,14 @@ The pack's owners and architects change agents by feel and can't tell better fro
   - An `ask:` the `critic` can't answer counts as failed.
   - A coach run with no records, or a pattern in fewer than two runs, proposes nothing and opens no PR.
   - With only the bundled example pack, the coach refuses to write and says to set `pack:`.
-- T-10: Non-goals: evals on product changes, automatic eval runs, and a scheduler.
-- T-11: Seed 5 cases each for designer, critic, reviewer and librarian first; the coach's suite follows its first real runs.
-- T-12: The first coach proposes only D-3's kinds. Eval cases, tier changes, workflows and new agents wait; developers add cases by hand. That departs from §11, for the spec review to confirm.
+- T-10: Non-goals: evals on product changes, automatic eval runs.
+- T-11: Seed 5 cases each for designer, critic, reviewer and librarian first; the coach's follows its first runs.
+- T-12: The first coach proposes only D-3's kinds, except standards (Q6): a pattern there goes in its report as a finding. Eval cases, tier changes, workflows and new agents wait. That departs from §11, for the spec review to confirm.
 
 ## Open questions
-### Q6: May the coach propose standards, when only architects change them today?
-Today only an architect's own request writes standards, so that the people who own them stay in control. A coach that writes them would break that rule.
-Recommended: The coach only suggests a standard in its PR note, and an architect starts the standards request; this keeps the rule in [jungle-code](services/jungle-code.md); yes?
+### Q6: Should we change the rule so the coach may propose standards?
+You asked for standards, but the rule today says only an architect's own standards request may write or propose one, so a coach suggestion would go against it ([jungle-code](services/jungle-code.md)).
+Recommended: No: the coach leaves standards out, and reports a pattern it sees as a finding for architects to act on; keeps the rule, so yes?
 
 ### Q7: What do you mean by "guardrails"?
 The word isn't used in the design, so we need to know what the coach would change.
