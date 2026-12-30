@@ -38,9 +38,9 @@ def main() -> int:
     named = lambda n, s: re.search(rf"(?<![a-z])ac[-_ ]?0*{n}(?!\d)", s, re.I)  # noqa: E731  AC-3, ac_3, test_ac_03
     missing = [f"AC-{n}" for n in ids if not any(named(n, t) for t in tests.values())]
     # ponytail: a test fails if the run prints its name, or prints its file bare (`ERROR tests/x.py`, an import error);
-    # `path::test` and `path:12:` are other tests. Exact for pytest, which prints only failures; run each AC on its
+    # `path::test` and `path:12:` are other tests, but Java's `path:[12,8]` and `path:12: error:` are compile errors. Exact for pytest, which prints only failures; run each AC on its
     # own if a runner prints passing tests too.
-    failing = lambda n: named(n, out) or any(named(n, t) and re.search(re.escape(f) + "(?!:)", out) for f, t in tests.items())  # noqa: E731
+    failing = lambda n: named(n, out) or any(named(n, t) and re.search(re.escape(f) + r"(?!:(?!\[|\d+: error:))", out) for f, t in tests.items())  # noqa: E731
     passing = [f"AC-{n}" for n in ids if f"AC-{n}" not in missing and named(n, added) and not failing(n)]
     if not missing and not passing:
         print("ok")

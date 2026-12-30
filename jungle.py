@@ -256,7 +256,9 @@ def gate(cwd: str, only: list[str] | None, expect: str, test_cmd: str | None = N
         files = pipeline.gate_scope(cwd, only, exclude)
     except pipeline.GateError as e:
         return False, str(e)
-    return tests(cwd, only or ["the repo"], expect, files, test_cmd or pipeline.config(cwd, "HEAD")["test_cmd"])
+    if not (cmd := test_cmd or pipeline.config(cwd, "HEAD").get("test_cmd")):
+        return False, pipeline.NO_TEST_CMD.format(cwd)
+    return tests(cwd, only or ["the repo"], expect, files, cmd)
 
 
 def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: str) -> tuple[bool, str]:
@@ -266,7 +268,10 @@ def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: st
     passed = not rc
     if passed != (expect == "pass"):
         return False, ("the tests pass, so they don't test the change" if passed else "the tests fail") + f":\n{out}"
-    if expect == "fail" and not any(f in out for f in files):  # ponytail: assumes the run names the files that failed
+    # By path, or by the bare name, which for Java is the class, as Maven prints it.
+    # ponytail: assumes the run names what failed; one that names passing files too lets an old failure pass for a new one
+    named = lambda f: f in out or re.search(rf"(?<!\w){re.escape(Path(f).stem)}(?!\w)", out)  # noqa: E731
+    if expect == "fail" and not any(map(named, files)):
         return False, f"the test run failed, but not in the new tests ({', '.join(files)}); is the test command right?\n{out}"
     return True, out
 
@@ -312,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--except", nargs="+", default=[], dest="exclude", metavar="DIR",
                    help="directories the step may not change, such as tests; git already ignores what .gitignore names")
     g.add_argument("--expect", choices=["pass", "fail"], required=True, help="how the test suite should end")
-    g.add_argument("--test-cmd", help="default: test_cmd in the repo's .jungle/config.yaml, or jungle.yaml")
+    g.add_argument("--test-cmd", help="default: test_cmd in the repo's .jungle/config.yaml, or the org's")
     r = sub.add_parser("run", help="start or continue a change, in the git repo you're in")
     r.add_argument("change", help="a change ID, or a task in quotes, which starts a change named after it")
     r.add_argument("--workflow", help="the workflow for a new change (default: tdd, until triage exists)")

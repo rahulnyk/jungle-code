@@ -265,7 +265,7 @@ tiers:
   claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-5, deep: claude-opus-5-5}
 rounds: 3
 budget_usd: {change: 40}
-test_cmd: python -m pytest -q
+test_cmd: mvn -B test             # no default: the org's or the repo's config sets it, or a run stops before any agent
 paths: {src: src, tests: tests}
 repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.git]   # in the org config
 ```
@@ -479,7 +479,7 @@ jungle run "add refund limits"
 | | `jungle init`: the org, once, by an architect | `jungle init <org repo URL>`: a repo, once, by anyone on its team |
 |---|---|---|
 | Writes | `<org>/jungle`, from the example pack: the org config, CODEOWNERS, and branch protection requiring code owners' review | the repo's `.jungle/config.yaml`: `pack:`, and the `test_cmd` and `paths` it finds in the repo |
-| Proves | `jungle check` passes | the test command passes on the main branch, its output names the test files (red's check needs that), and `jungle check` passes |
+| Proves | `jungle check` passes | the test command passes on the main branch, its output names the test files or classes (red's check needs that), and `jungle check` passes |
 | Lands as | the repo, pushed to `main`; it proposes the `gh` login as owner and architect, so there's one question | a PR to the repo, which the team merges; and a `wiki-seed` run from the org repo's clone, whose one PR adds the repo to `repos:` with its first pages, for architects to merge |
 | Ends with | the next commands, for the architect's own terminal: a `standards` run, `jungle design`, and the line teams onboard with. Each is its own run, so the session ends cleanly | the install line for the rest of the team |
 

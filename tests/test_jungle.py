@@ -1,4 +1,5 @@
 """`jungle check` on the shipped files and on broken ones, and `jungle gate`."""
+import shlex
 import shutil
 import subprocess
 import sys
@@ -6,6 +7,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+import yaml
 
 import jungle
 import pipeline
@@ -402,6 +404,25 @@ def test_gate_red_needs_the_new_tests_in_the_failure(repo):
     (repo / "tests/test_calc.py").write_text(CALC_TEST)
     ok, report = jungle.gate(str(repo), ["tests"], "fail", f"{sys.executable} -m no_such_runner")
     assert not ok and "not in the new tests" in report
+
+
+def test_red_takes_a_java_failure_that_names_the_class_or_a_compile_error(repo):
+    f = "tests/ReceiptServiceTest.java"
+    (repo / f).write_text('class ReceiptServiceTest {\n  @DisplayName("AC-1 rounds") @Test void rounds() {}\n}\n')
+    maven = lambda line: f"echo {shlex.quote(line)}; exit 1"  # noqa: E731
+    failure = maven("[ERROR]   ReceiptServiceTest.rounds:42 expected: <1> but was: <2>")
+    assert jungle.gate(str(repo), ["tests"], "fail", failure)[0]
+    other = maven("[ERROR]   OldReceiptServiceTest.rounds:42 expected: <1> but was: <2>")  # another class
+    assert "not in the new tests" in jungle.gate(str(repo), ["tests"], "fail", other)[1]
+    # tdd's AC check: a class that doesn't exist yet fails the whole file, as a Python import error does
+    pipeline.exclude(repo, "/.jungle/out/")
+    (repo / ".jungle/out").mkdir(parents=True)
+    (repo / ".jungle/out/item.md").write_text("### W1: receipts\n- AC-1: rounds\n")
+    home = jungle.ROOT / "jungle_pack/workflows/tdd"
+    for line in (f"[ERROR] /w/{f}:[2,8] cannot find symbol", f"/w/{f}:2: error: cannot find symbol"):  # Maven, Gradle
+        (repo / ".jungle/config.yaml").write_text(yaml.safe_dump({"test_cmd": maven(line)}))
+        pipeline.commit(repo, "config", ".jungle/config.yaml")
+        assert pipeline.sh(f"python3 {home}/tdd_red.py", repo) == (0, "ok"), line
 
 
 def test_cost_from_a_subdirectory_and_a_one_word_task(repo):

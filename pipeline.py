@@ -211,6 +211,17 @@ def config(repo, rev: str | None = None) -> dict:
     return cfg
 
 
+NO_TEST_CMD = ("no test_cmd, the command that runs the tests, in the committed .jungle/config.yaml of {} or in the org's. "
+               "`jungle init <org repo URL>` finds it and tests it; or set it there yourself, and commit it")
+
+
+def need_test_cmd(repo, rev: str) -> None:
+    """Stops before any agent runs if no config sets test_cmd. The org repo (`pack: .`) needs none: its workflows'
+    checks name their own command."""
+    if own(repo, rev).get("pack") != "." and not config(repo, rev).get("test_cmd"):
+        raise SystemExit(NO_TEST_CMD.format(repo))
+
+
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 
@@ -494,6 +505,7 @@ class Runner:
     async def go(self) -> dict:
         self.tidy()
         self.cfg = config(self.wt, "HEAD")  # the committed settings: an uncommitted change isn't the run's
+        need_test_cmd(self.wt, "HEAD")
         self.rounds, self.budget = self.cfg["rounds"], self.cfg["budget_usd"]["change"]
         while True:
             self.passed = {}  # {path: step}: the steps before the next one, in every workflow, as walk() passes them
@@ -775,7 +787,8 @@ class Runner:
         if c := s.get("check"):
             paths = ", ".join(f"`{k}` is {v}/" for k, v in self.cfg["paths"].items())
             c = c.replace("$JUNGLE_WORKFLOW_DIR", str(scope.home))  # so the agent can run it too
-            parts.append(f"When you finish, the runner checks your work with `{c}`. In this repo {paths}, and the tests run with `{self.cfg['test_cmd']}`.")
+            parts.append(f"When you finish, the runner checks your work with `{c}`. In this repo {paths}"
+                         + (f", and the tests run with `{t}`." if (t := self.cfg.get("test_cmd")) else "."))
         if (b := scope.steps.get(s.get("back_to"), {})).get("for_each"):
             parts.append(f"Your blocker and major findings go back to the piece of work in {b['for_each']} that each "
                          "belongs to, which is built again: give each one its piece's ID, such as W2, as `item`. A finding "
@@ -1058,7 +1071,9 @@ def worktree(repo: str, change: str, task: str | None) -> str:
         if local or remote:
             git(repo, "worktree", "add", "-q", *([] if local else ["-b", branch]), str(wt), branch if local else f"origin/{branch}")
         else:
-            git(repo, "worktree", "add", "-q", "-b", branch, str(wt), start(repo))
+            base = start(repo)
+            need_test_cmd(repo, base)  # before there's a branch, which wouldn't have the fix
+            git(repo, "worktree", "add", "-q", "-b", branch, str(wt), base)
             src, dst = Path(repo, "changes", change), Path(wt, "changes", change)
             if src.is_dir():  # the intent may not be committed yet
                 shutil.copytree(src, dst, dirs_exist_ok=True)

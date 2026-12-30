@@ -56,9 +56,9 @@ The folder you're in is the repo's checkout, and the request names the org repo'
 
 4. **Prove the test command,** with the checks `tdd` uses:
    - `jungle gate --except tests --expect pass`: the suite passes on the main branch. If it doesn't, stop: the team fixes main first.
-   - Write a throwaway failing test in the tests folder, then `jungle gate --only tests --expect fail`: it passes only if the failing run names the test file, as red's check needs. Delete the throwaway test.
+   - Write a throwaway failing test in the tests folder, then `jungle gate --only tests --expect fail`: it passes only if the failing run names the test file, or its class for Java, as red's check needs. Delete the throwaway test.
 
-   If a gate fails because of the command, change `test_cmd` (pytest: `-q`; jest: `--verbose`), commit, and run both again.
+   If a gate fails because of the command, change `test_cmd` (pytest: `-q --continue-on-collection-errors`; jest: `--verbose`; Maven: `mvn -B test`), commit, and run both again.
 5. **Run `jungle check`** until it's clean.
 6. **Open the PR:** `git push -u origin jungle-init`, then `gh pr create` with a body that gives the three lines and the two gate results. The team merges it.
 7. **Seed the wiki:** `jungle sync` prints the org repo's clone first. In that folder, `jungle run --workflow wiki-seed "seed <this repo's git URL>"`. Its one PR adds the repo to the org config's `repos:`, with its first pages, for architects to merge.

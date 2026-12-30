@@ -67,7 +67,7 @@ More in [docs/org-and-wiki.md](docs/org-and-wiki.md).
 
 ## Try it
 
-In a git repo with a test command (set `test_cmd` and `paths` in its `.jungle/config.yaml` if it isn't pytest on `tests/`):
+In a git repo whose committed `.jungle/config.yaml` sets `test_cmd`, such as `python -m pytest -q` or `mvn -B test`, and `paths` if they aren't `src/` and `tests/` (`jungle init <org repo URL>` writes both):
 
 ```bash
 jungle run "add a slugify(text) function that lowercases, trims and joins words with hyphens"

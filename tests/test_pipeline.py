@@ -507,6 +507,26 @@ def test_pack_comes_from_config(repo, tmp_path, monkeypatch):
         use(f"file://{tmp_path}/missing.git")
 
 
+def test_a_run_without_a_test_command_stops_before_any_agent(repo, workflows):
+    workflows("look", [{"id": "look", "agent": "reviewer"}])
+    run, calls = fake({"reviewer": [OK, OK]})
+    cfg = repo / ".jungle/config.yaml"
+    cfg.write_text("rounds: 2\n")
+    pipeline.commit(repo, "no test_cmd", bot=False)
+    with pytest.raises(SystemExit, match="test_cmd.*jungle init"):
+        go(repo, run, "look once", workflow="look")
+    assert not calls and not pipeline.git(repo, "branch", "--list", "jungle/*")  # nothing to clean up once it's set
+    cfg.write_text("pack: .\n")  # the org repo: its workflows' checks name their own command
+    pipeline.commit(repo, "the org repo", bot=False)
+    assert go(repo, run, "look once", workflow="look")["status"] == "done"
+    wt = Path(pipeline.WORKTREES, "repo/look-once")  # a change that's under way
+    (wt / ".jungle/config.yaml").write_text("rounds: 2\n")
+    with pytest.raises(SystemExit, match="test_cmd"):
+        go(repo, run, "look-once")
+    ok, report = __import__("jungle").gate(str(wt), ["tests"], "pass")
+    assert not ok and "test_cmd" in report
+
+
 def test_the_org_repo_is_a_clone_refreshed_at_the_start_of_a_run(repo, workflows, tmp_path, monkeypatch, capsys):
     """`pack:` as a git URL names the org repo: its config is the middle layer, its page folders are the wiki every
     prompt names, and `jungle run` fast-forwards its clone first, or carries on offline."""
