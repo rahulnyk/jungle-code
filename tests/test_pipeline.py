@@ -742,6 +742,30 @@ def test_a_waiting_step_quotes_the_writers_document(repo, workflows, tmp_path, m
     assert out["asked"] in comment and out["next"] == pipeline.next_steps("waiting", "add-numbers", "changes/add-numbers/prd.md")
 
 
+def test_a_human_step_shows_whats_open_in_an_earlier_workflow_and_the_answer_goes_back_to_its_document(repo, workflows):
+    (repo / ".jungle/templates").mkdir()
+    for name in ("api", "tasks"):
+        (repo / f".jungle/templates/{name}.md").write_text(f"# {name}\n\n## Open questions\nEach, with a proposed answer.\n")
+        steps = [{"id": "write", "agent": "dev_green", "template": f"{name}.md"}]
+        workflows(name, steps + [{"id": "review", "human": "Read it.", "needs": ["write"], "back_to": "write"}] * (name == "tasks"))
+    workflows("design", [{"id": "api", "workflow": "api"}, {"id": "tasks", "workflow": "tasks", "needs": ["api"]}])
+    wrote = lambda name, q: {"files": {f"changes/add-numbers/{name}.md": f"# {name}\n\n## Open questions\n### {q}\nWhy {name} asks.\n"},  # noqa: E731
+                             "output": {"status": "done", "summary": "wrote it", "questions": [q]}}
+    api = wrote("api", "Q1: PUT or PATCH?")
+    api["output"]["findings"] = [{"severity": "major", "issue": "no paging"}]
+    run, calls = fake({"dev_green": [api, wrote("tasks", "Q1: one PR?"), FOLDED]})
+    out = go(repo, run, workflow="design")
+    assert out["reason"] == "tasks/review is waiting for the developer"
+    assert next(x for x in record(out) if x.get("started") == "tasks/review")["shown"] == ["Q1: PUT or PATCH?", "Q1: one PR?", "[major] no paging"]
+    assert "Why api asks." in out["asked"] and "Why tasks asks." in out["asked"]  # each quoted from its own document
+    assert "- [major] no paging" in out["asked"]
+    assert "changes/add-numbers/api.md and changes/add-numbers/tasks.md" in out["next"][0]
+    Path(out["worktree"], "changes/add-numbers/answers.md").write_text("Q1, the API: PATCH\n")
+    out = go(repo, run, "add-numbers")
+    assert out["status"] == "done" and len(calls) == 3 and out["open"] == []  # shown once, so settled
+    assert "- changes/add-numbers/api.md: Q1: PUT or PATCH?" in calls[2].prompt and "tasks.md: Q1" not in calls[2].prompt
+
+
 def test_replies_on_the_pr_reach_the_writer(repo, workflows, tmp_path, monkeypatch):
     workflows("spec", SPEC)
     replies = []
