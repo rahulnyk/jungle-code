@@ -496,6 +496,7 @@ class Runner:
         self.cfg = config(self.wt, "HEAD")  # the committed settings: an uncommitted change isn't the run's
         self.rounds, self.budget = self.cfg["rounds"], self.cfg["budget_usd"]["change"]
         while True:
+            self.passed = {}  # {path: step}: the steps before the next one, in every workflow, as walk() passes them
             try:
                 action = self.walk(self.wf, self.home)[1]
                 if action is None:
@@ -519,6 +520,8 @@ class Runner:
             if action:
                 return -1, action
             stamps[sid] = stamp
+            if "workflow" not in s:
+                self.passed[path] = s
         return max(stamps.values(), default=inputs), None
 
     def workflow_step(self, s: dict, path: str, scope: Scope) -> tuple[int, tuple | None]:
@@ -684,7 +687,7 @@ class Runner:
         terminal, the human step's `started` line marks it as waiting, and the run stops."""
         b = scope.steps[s["back_to"]]
         bpath, bagent = scope.prefix + b["id"], names(b)[0]
-        shown = self.shown(s, scope)
+        shown = self.shown()
         if not started:
             if last and not set(shown) - set(last.get("shown", [])):  # back again, and nothing new to ask
                 self.rec.add(step=path, agent="human", status="done", changed=False, shown=shown,
@@ -694,7 +697,7 @@ class Runner:
             started = self.rec.add(started=path, agent="human", head=git(self.wt, "rev-parse", "HEAD"), shown=shown, at=utc())
             if not self.chat:  # the developer answers in the documents, and runs again
                 self.checkpoint()
-                asked, doc = self.asked(b, scope, shown)
+                asked, doc = self.asked(shown)
                 if url := self.pr():
                     host.comment(self.wt, url, self.ask(s, path, asked, doc, bagent))
                 progress(f"{paint('◐', '33')} {paint(path, '1')} · waiting for you" + (f" on {url}" if url else ""))
@@ -714,9 +717,10 @@ class Runner:
         if rc and not files:
             raise Stop(f"the session at {path} ended with an error (exit {rc}) and changed nothing; run again to reopen it")
         summary = f"the developer changed {', '.join(files)}" if files else "the developer approved it as it was"
+        others = {k: v for k, v in self.origins(shown).items() if k not in (bpath, self.origin(bpath, b))}
         self.rec.add(step=path, agent="human", status="done", changed=bool(files), base=started["head"],
                      head=git(self.wt, "rev-parse", "HEAD"), shown=shown, output=output("done", summary, files=files),
-                     **({"read": read} if read else {}))
+                     **({"others": others} if others else {}), **({"read": read} if read else {}))
         progress(f"│ {paint('✓', '32')} {summary.replace('the developer', 'you')}", "")
 
     def answers(self, path: str, started: dict) -> str | None:
@@ -735,7 +739,7 @@ class Runner:
             f = Path(self.wt, "changes", self.change, "answers.md")
             text = f.read_text().rstrip() + "\n" if f.exists() else (
                 f"# Answers from the PR\n\nReplies on {url}, copied by the runner at each human step, oldest first. They're "
-                "the developer's answers to the open questions: fold each into the document as theirs.\n")
+                "the developer's answers to the open questions: fold each into the document that asked, as theirs.\n")
             for c in got:
                 quote = f"\n> {c['context'].lstrip('+- ')}\n" if c.get("context") else ""
                 text += f"\n## {c['who']}, {c['at'][:10]}, {c['where']}\n{quote}\n{c['body']}\n"
@@ -791,6 +795,10 @@ class Runner:
                      for _, x in [self.rec.last(scope.prefix + d["id"], "human")] if x and x.get("changed")), key=self.rec.lines.index)
             lines.append(f"The developer has reviewed your work and changed it:\n\n{self.diff(h['base'], h['head'])}\n\n"
                          "Fold their changes into the rest of the document where they affect it, keep what they decided, and write your step output.")
+            if h.get("others"):
+                lines.append("They were also shown what other steps left open. An answer to one of these belongs in the document "
+                             "named, or the one that step wrote: update that document too, and yours where it relies on it.\n"
+                             + "\n".join(f"- {k}: {x}" for k, xs in h["others"].items() for x in xs))
         elif cause == "developer":
             stop = self.rec.stop_for(path)
             lines.append(f"The run stopped here ({stop['reason']}). "
@@ -809,23 +817,46 @@ class Runner:
         return "\n\n".join(lines)
 
     def human_prompt(self, s: dict, shown: list[str]) -> str:
-        items_ = "\n".join(f"- {x}" for x in shown) or "- Nothing is open. Ask the developer what they'd change."
+        items_ = "\n".join(f"- {k}: {x}" for k, xs in self.origins(shown).items() for x in xs) or "- Nothing is open. Ask the developer what they'd change."
         return (f"{s['human']}\n\nThe developer is with you now. Go through what's open with them, and edit the documents as "
                 f"you agree. Ending the session is their approval: tell them so first, and that the run carries on after "
                 f"it. Don't write a step output: when the session ends, the runner records what changed.\n\nOpen questions and findings:\n{items_}")
 
-    def asked(self, b: dict, scope: Scope, shown: list[str]) -> tuple[str, str | None]:
-        """What a waiting human step puts to the developer, the same on the PR and in the terminal, and the document its
-        questions are in. The back_to writer's new questions are quoted from its document's *Open questions*, as
-        written there, so whichever way the developer answers, they read the same words. A writer with no document, or
-        none with that section, has its questions listed from its step output, and the developer answers on the PR."""
-        mine = {q for _, _, o in self.rec.outputs(scope.prefix + b["id"]) for q in o["questions"]}
-        doc = f"changes/{self.change}/{Path(b['template']).name}" if b.get("template") else None
-        quoted = section(Path(self.wt, doc).read_text()) if doc and Path(self.wt, doc).exists() and mine & set(shown) else ""
-        rest = [x for x in shown if not (quoted and x in mine)]
-        parts = ([f"**Open questions**, from `{doc}`:\n\n{quoted}"] if quoted else []) + (
-            ["**Open questions and findings:**\n" + "\n".join(f"- {x}" for x in rest)] if rest else [])
-        return "\n\n".join(parts) or "Nothing is open: read the documents, and change what you'd change.", doc if quoted else None
+    def origin(self, path: str, s: dict) -> str:
+        """Where a step's questions are, for the developer and the writer: the document it fills in, else the step's
+        path. A read-only agent's template is its rubric, not a document."""
+        if s.get("template") and any(roles.load_agent(a, self.wt).tools == "write" for a in names(s)):
+            return f"changes/{self.change}/{Path(s['template']).name}"
+        return path
+
+    def origins(self, shown: list[str]) -> dict[str, list[str]]:
+        """{origin: what's in `shown` from there}, in the order the steps ran. A finding's is always the step's path,
+        since it's in no document."""
+        out = {}
+        for path, s in self.passed.items():
+            for _, _, o in self.rec.outputs(path):
+                for x in self.open_items([(path, "", o)]):
+                    k = self.origin(path, s) if x in o["questions"] else path
+                    if x in shown and x not in out.setdefault(k, []):
+                        out[k].append(x)
+        return {k: xs for k, xs in out.items() if xs}
+
+    def asked(self, shown: list[str]) -> tuple[str, str | None]:
+        """What a waiting human step puts to the developer, the same on the PR and in the terminal, and the documents its
+        questions are in. Questions are quoted from the *Open questions* of the document that asks them, as written
+        there, so whichever way the developer answers, they read the same words. Those of a step with no document, or
+        none with that section, are listed from its step output, and the developer answers on the PR."""
+        parts, docs, rest = [], [], []
+        for k, xs in self.origins(shown).items():
+            doc = Path(self.wt, k)
+            if quoted := section(doc.read_text()) if doc.is_file() else "":
+                parts.append(f"**Open questions**, from `{k}`:\n\n{quoted}")
+                docs.append(k)
+            else:
+                rest += xs
+        if rest:
+            parts.append("**Open questions and findings:**\n" + "\n".join(f"- {x}" for x in dict.fromkeys(rest)))
+        return "\n\n".join(parts) or "Nothing is open: read the documents, and change what you'd change.", " and ".join(docs) or None
 
     def ask(self, s: dict, path: str, asked: str, doc: str | None, writer: str) -> str:
         """The PR comment for a human step that's waiting: what to do, what's open, and the next steps."""
@@ -855,13 +886,11 @@ class Runner:
         """What the run tells the developer is open: less what they already went through at a human step."""
         return [x for x in self.open_items(self.rec.outputs()) if x not in self.seen()]
 
-    def shown(self, s: dict, scope: Scope) -> list[str]:
-        """What a human step puts to the developer: what's open in every step before it, and in the steps inside them,
+    def shown(self) -> list[str]:
+        """What a human step puts to the developer: what's open in every step before it, whichever workflow it's in,
         less what an earlier human step showed them. Approving a step accepts the proposed answers to what it showed."""
-        before = ancestors(s["id"], {k: needs(v) for k, v in scope.steps.items()})
         seen = self.seen()
-        return [x for x in self.open_items([x for n in scope.steps if n in before and "human" not in scope.steps[n]
-                                            for x in self.rec.outputs(scope.prefix + n)]) if x not in seen]
+        return [x for x in self.open_items([x for p in self.passed for x in self.rec.outputs(p)]) if x not in seen]
 
     def diff(self, base: str, head: str) -> str:
         return (git(self.wt, "diff", "--stat", base, head) + "\n\n" + git(self.wt, "diff", base, head)).strip()[:8000]
