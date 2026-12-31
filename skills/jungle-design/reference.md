@@ -15,7 +15,7 @@ Agents, workflows, templates and skills are looked up by name in three layers, f
 | Layer | Folder | For |
 |---|---|---|
 | Repo | the target repo's `.jungle/` (`.jungle/agents/`, `.jungle/workflows/`, …), committed | one repo's own, or an override of a pack's or the engine's |
-| Pack | the org repo: `$JUNGLE_PACK`, or else the folder `pack:` names in the repo's config (`agents/`, `workflows/`, …); neither, jungle-code's `jungle_pack/`, the example pack | an org's own; beside them in the org repo, the wiki's pages |
+| Pack | the org repo: `$JUNGLE_PACK`, or else the folder `pack:` names in the repo's config (`agents/`, `workflows/`, …) | an org's own; beside them in the org repo, the wiki's pages |
 | Engine | jungle-code (`agents/`, `workflows/`, `templates/`, `skills/`) | the core agents (`designer`, `critic`, `reviewer`, `librarian`); the core workflows `wiki-seed`, `knowledge` and `standards`, which run in the org repo; their templates, and the wiki page templates in `templates/wiki/` |
 
 `jungle design` tells you which layer to write to: the pack, when it's run in jungle-code or in the pack's own checkout, or else the repo's `.jungle/`. Core agents in jungle-code's own `agents/` change by hand, not through the designer.
@@ -41,7 +41,7 @@ You are a code reviewer. ...
 
 | Field | Required | Meaning |
 |---|---|---|
-| `name` | yes | the file name without `.md`; snake_case, functional (`dev_red`, not `mowgli`) |
+| `name` | yes | the file name without `.md`; snake_case, functional (`test_writer`, not `mowgli`) |
 | `description` | yes | one line: what it writes or returns, from what |
 | `model` | yes | a tier, `fast` · `balanced` · `deep`, or an exact model ID. A step's `model` overrides it, and `--model name=…` overrides both. A tier moves up one for each failed round of the step, and the run record has the model actually used; an exact ID never moves. |
 | `tools` | yes | `read` (Read, Grep, Glob, plus writing its own step output and running `git diff`, `log` and `show`) or `write` (Read, Grep, Glob, Edit, Write, Bash) |
@@ -95,7 +95,7 @@ Any step can also have these:
 
 An agent step can also take `template` (a file in a layer's `templates/` for the agent to fill in), `skills` (on top of the agent's own) and `model` (a tier or an ID, overriding the agent's).
 
-**Back to a `workflow` step.** The findings land on the first steps of the workflow it runs, those with no `needs`. With `for_each`, a finding names its piece of work by ID, `"item": "W2"`, and only that piece runs again, then the steps after it, the sender included; a finding without an `item` travels forward to the developer. The runner tells an agent whose step goes back to a `for_each` step to set `item`. The piece's first step must be able to take a finding: in the example `tdd`, red adds a test that fails for it.
+**Back to a `workflow` step.** The findings land on the first steps of the workflow it runs, those with no `needs`. With `for_each`, a finding names its piece of work by ID, `"item": "W2"`, and only that piece runs again, then the steps after it, the sender included; a finding without an `item` travels forward to the developer. The runner tells an agent whose step goes back to a `for_each` step to set `item`. The piece's first step must be able to take a finding: in a tests-first workflow, it adds a test that fails for it.
 
 `rounds` in config caps a loop. Each run of a step is a round, whether its check failed, its output failed or a `back_to` sent it back. A rerun only because a step it needs ran again starts a fresh count, and so does the developer stepping in, at a stop or at any human step, even one they approve unchanged. After the last round, open findings travel forward to the next human step; once one has been shown there, it's settled and isn't sent back, and a failing check stops the run for the developer.
 
@@ -145,12 +145,12 @@ Before adding a field, apply the test in ARCHITECTURE.md §4: the runner must ne
 `jungle check` rejects unknown fields, names that don't exist, `needs` that wait on each other in a cycle, a `back_to` that isn't upstream or doesn't name a single agent or a `workflow` step (a human step's must name a single agent), a human step without `back_to`, `for_each` anywhere but a `workflow` step, a `check` or `back_to` on a `workflow` step, a writer's template without an `Open questions` heading (a critic's template is its rubric, and needs none), and a workflow that calls itself. It fails a folder workflow whose `diagram.md` isn't what `--mermaid` would write. It prints the graph with a number per wave of steps that wait on the same things (the runner still takes them one at a time), and a note for each human step whose `back_to` writer fills in no template, since its questions are then only a list on the PR:
 
 ```
-  1. red: dev_red  [check]
-  2. green: dev_green  [check]
-  3. review: reviewer  [back to green]
+  1. tests: test_writer  [check]
+  2. code: coder  [check]
+  3. review: reviewer  [back to code]
 ```
 
-`jungle gate --only <dir>... --expect pass|fail [--test-cmd …]` is the check for code steps. It fails if the step changed files outside `--only` (the run record doesn't count), or if the test suite didn't end as expected. `--except <dir>...` instead, or as well, names folders the step may not change, such as `--except tests` for a step that may change anything else; what `.gitignore` names, such as `.env` or `node_modules/`, is never in a step's change anyway. `--only tests` means the repo's `paths.tests`, and the test command defaults to its `test_cmd`. It goes by the test command's exit code, so it works with any language's tools, and doesn't read the output: with `--expect fail`, the step must have changed something and the run must fail, for whatever reason. Whether the tests are the right ones is for a reviewer, or for a check script in the workflow if a team wants it stricter. Passing, it prints the test run. After a stop, the runner sets `JUNGLE_BASE`, so the check sees the step's whole change, the last attempt included. Only an agent's changes count against `--only`: an uncommitted file, or one the stopped attempt (up to `JUNGLE_HEAD`) changed that no one has committed to since. The developer's commits are theirs. Agents side by side share the step's checkout, so each one's check sees the others' changes too, finished or not: give a step that changes code and checks it one agent. A check never prompts. `paths` comes from the committed config, and the run's budget and rounds do too.
+`jungle gate --only <dir>... --expect pass|fail [--test-cmd …]` is the check for code steps. It fails if the step changed files outside `--only` (the run record doesn't count), or if the test suite didn't end as expected. `--except <dir>...` instead, or as well, names folders the step may not change, such as `--except tests` for a step that may change anything else; what `.gitignore` names, such as `.env` or `node_modules/`, is never in a step's change anyway. `--only tests` means the repo's `paths.tests`, and the test command defaults to its `test_cmd`. It goes by the test command's exit code, so it works with any language's tools, and doesn't read the output: with `--expect fail`, the step must have changed something and the run must fail, for whatever reason. Anything stricter is the workflow's (*Workflows that write code*). Passing, it prints the test run. After a stop, the runner sets `JUNGLE_BASE`, so the check sees the step's whole change, the last attempt included. Only an agent's changes count against `--only`: an uncommitted file, or one the stopped attempt (up to `JUNGLE_HEAD`) changed that no one has committed to since. The developer's commits are theirs. Agents side by side share the step's checkout, so each one's check sees the others' changes too, finished or not: give a step that changes code and checks it one agent. A check never prompts. `paths` comes from the committed config, and the run's budget and rounds do too.
 
 ### Checks
 
@@ -161,9 +161,36 @@ A check is a command on a step, in the workflow, never in the agent: the same ag
 3. a tool the repo already has: its linter, type checker or test runner;
 4. a script beside the workflow.
 
+### Workflows that write code
+
+jungle-code ships none, because how code is tested and reviewed is the org's own. Work it out with the org: its languages and test tools, what the tools print when a test fails or doesn't compile, and how strict it wants to be. Read a repo or two before you ask.
+
+- **One workflow serves every repo.** Never name a test tool in the YAML. `jungle gate` takes the command and the folders from each repo's `test_cmd` and `paths`.
+- **Tests and code are separate steps, by separate agents,** each held to its scope, so the agent that writes the code can't weaken the tests.
+- **Be as strict as the org's tools allow.** The gate knows only what changed and the exit code: `--expect fail` passes on any failure, a broken build included. What else the org wants held, such as that the new tests are the ones that failed, or that each acceptance criterion has a test, goes in a check script beside the workflow, which runs `jungle gate` first. Read the report the tool writes (JUnit XML, from Maven, Gradle or pytest) rather than what it prints. Before you finish, run the script on a real pass, a real failure and a test that doesn't compile.
+- **Send each failure to a step that can fix it.** A step has one `back_to`, so review the tests and the code in separate steps:
+
+| What fails | Where it goes |
+|---|---|
+| a step's own `check` | the same step runs again with the report. Add nothing for it |
+| the tests: one is missing, weak or wrong | a review of the tests, `back_to` the tests step, before any code is written. After that, nothing may change them |
+| the code | a review of the code, `back_to` the code step |
+| a finished piece misses a criterion | a later step, `back_to` the `workflow` step: the piece starts again at its tests step |
+| the code step finds that a test is wrong | it can't edit it: its prompt says to report it, its check keeps failing, and the run stops for the developer |
+
+```yaml
+steps:
+  - {id: tests, agent: test_writer, check: jungle gate --only tests --expect fail}
+  - {id: tests_review, agent: reviewer, needs: [tests], back_to: tests}
+  - {id: code, agent: coder, needs: [tests, tests_review], check: jungle gate --except tests --expect pass}
+  - {id: code_review, agent: reviewer, needs: [tests, code], back_to: code}
+```
+
+Start from this and change what the org does differently: some want no test review for small changes, or a linter in the code step's check.
+
 ### Scripts
 
-A `run` step or a `check` can call a script that ships with the workflow, in the workflow's own folder. Start from [script_template.py](script_template.py) and call it as `python3 "$JUNGLE_WORKFLOW_DIR/<name>.py"`. A script can run `jungle gate` first and then check something of its own, such as a naming rule the team has.
+A `run` step or a `check` can call a script that ships with the workflow, in the workflow's own folder. Start from [script_template.py](script_template.py) and call it as `python3 "$JUNGLE_WORKFLOW_DIR/<name>.py"`.
 
 The contract every script can rely on:
 

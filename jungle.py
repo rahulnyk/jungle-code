@@ -1,6 +1,6 @@
 """The jungle CLI.
 
-    jungle run <id | "task"> [--workflow tdd] [--chat]      # start or continue a change, from its repo
+    jungle run <id | "task"> [--workflow w] [--chat]        # start or continue a change, from its repo
     jungle discard <id>                                     # close its PR, delete its branch and worktree
     jungle cost [<id>] [--by agent|model|step|workflow]     # what changes cost, from their run records
     jungle check [file ...]                  # no files: every agent and workflow this repo can use
@@ -316,7 +316,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--test-cmd", help="default: test_cmd in the repo's .jungle/config.yaml, or the org's")
     r = sub.add_parser("run", help="start or continue a change, in the git repo you're in")
     r.add_argument("change", help="a change ID, or a task in quotes, which starts a change named after it")
-    r.add_argument("--workflow", help="the workflow for a new change (default: tdd, until triage exists)")
+    r.add_argument("--workflow", help="the workflow for a new change; in a terminal, it's asked for")
     r.add_argument("--chat", action="store_true", help="at a human step, go through it with the writer in your terminal, "
                    "instead of answering in the documents")
     r.add_argument("--model", action="append", default=[], metavar="AGENT=MODEL", help="override an agent's model")
@@ -385,6 +385,11 @@ def typed(prompt: str) -> str:
     return input(f"{prompt}: ").strip()
 
 
+def pick_workflow() -> str:
+    return choose("which workflow?", {n: (yaml.safe_load(p.read_text()).get("description") or "").strip().split("\n")[0]
+                                      for n, p in roles.workflows(pipeline.git(".", "rev-parse", "--show-toplevel")).items()})
+
+
 def menu(helps: dict[str, str]) -> list[str] | int:
     """`jungle` alone, in a terminal: what developers do most, and `more` for the rest. Returns the command line the
     choices add up to, for `main` to run, or an exit code: 130 on Esc or Ctrl-C, 1 if the machine isn't set up for a
@@ -405,9 +410,7 @@ def menu(helps: dict[str, str]) -> list[str] | int:
             if pick in ("run a workflow", "resume a run") and not ready():
                 return 1
             if pick == "run a workflow":
-                wfs = {n: (yaml.safe_load(p.read_text()).get("description") or "").strip().split("\n")[0]
-                       for n, p in roles.workflows(pipeline.git(".", "rev-parse", "--show-toplevel")).items()}
-                wf = next(iter(wfs)) if len(wfs) == 1 else choose("which workflow?", wfs)
+                wf = pick_workflow()
                 if task := typed("the task, in a few words"):
                     return ["run", task, "--workflow", wf]
             if pick == "resume a run":
@@ -432,7 +435,7 @@ def sync(cwd: str) -> int:
     """Clones or fast-forwards the org repo and each of `repos:`, and prints each one's folder, one a line, for scripts to
     read. Clones each pinned skill's repo at its commit, if it isn't cloned yet. A refresh that fails, as offline, is a warning; a clone that doesn't exist yet is an error."""
     repo = pipeline.git(cwd, "rev-parse", "--show-toplevel")
-    if (pack := roles.pack(repo, fresh=True)) != roles.ENGINE / "jungle_pack":  # the example pack isn't the org's
+    if pack := roles.pack(repo, fresh=True):
         print(pack)
     ok = True
     for name in pipeline.config(repo).get("skills") or {}:  # pinned skills, cloned once at their commit; nothing printed
@@ -460,7 +463,7 @@ def init(url: str | None) -> int:
     return design(f"Onboard the repo you're in onto the org repo {url}, following the repo procedure in the jungle-design "
                   f"skill's setup.md. {engine}" if url else
                   "Set up the org repo in the folder you're in, following the org procedure in the jungle-design skill's "
-                  f"setup.md. The example pack is in {roles.ENGINE / 'jungle_pack'}. {engine}", layer=False)
+                  f"setup.md. {engine}", layer=False)
 
 
 def design(request: str, layer: bool = True) -> int:
@@ -479,10 +482,10 @@ def design(request: str, layer: bool = True) -> int:
 
 
 def where(repo) -> str:
-    """Which layer the designer writes to: the pack, when the repo is the pack or holds it (as jungle-code holds the
-    example pack), or else the repo's own .jungle/."""
-    pack, here = roles.pack(repo).resolve(), Path(repo).resolve()
-    layer, target, cfg = (("the pack", pack, pack / ".jungle/config.yaml") if pack.is_relative_to(here) else
+    """Which layer the designer writes to: the pack, when the repo is the pack or holds it, or else the repo's own
+    .jungle/."""
+    here, pack = Path(repo).resolve(), roles.pack(repo)
+    layer, target, cfg = (("the pack", pack.resolve(), pack.resolve() / ".jungle/config.yaml") if pack and pack.resolve().is_relative_to(here) else
                           ("this repo's own layer", here / ".jungle", here / ".jungle/config.yaml"))
     return (f"You're writing to {layer}: put every file under {os.path.relpath(target, here)}/, in its agents/, "
             f"workflows/, templates/, skills/ and evals/ folders, and pin a skill from another repo under `skills:` in "
@@ -533,6 +536,11 @@ def run(a) -> int:
     if a.chat and not (sys.stdin.isatty() and sys.stdout.isatty()):
         print("--chat needs a terminal; without it, answer in the documents and run again")
         return 1
+    if not a.workflow and pipeline.resolve(repo, a.change)[1] and sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            a.workflow = pick_workflow()
+        except KeyboardInterrupt:
+            return 130
     out = pipeline.run(".", a.change, a.workflow, a.chat, models)
     print(f"{out['status']}: {out['reason'] or out['branch']}", f"worktree: {out['worktree']}", f"spent: ${out['usd']:.2f}",
           *([f"PR: {out['pr']}"] if out.get("pr") else []),

@@ -22,6 +22,7 @@ from roles import RoleResult, in_scope, path_guard
 TEST_CMD = f"{shlex.quote(sys.executable)} -m pytest -q -p no:cacheprovider"
 CALC_TEST = "from calc import add\n\ndef test_add():\n    assert add(2, 3) == 5\n"
 CALC_SRC = "def add(a, b):\n    return a + b\n"
+PACK = Path(__file__).parent / "pack"  # a workflow to run: tdd, with dev_red and dev_green
 RED = {"files": {"tests/test_calc.py": CALC_TEST}}
 GREEN = {"files": {"src/calc.py": CALC_SRC}}
 OK = {}
@@ -34,12 +35,12 @@ def blocker(issue):
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "WORKTREES", tmp_path / "worktrees")
-    monkeypatch.delenv("JUNGLE_PACK", raising=False)  # the example pack, with tdd
+    monkeypatch.delenv("JUNGLE_PACK", raising=False)
     monkeypatch.setattr(roles, "missing", lambda: [])  # the machine has the harness and gh, logged in
     r = tmp_path / "repo"
     (r / "src").mkdir(parents=True)
     (r / "tests").mkdir()
-    (r / ".jungle").mkdir()
+    shutil.copytree(PACK, r / ".jungle", ignore=shutil.ignore_patterns("__pycache__"))  # tdd, its own
     (r / "pytest.ini").write_text("[pytest]\npythonpath = src\n")
     (r / ".gitignore").write_text("__pycache__/\n")
     (r / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\n")
@@ -51,9 +52,8 @@ def repo(tmp_path, monkeypatch):
 
 @pytest.fixture
 def workflows(repo):
-    """Commit test workflows to the repo's .jungle/workflows/; tdd comes from jungle-code."""
+    """Commit test workflows to the repo's .jungle/workflows/, beside tdd."""
     d = repo / ".jungle/workflows"
-    d.mkdir()
 
     def write(name, steps):
         (d / f"{name}.yaml").write_text(yaml.safe_dump({"name": name, "steps": steps}))
@@ -93,6 +93,8 @@ def fake(script):
 
 
 def go(repo, run, arg="add numbers", **kw):
+    if " " in arg:  # a new change
+        kw.setdefault("workflow", "tdd")
     with patch.object(roles, "run_role", run):
         return pipeline.run(str(repo), arg, chat=kw.pop("chat", False), **kw)
 
@@ -120,7 +122,7 @@ def test_happy_path(repo):
     assert [(x["step"], x["round"], x["cause"], x["session"]) for x in lines] == [
         ("red", 1, "first", "s-dev_red"), ("green", 1, "first", "s-dev_green"), ("review", 1, "first", "s-reviewer")]
     assert record(out)[0] == {"run": record(out)[0]["run"], "change": "add-numbers", "workflow": "tdd", "jungle": pipeline.SHA,
-                                "pack": pipeline.sha(roles.ENGINE / "jungle_pack")}
+                                "pack": None}
 
 
 def test_each_attempt_shows_its_progress(repo, capsys):
@@ -134,7 +136,7 @@ def test_each_attempt_shows_its_progress(repo, capsys):
 
 def test_the_header_names_the_pack_that_ran(repo, tmp_path, monkeypatch):
     pack = tmp_path / "pack"
-    shutil.copytree(roles.ENGINE / "jungle_pack", pack, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(PACK, pack, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setenv("JUNGLE_PACK", str(pack))
     run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
     assert record(go(repo, run))[0]["pack"] is None  # not a git checkout
@@ -341,6 +343,18 @@ def test_agents_side_by_side_merge_their_findings(repo, workflows):
     assert "no error path" in second and '"agent": "dev_red"' in second
 
 
+def test_the_designers_code_workflow_sends_a_finding_on_the_tests_back_before_any_code(repo, workflows):
+    ref = (roles.ENGINE / "skills/jungle-design/reference.md").read_text().split("### Workflows that write code")[1]
+    for a, b in (("test_writer", "dev_red"), ("coder", "dev_green")):
+        ref = ref.replace(f"agent: {a}", f"agent: {b}")
+    workflows("code", yaml.safe_load(ref.split("```yaml\n")[1].split("```")[0])["steps"])
+    better = {"files": {"tests/test_calc.py": CALC_TEST + "\ndef test_negative():\n    assert add(-1, -1) == -2\n"}}
+    run, calls = fake({"dev_red": [RED, better], "dev_green": [GREEN, GREEN], "reviewer": [blocker("no negative case"), OK, blocker("no docstring"), OK]})
+    out = go(repo, run, workflow="code")
+    assert out["status"] == "done", out["reason"]
+    assert [c.name for c in calls] == ["dev_red", "reviewer", "dev_red", "reviewer", "dev_green", "reviewer", "dev_green", "reviewer"]
+
+
 PLAN = """# Plan
 
 ## Pieces of work
@@ -421,7 +435,7 @@ def test_a_document_is_checked_against_its_template_and_a_critic_gets_a_rubric(r
     assert out["status"] == "done" and [c.name for c in calls] == ["dev_green", "dev_green", "critic"]
     assert "no `## Open questions` section" in calls[1].prompt and "`Why` has 6 words, over the template's cap of 5" in calls[1].prompt
     assert "Judge the work against this rubric" in calls[2].prompt and "write the result" not in calls[2].prompt
-    assert "The team's wiki" not in calls[0].prompt  # the example pack has no pages
+    assert "The team's wiki" not in calls[0].prompt  # there's no pack, so no pages
     assert next(x for x in record(out) if x.get("step") == "show")["output"]["summary"].split() == ["add-numbers", "show", "12"]
 
 
@@ -464,9 +478,7 @@ def test_lookup_is_repo_then_pack_then_engine(tmp_path, monkeypatch):
     (pack / "agents/reviewer.md").write_text("the pack's\n")
     monkeypatch.delenv("JUNGLE_PACK", raising=False)
     assert roles.find(repo, "agents", "reviewer.md") == roles.ENGINE / "agents/reviewer.md"
-    assert roles.find(repo, "agents", "dev_red.md") == roles.ENGINE / "jungle_pack/agents/dev_red.md"  # the example pack
     monkeypatch.setenv("JUNGLE_PACK", str(pack))
-    assert roles.find(repo, "agents", "dev_red.md") is None  # an org's pack replaces the example
     assert roles.find(repo, "agents", "reviewer.md") == pack / "agents/reviewer.md"
     (repo / ".jungle/agents/reviewer.md").write_text("the repo's\n")
     assert roles.find(repo, "agents", "reviewer.md") == repo / ".jungle/agents/reviewer.md"

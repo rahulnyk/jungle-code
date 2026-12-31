@@ -9,7 +9,7 @@ _Requests for the `designer`, not commitments. Each one is built from the format
 - **The plan includes the design.** There's no separate design document. It names the files that change, and flags dependency-graph changes for CODEOWNERS on the PR.
 - **Pieces of work** are headings that start with an ID (`### W2: partial refunds`), with acceptance criteria numbered `AC-n`, so one red check serves every flavour.
 
-A likely shape: `spec_writer` (template per flavour) → `critic` with a spec rubric, `back_to` the writer → human step → `planner` → human step → `workflow: tdd` with `for_each: plan.md`.
+A likely shape: `spec_writer` (template per flavour) → `critic` with a spec rubric, `back_to` the writer → human step → `planner` → human step → the org's build workflow, with `for_each: plan.md`.
 
 Two flavours to borrow from, if a team wants them (both MIT; keep their notices and upstream commit with the templates):
 

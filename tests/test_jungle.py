@@ -26,7 +26,8 @@ def test_version(capsys):
     assert capsys.readouterr().out == f"jungle-code {pipeline.VERSION}\n"
 
 
-def test_shipped_files_pass(capsys):
+def test_shipped_files_pass(capsys, monkeypatch):
+    monkeypatch.setenv("JUNGLE_PACK", "tests/pack")
     assert jungle.main(["check"]) == 0
     assert "3. review: reviewer  [back to green]" in capsys.readouterr().out
 
@@ -35,7 +36,7 @@ def test_agents_load_as_before():
     r = roles.load_agent("reviewer")
     assert (r.model, r.tools, r.budget_usd, r.max_turns) == ("balanced", "read", 1, 30)
     assert r.prompt.startswith("You are a code reviewer.")
-    assert roles.load_agent("dev_green").tools == "write"
+    assert roles.load_agent("librarian").tools == "write"
 
 
 def test_bad_agent(tmp_path):
@@ -162,13 +163,13 @@ def test_check_looks_names_up_in_the_repo_first(tmp_path, capsys, monkeypatch):
     monkeypatch.delenv("JUNGLE_PACK", raising=False)
     assert jungle.main(["check"]) == 0
     out = capsys.readouterr().out
-    assert ".jungle/workflows/spec.yaml: ok" in out and f"{jungle.ROOT}/jungle_pack/workflows/tdd/workflow.yaml: ok" in out
+    assert ".jungle/workflows/spec.yaml: ok" in out and f"{jungle.ROOT}/workflows/standards/workflow.yaml: ok" in out
 
 
 def test_a_workflow_folder_holds_its_diagram_and_has_no_twin_file(tmp_path, capsys, monkeypatch):
     d = tmp_path / ".jungle/workflows/spec"
     d.mkdir(parents=True)
-    w = write(d / "workflow.yaml", "name: spec\nsteps:\n  - {id: w, agent: dev_green}\n  - {id: r, agent: reviewer, needs: [w], back_to: w}\n"
+    w = write(d / "workflow.yaml", "name: spec\nsteps:\n  - {id: w, agent: librarian}\n  - {id: r, agent: reviewer, needs: [w], back_to: w}\n"
                                    "  - {id: lint, run: make lint, needs: [w]}\n  - {id: ok, human: Read it., needs: [r, lint], back_to: w}\n")
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("JUNGLE_PACK", raising=False)
@@ -179,7 +180,7 @@ def test_a_workflow_folder_holds_its_diagram_and_has_no_twin_file(tmp_path, caps
     assert "    s_r -.->|back to| s_w\n" in (d / "diagram.md").read_text()
     w.write_text(w.read_text().replace(", back_to: w", ""))
     assert jungle.main(["check", str(w)]) == 1  # the YAML moved on, so the diagram can't drift
-    write(tmp_path / ".jungle/workflows/spec.yaml", "name: spec\nsteps:\n  - {id: w, agent: dev_green}\n")
+    write(tmp_path / ".jungle/workflows/spec.yaml", "name: spec\nsteps:\n  - {id: w, agent: librarian}\n")
     with pytest.raises(SystemExit, match="delete one"):
         roles.workflow(tmp_path, "spec")
 
@@ -188,18 +189,18 @@ def test_graph_numbers_steps_that_run_side_by_side(tmp_path):
     w = write(tmp_path / "w.yaml", """
         name: w
         steps:
-          - {id: critique, agent: [reviewer, dev_red], needs: [prd], back_to: prd}
-          - {id: prd, agent: dev_red}
+          - {id: critique, agent: [reviewer, critic], needs: [prd], back_to: prd}
+          - {id: prd, agent: critic}
           - {id: lint, run: make lint, needs: [prd]}
           - {id: review, human: Answer the open questions., needs: [critique, lint], back_to: prd}
-          - {id: build, workflow: tdd, needs: [review], for_each: plan.md}
+          - {id: build, workflow: standards, needs: [review], for_each: plan.md}
         """)
     assert jungle.check_workflow(w) == ([], [
-        "  1. prd: dev_red",
-        "  2. critique: reviewer, dev_red  [back to prd]",
+        "  1. prd: critic",
+        "  2. critique: reviewer, critic  [back to prd]",
         "  2. lint: run `make lint`",
         "  3. review: human  [back to prd]",
-        "  4. build: workflow tdd, for each item in plan.md",
+        "  4. build: workflow standards, for each item in plan.md",
         "  note: at review, prd's questions are only a list on the PR, answered there, because prd fills in no template",
     ])
 
@@ -211,7 +212,7 @@ def test_a_writers_template_needs_open_questions(tmp_path):
     w = write(tmp_path / "w.yaml", """
         name: w
         steps:
-          - {id: prd, agent: dev_green, template: prd.md}
+          - {id: prd, agent: librarian, template: prd.md}
           - {id: critique, agent: critic, template: rubric.md, needs: [prd], back_to: prd}
         """)
     errs = jungle.check_workflow(w, tmp_path)[0]
@@ -242,9 +243,6 @@ def test_design_opens_the_designer_in_the_repo_with_its_skill(repo, monkeypatch)
     assert jungle.main(["design", "an agent that triages intents"]) == 0
     assert seen == [("designer", f"an agent that triages intents\n\n{jungle.where(repo)}", str(repo), "claude-opus-5-5", True)]
     assert "this repo's own layer: put every file under .jungle/" in jungle.where(repo)
-    monkeypatch.setenv("JUNGLE_PACK", "jungle_pack")  # jungle-code's own config names the org repo
-    assert "the pack: put every file under jungle_pack/" in jungle.where(jungle.ROOT)  # jungle-code holds the example pack
-    monkeypatch.delenv("JUNGLE_PACK")
     (repo / ".jungle/config.yaml").write_text("pack: .\n")
     pipeline.commit(repo, "the repo is the pack", bot=False)
     assert "the pack: put every file under ./" in jungle.where(repo)  # a pack's own checkout
@@ -264,13 +262,13 @@ def test_init_opens_the_designer_on_a_setup_procedure(repo, tmp_path, monkeypatc
     (tmp_path / "org").mkdir()
     monkeypatch.chdir(tmp_path / "org")
     assert jungle.main(["init"]) == 0  # the org: the empty folder becomes the org repo's checkout
-    assert seen[1][0] == "designer" and "following the org procedure" in seen[1][1] and str(roles.ENGINE / "jungle_pack") in seen[1][1]
+    assert seen[1][0] == "designer" and "following the org procedure" in seen[1][1]
     assert Path(seen[1][2]).resolve() == (tmp_path / "org").resolve() and (tmp_path / "org/.git").is_dir()
 
 
 def test_interactive_resumes_with_the_agents_prompt(monkeypatch, capsys):
     cmds = []
-    monkeypatch.setenv("JUNGLE_PACK", str(roles.ENGINE / "jungle_pack"))  # so finding the agent runs no git
+    monkeypatch.setenv("JUNGLE_PACK", str(roles.ENGINE / "tests/pack"))  # so finding the agent runs no git
     monkeypatch.setattr(roles.subprocess, "run", lambda cmd, cwd: cmds.append(cmd) or subprocess.CompletedProcess(cmd, 0))
     assert roles.interactive("dev_green", "Answer the open questions.", "/w", "claude-opus-5-5", resume="s1") == 0
     cmd = cmds[0]
@@ -334,11 +332,25 @@ def test_run_and_cost_commands(repo, monkeypatch, capsys):
     run, _ = test_pipeline.fake({"dev_red": [test_pipeline.RED], "dev_green": [test_pipeline.GREEN], "reviewer": [{}]})
     monkeypatch.setattr(roles, "run_role", run)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
-    assert jungle.main(["run", "add numbers", "--model", "dev_green=claude-sonnet-5-5"]) == 0
+    assert jungle.main(["run", "add numbers", "--workflow", "tdd", "--model", "dev_green=claude-sonnet-5-5"]) == 0
     assert "done: jungle/add-numbers" in capsys.readouterr().out
     assert jungle.main(["cost", "--by", "model"]) == 0
     assert "claude-sonnet-5-5" in capsys.readouterr().out
     assert jungle.main(["run", "x y", "--model", "ghost=m"]) == 1
+
+
+def test_a_new_change_needs_a_workflow(repo, monkeypatch):
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    with pytest.raises(SystemExit, match="--workflow: .*tdd.*jungle design"):
+        jungle.main(["run", "add numbers"])
+    assert not pipeline.git(repo, "branch", "--list", "jungle/*")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(jungle, "choose", lambda prompt, options: next(n for n in options if n == "tdd"))
+    started = []
+    monkeypatch.setattr(pipeline, "run", lambda *a: started.append(a[2]) or {"status": "done", "reason": "", "branch": "b", "worktree": "w", "usd": 0, "open": [], "next": []})
+    assert jungle.main(["run", "add numbers"]) == 0 and started == ["tdd"]
 
 
 def test_a_waiting_run_ends_with_next_steps_and_the_menu_resumes_it(repo, workflows, monkeypatch, capsys):
@@ -464,7 +476,7 @@ def test_a_wiki_step_may_not_add_transient_lines(repo):
 
 
 def test_the_engine_installs_as_a_tool_with_its_files(tmp_path):
-    """A wheel, installed in a venv of its own, finds its agents, workflows, templates, skills and example pack. uv's
+    """A wheel, installed in a venv of its own, finds its agents, workflows, templates and skills. uv's
     cache supplies the dependencies, so it runs offline once `uv sync` has run."""
     uv = ["uv", "--offline", "-q"]
     if subprocess.run([*uv, "build", "--wheel", "-o", str(tmp_path), str(jungle.ROOT)]).returncode:
@@ -476,7 +488,7 @@ def test_the_engine_installs_as_a_tool_with_its_files(tmp_path):
                     str(next(tmp_path.glob("*.whl")))], check=True)
     r = subprocess.run([str(tmp_path / "venv/bin/jungle"), "check"], cwd=tmp_path, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "wiki-seed/workflow.yaml: ok" in r.stdout and "3. review: reviewer  [back to green]" in r.stdout
+    assert "wiki-seed/workflow.yaml: ok" in r.stdout and "3. review: human  [back to draft]" in r.stdout
 
 
 def test_run_stops_with_the_commands_that_fix_what_the_machine_lacks(tmp_path, monkeypatch, capsys):

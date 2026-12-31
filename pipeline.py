@@ -1,6 +1,6 @@
 """Akela, the pack leader: runs a workflow (workflows/*.yaml) on a change, one step at a time.
 
-    jungle run <id | "task"> [--workflow tdd] [--chat] [--model agent=model]
+    jungle run <id | "task"> [--workflow w] [--chat] [--model agent=model]
 
 The run record, .jungle/runs/<id>/*.jsonl, is the state: every start rebuilds from it what's done. It stays out of the
 change; at each checkpoint it's pushed to the side ref refs/jungle/runs/<id>, so a run can stop for a day and continue
@@ -205,7 +205,8 @@ def config(repo, rev: str | None = None) -> dict:
     """Three layers, each over the one before: jungle.yaml, the org config (the pack's .jungle/config.yaml), and the
     repo's own, on disk or at commit `rev`. In the org repo the last two are the same file. Maps merge one level deep."""
     cfg = yaml.safe_load((ROOT / "jungle.yaml").read_text())
-    for layer in (own(roles.pack(repo)), own(repo, rev)):
+    pack = roles.pack(repo)
+    for layer in (own(pack) if pack else {}, own(repo, rev)):
         for k, v in layer.items():
             cfg[k] = {**cfg[k], **v} if isinstance(v, dict) and isinstance(cfg.get(k), dict) else v
     return cfg
@@ -316,6 +317,11 @@ def load_workflow(name: str, repo) -> tuple[dict, Path]:
     return yaml.safe_load(p.read_text()), p.parent
 
 
+def which(repo) -> str:
+    return (f"say which workflow with --workflow: {', '.join(roles.workflows(repo))}. "
+            "`jungle design` writes one for how your team builds a change")
+
+
 def model(cfg: dict, m: str, up: int = 0) -> str:
     """The model ID for `m`: a tier, moved `up` tiers (as far as the top one), or an exact ID, which stays as it is."""
     if m not in TIERS:
@@ -382,7 +388,9 @@ class Record:
         self.wt, self.dir, self.change, self.file = wt, Path(wt, RUNS, change), change, None
         self.restore()
         self.lines = [json.loads(t) for f in sorted(self.dir.glob("*.jsonl")) for t in f.read_text().splitlines() if t.strip()]
-        self.workflow = next((x["workflow"] for x in self.lines if "run" in x), None) or workflow or "tdd"
+        self.workflow = next((x["workflow"] for x in self.lines if "run" in x), None) or workflow
+        if not self.workflow:
+            raise SystemExit(which(wt))
         if workflow and workflow != self.workflow:
             raise SystemExit(f"change {change} runs the {self.workflow} workflow; start a new change for {workflow}")
 
@@ -392,7 +400,7 @@ class Record:
             self.dir.mkdir(parents=True, exist_ok=True)
             self.file = self.dir / f"{run}.jsonl"
             self._write({"run": run, "change": self.change, "workflow": self.workflow, "jungle": SHA,
-                         "pack": sha(roles.pack(self.wt))})
+                         "pack": sha(p) if (p := roles.pack(self.wt)) else None})
         self._write(line)
         return line
 
@@ -766,7 +774,7 @@ class Runner:
             else:
                 parts.append(f"Fill in this template and write the result to {folder}/{Path(t).name}. Keep every heading; a "
                              f"`<!-- N words -->` on a heading caps the words under it, and the runner checks both:\n\n{body}")
-        if any((wiki := roles.pack(self.wt)).joinpath(f"{t.stem}s").is_dir() for t in (ROOT / "templates/wiki").glob("*.md")):
+        if (wiki := roles.pack(self.wt)) and any(wiki.joinpath(f"{t.stem}s").is_dir() for t in (ROOT / "templates/wiki").glob("*.md")):
             parts.append(f"The team's wiki is in {wiki}. Read the pages that bear on this change, and cite "
                          "the ones you rely on by their path from the wiki's root, such as [payments](services/payments.md). "
                          "Where the wiki and the code disagree, the code wins.")
@@ -1132,6 +1140,8 @@ def run(cwd: str, arg: str, workflow: str | None = None, chat: bool = False, mod
     change, task = resolve(repo, arg)
     if workflow:
         load_workflow(workflow, repo)
+    elif task:  # before there's a branch
+        raise SystemExit(which(repo))
     wt = worktree(repo, change, task)
     with lock(wt, change):
         awake()

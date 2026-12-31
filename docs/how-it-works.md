@@ -2,17 +2,17 @@
 
 ## A run
 
-`jungle run "<task>"` starts a change named after the task and runs a workflow on it (`tdd` from the example pack unless you pass `--workflow`). Agents only edit files and write their step output. The runner does the rest: it makes the worktree (under `~/.jungle/worktrees/`) and branch, commits and pushes each step, opens the PR as a draft at the first push, and marks it ready at the end.
+`jungle run "<task>"` starts a change named after the task and runs a workflow on it: the one `--workflow` names, or the one you pick when it asks. Agents only edit files and write their step output. The runner does the rest: it makes the worktree (under `~/.jungle/worktrees/`) and branch, commits and pushes each step, opens the PR as a draft at the first push, and marks it ready at the end.
 
 A run that stops (a check that keeps failing, the budget, or a human step) continues with `jungle run <id>`, on this laptop or another.
 
 ## Checks
 
-Checks are run by code, never by trusting the agent, and never prompt. In `tdd`:
+Checks are run by code, never by trusting the agent, and never prompt. Which ones is up to the org's workflow. In one that writes tests first, for example:
 
-- **Red** may change only files under `tests/`, and the test run must then fail (`jungle gate --only tests --expect fail`).
-- **Green** may change anything but the tests, and the whole suite must pass (`jungle gate --except tests --expect pass`). What `.gitignore` names is out of reach anyway.
-- **Review** reports findings, including tests that prove nothing and acceptance criteria that no test covers. Anything rated `major` or `blocker` sends the change back to green, for at most 3 runs of green.
+- **The tests step** may change only files under `tests/`, and the test run must then fail (`jungle gate --only tests --expect fail`).
+- **The code step** may change anything but the tests, and the whole suite must pass (`jungle gate --except tests --expect pass`). What `.gitignore` names is out of reach anyway.
+- **Review** reports findings, including tests that prove nothing and acceptance criteria that no test covers. Anything rated `major` or `blocker` goes back to the step that can fix it, for at most 3 runs of that step.
 
 After a stop, what you commit is yours; only an agent's changes are held to a step's scope.
 
@@ -33,7 +33,7 @@ jungle cost --by agent      # or change, model, step, workflow
 ## Models
 
 ```bash
-jungle run "..." --model dev_green=claude-sonnet-5-5 --model reviewer=deep
+jungle run "..." --model coder=claude-sonnet-5-5 --model reviewer=deep
 ```
 
 An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. `tiers` in `jungle.yaml` maps tiers to models per harness. Each failed round of a step moves up one tier. Only the adapter (`roles.py`) knows the harness; another harness is another adapter.
