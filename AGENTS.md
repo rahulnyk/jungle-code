@@ -47,6 +47,7 @@ Jungle Code is a substrate. Read ARCHITECTURE.md before changing anything; it's 
 
 ## Artefacts and state
 - Change documents are code: terse, filled from a template with word caps, and grounded in the code. When the wiki and the code disagree, the code wins.
+- Change documents leave the branch in the run's last commit, and the PR links to the commit before. They stay when they're the whole change, and in the org repo.
 - Run records are never committed to the change or to a branch, because they bloat diffs and confuse reviewers.
   - They live in the worktree during a run, and go to `refs/jungle/runs/<id>` at checkpoints.
   - There's no fallback branch for hosts that refuse side refs.

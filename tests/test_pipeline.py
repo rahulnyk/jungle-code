@@ -113,7 +113,7 @@ def test_happy_path(repo):
     out = go(repo, run)
     assert out["status"] == "done" and out["change"] == "add-numbers" and out["usd"] == 1.1
     assert [c.name for c in calls] == ["dev_red", "dev_green", "reviewer"]
-    assert log(out) == ["agent-harness: green: dev_green did it", "agent-harness: red: dev_red did it",
+    assert log(out) == ["agent-harness: add-numbers: remove the change folder", "agent-harness: green: dev_green did it", "agent-harness: red: dev_red did it",
                         "dev: add-numbers: the intent"]  # a review changes no files, so it leaves no commit; the record has it
     red, review = calls[0].prompt, calls[2].prompt
     assert "add numbers" in red and "`jungle gate --only tests --expect fail`" in red and "Finish by writing .jungle/out/red.dev_red.json" in red
@@ -737,6 +737,33 @@ def test_every_step_is_pushed_and_the_pr_is_a_draft_until_the_end(repo, tmp_path
     assert [c[0] for c in calls[-2:]] == [("pr", "edit"), ("pr", "ready")]
 
 
+def test_the_last_commit_removes_the_change_folder_and_the_pr_links_to_the_one_before(repo, workflows, tmp_path, monkeypatch):
+    calls = github(repo, tmp_path, monkeypatch)
+    write = {"id": "write", "agent": "dev_green"}
+    workflows("note", [write])
+    run, prompts = fake({"dev_green": [{"files": {"changes/add-numbers/notes.md": "Ints only.\n", **GREEN["files"]}}, OK]})
+    out = go(repo, run, workflow="note")
+    wt, show = out["worktree"], lambda *a: pipeline.git(out["worktree"], "show", *a)
+    assert out["status"] == "done" and not Path(wt, "changes/add-numbers").exists() and Path(wt, "src/calc.py").is_file()
+    last = show("-s", "--format=%P %s").split(" ", 1)
+    assert last[1] == "add-numbers: remove the change folder" and show(f"{last[0]}:changes/add-numbers/notes.md") == "Ints only."
+    body = next(c[1][-1] for c in reversed(calls) if c[0] == ("pr", "edit"))
+    assert f"https://github.com/o/r/tree/{last[0]}/changes/add-numbers" in body
+    assert calls[-1][2] == last[1]  # pushed before the PR is marked ready
+
+    Path(wt, ".jungle/workflows/note.yaml").write_text(yaml.safe_dump({"name": "note", "steps": [write, {**write, "id": "more", "needs": ["write"]}]}))
+    assert go(repo, run, "add-numbers")["status"] == "done"  # the workflow has a new step, which gets the documents back
+    assert "is:\n\nadd numbers" in prompts[1].prompt and show("HEAD^:changes/add-numbers/notes.md") == "Ints only."
+    assert not Path(wt, "changes/add-numbers").exists()
+
+
+def test_a_change_that_is_only_documents_keeps_them(repo, workflows):
+    workflows("spec", [{"id": "write", "agent": "dev_green"}])
+    run, _ = fake({"dev_green": [{"files": {"changes/add-numbers/spec.md": "# Spec\n"}}]})
+    out = go(repo, run, workflow="spec")  # they're what its PR is for, and a later change may read them from main
+    assert out["status"] == "done" and "changes/add-numbers/spec.md" in pipeline.git_paths(out["worktree"], "ls-tree", "-r", "--name-only", "HEAD")
+
+
 def test_a_waiting_human_step_asks_on_the_pr(repo, workflows, tmp_path, monkeypatch):
     workflows("spec", SPEC)
     calls = github(repo, tmp_path, monkeypatch)
@@ -915,6 +942,36 @@ def test_knowledge_takes_in_what_merged_since_the_last_run(wiki):
     pipeline.git(repo, "merge", "-q", "--ff-only", "jungle/week-one")
     out = go(repo, run, "week two", workflow="knowledge")
     assert out["status"] == "stopped" and out["reason"].startswith("merged failed: Nothing has merged since the last run.")
+
+
+def test_knowledge_finds_the_documents_of_what_merged(wiki):
+    """Each finished change removed its folder in its last commit, so they're in its branch's history: in main's after a
+    merge commit, and behind the PR's own ref on GitHub after a squash."""
+    repo, product = wiki
+    git = lambda *a: pipeline.git(product, "-c", "user.name=o", "-c", "user.email=o@x", *a)  # noqa: E731
+    (repo / "changes/seed").mkdir(parents=True)
+    (repo / "changes/seed/merged.md").write_text(f"## product @ {git('rev-parse', 'HEAD')}\n")
+    pipeline.commit(repo, "seeded", bot=False)
+    main, at = git("branch", "--show-current"), {}
+    for change, n in (("round-it", 1), ("sum-it", 2)):
+        git("switch", "-qc", f"jungle/{change}")
+        upstream(product, {f"changes/{change}/intent.md": "why\n", f"src/{n}.py": ""}, "the change")
+        at[change] = git("rev-parse", "HEAD")
+        git("rm", "-rq", "changes")
+        git("commit", "-qm", f"{change}: remove the change folder")
+        git("update-ref", f"refs/pull/{n}/head", "HEAD")
+        git("switch", "-q", main)
+        if n == 1:
+            git("merge", "-q", "--no-ff", "-m", f"Merge pull request #1 from o/jungle/{change}", f"jungle/{change}")
+        else:
+            git("merge", "-q", "--squash", f"jungle/{change}")
+            git("commit", "-qm", f"{change}: sum it (#2)")
+        git("branch", "-qD", f"jungle/{change}")
+    run, calls = fake({"librarian": [{"files": {"services/calc.md": SERVICE + "Rounds half to even.\n"}}], "critic": [OK]})
+    out = go(repo, run, "week one", workflow="knowledge")
+    assert out["status"] == "done", out["reason"]
+    merged = Path(out["worktree"], "changes/week-one/merged.md").read_text()
+    assert all(f"- `git show {sha[:12]}:changes/{change}/`" in merged for change, sha in at.items()), merged
 
 
 def test_standards_go_through_the_critic_to_the_architect(repo):

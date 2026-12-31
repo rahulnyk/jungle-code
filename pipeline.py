@@ -190,6 +190,11 @@ def commit(cwd, msg: str, *paths: str, bot: bool = True) -> None:
         git(cwd, *(BOT if bot else []), "commit", "-qm", msg, *only)
 
 
+def documents(repo, change: str) -> str:
+    """The last commit with the change's folder, once the end of its run has removed it; "" if nothing has."""
+    return git(repo, "log", "-1", "--format=%P", "--diff-filter=D", "--", f"changes/{change}/intent.md")
+
+
 def own(repo, rev: str | None = None) -> dict:
     """A repo's own .jungle/config.yaml, as it is on disk or at commit `rev`; {} if it has none."""
     if rev:
@@ -939,6 +944,14 @@ class Runner:
         return x if idle else None
 
     def finish(self) -> dict:
+        """Removes the change folder in a last commit, so documents don't pile up in the repo: they stay in the commit
+        before, which the PR links to. They stay where they are when they're all the change made, as a spec for a later
+        change to build, and in the org repo, where wiki_merged.py reads them."""
+        folder, first = f"changes/{self.change}", next(x["head"] for x in self.rec.lines if x.get("head"))
+        code = git(self.wt, "log", "-1", "--format=%h", "--first-parent", "--no-merges", f"{first}..HEAD", "--", ".", f":!{folder}")
+        if code and own(self.wt, "HEAD").get("pack") != ".":
+            shutil.rmtree(Path(self.wt, folder))
+            commit(self.wt, f"{self.change}: remove the change folder", folder)
         self.checkpoint()
         return self.result("done", "", pr=self.pr(ready=True))
 
@@ -972,9 +985,13 @@ class Runner:
         url = host.find(self.wt, self.branch)
         if url and not ready:
             return url
-        intent = Path(self.wt, "changes", self.change, "intent.md").read_text()
+        folder = f"changes/{self.change}"
+        at = "" if Path(self.wt, folder).is_dir() else documents(self.wt, self.change)
+        intent = git(self.wt, "show", f"{at or 'HEAD'}:{folder}/intent.md")
+        where = host.tree(url, at, folder) if at and url else f"`{folder}/` at {at}"
+        docs = f"The intent and documents are in {where}; the run's last commit removed them." if at else f"The change folder is `{folder}/`."
         still = self.open_items(self.rec.outputs())  # all of it: the PR's reviewers weren't at the human step
-        body = (f"Change `{self.change}`, run with jungle-code's `{self.rec.workflow}` workflow. The change folder is `changes/{self.change}/`.\n\n"
+        body = (f"Change `{self.change}`, run with jungle-code's `{self.rec.workflow}` workflow. {docs}\n\n"
                 + ("" if ready else "**Running:** this PR follows the run, a commit per step, and is marked ready for review when it ends.\n\n")
                 + ("**Still open:**\n" + "\n".join(f"- {x}" for x in still) + "\n\n" if still else "")
                 + f"**Cost:** ${self.rec.spent():.2f} over {sum(1 for x in self.rec.lines if x.get('usd'))} agent runs.")
@@ -1080,6 +1097,9 @@ def worktree(repo: str, change: str, task: str | None) -> str:
             raise SystemExit(f"origin has new commits on {branch}, but uncommitted changes in {wt} are in the way:\n"
                              f"{git(wt, 'status', '--short')}\nRun `git stash push -u` there, run again, then `git stash pop`")
         raise SystemExit(f"{branch} here and on origin have diverged; reconcile them in {wt}, then run again")
+    if at := documents(wt, change) if not Path(wt, "changes", change).exists() else "":  # its run finished: back for this one
+        git(wt, "checkout", "-q", at, "--", f"changes/{change}")
+        commit(wt, f"{change}: bring back the change folder", f"changes/{change}")
     if not Path(wt, "changes", change, "intent.md").is_file():
         raise SystemExit(f"changes/{change}/intent.md is missing in {wt}")
     exclude(wt, f"/{OUT}/")

@@ -39,6 +39,11 @@ def finish(cwd, url: str, body: str) -> None:
     gh(cwd, "pr", "ready", url)  # fails harmlessly when it was never a draft
 
 
+def tree(url: str, commit: str, path: str) -> str:
+    """Where to read a folder as it was at a commit, in the repo of the PR at `url`."""
+    return f"{url.rsplit('/pull/', 1)[0]}/tree/{commit}/{path}"
+
+
 def close(cwd, branch: str, why: str) -> bool:
     """Closes the branch's PR with a comment saying why. Whether it did."""
     return gh(cwd, "pr", "close", branch, "--comment", f"{why}\n\n{MARK}").returncode == 0

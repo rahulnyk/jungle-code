@@ -25,7 +25,7 @@ Jungle Code is a substrate, not a fixed process: a small engine (the runner, che
 flowchart TD
     I["intent: jungle run '&lt;task&gt;'"] --> W["workflow from the pack"]
     W --> PR["draft PR: code and changes/&lt;id&gt;/"]
-    PR --> M["merged"]
+    PR -->|last commit removes changes/&lt;id&gt;/| M["merged"]
     M -->|weekly: knowledge workflow| K[("wiki in the org repo")]
     K -.->|read by every step| W
 ```
