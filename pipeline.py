@@ -211,17 +211,6 @@ def config(repo, rev: str | None = None) -> dict:
     return cfg
 
 
-NO_TEST_CMD = ("no test_cmd, the command that runs the tests, in the committed .jungle/config.yaml of {} or in the org's. "
-               "`jungle init <org repo URL>` finds it and tests it; or set it there yourself, and commit it")
-
-
-def need_test_cmd(repo, rev: str) -> None:
-    """Stops before any agent runs if no config sets test_cmd. The org repo (`pack: .`) needs none: its workflows'
-    checks name their own command."""
-    if own(repo, rev).get("pack") != "." and not config(repo, rev).get("test_cmd"):
-        raise SystemExit(NO_TEST_CMD.format(repo))
-
-
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 
@@ -505,7 +494,6 @@ class Runner:
     async def go(self) -> dict:
         self.tidy()
         self.cfg = config(self.wt, "HEAD")  # the committed settings: an uncommitted change isn't the run's
-        need_test_cmd(self.wt, "HEAD")
         self.rounds, self.budget = self.cfg["rounds"], self.cfg["budget_usd"]["change"]
         while True:
             self.passed = {}  # {path: step}: the steps before the next one, in every workflow, as walk() passes them
@@ -602,7 +590,7 @@ class Runner:
             raise Stop(f"the change has spent ${spent:.2f} of its ${self.budget} budget; commit a higher budget_usd.change "
                        "in .jungle/config.yaml to go on", path)
         self.keep()
-        item = Path(self.wt, OUT, "item.md")  # the piece, for the agent and for `jungle gate`'s AC check
+        item = Path(self.wt, OUT, "item.md")  # the piece, for the agent and for scripts
         item.write_text(scope.item[1] + "\n") if scope.item else item.unlink(missing_ok=True)
         with skills(self.wt, [*s.get("skills", []), *(k for a in todo if a != "run" for k in roles.load_agent(a, self.wt).skills)]):
             oks = await asyncio.gather(*(self.one(s, path, scope, a, cause) for a, cause in todo.items()))
@@ -1071,9 +1059,7 @@ def worktree(repo: str, change: str, task: str | None) -> str:
         if local or remote:
             git(repo, "worktree", "add", "-q", *([] if local else ["-b", branch]), str(wt), branch if local else f"origin/{branch}")
         else:
-            base = start(repo)
-            need_test_cmd(repo, base)  # before there's a branch, which wouldn't have the fix
-            git(repo, "worktree", "add", "-q", "-b", branch, str(wt), base)
+            git(repo, "worktree", "add", "-q", "-b", branch, str(wt), start(repo))
             src, dst = Path(repo, "changes", change), Path(wt, "changes", change)
             if src.is_dir():  # the intent may not be committed yet
                 shutil.copytree(src, dst, dirs_exist_ok=True)

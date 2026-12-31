@@ -114,7 +114,7 @@ def test_happy_path(repo):
     assert log(out) == ["agent-harness: green: dev_green did it", "agent-harness: red: dev_red did it",
                         "dev: add-numbers: the intent"]  # a review changes no files, so it leaves no commit; the record has it
     red, review = calls[0].prompt, calls[2].prompt
-    assert "add numbers" in red and f'`python3 "{pipeline.ROOT}/jungle_pack/workflows/tdd/tdd_red.py"`' in red and "Finish by writing .jungle/out/red.dev_red.json" in red
+    assert "add numbers" in red and "`jungle gate --only tests --expect fail`" in red and "Finish by writing .jungle/out/red.dev_red.json" in red
     assert "- red (dev_red): dev_red did it" in review and "- green (dev_green): dev_green did it" in review
     lines = [x for x in record(out) if "usd" in x]
     assert [(x["step"], x["round"], x["cause"], x["session"]) for x in lines] == [
@@ -353,20 +353,19 @@ PLAN = """# Plan
 """
 
 
-def test_for_each_runs_pieces_in_file_order_with_the_ac_check(repo, workflows):
+def test_for_each_runs_pieces_in_file_order(repo, workflows):
     workflows("build", [{"id": "plan", "agent": "dev_green"}, {"id": "build", "workflow": "tdd", "needs": ["plan"], "for_each": "plan.md"}])
     add_test = "def test_ac_1_add():\n    from calc import add\n    assert add(2, 3) == 5\n"
     sub_test = "from calc import sub\n\ndef test_ac_2_sub():\n    assert sub(3, 2) == 1\n"  # fails at collection
     run, calls = fake({
         "dev_green": [{"files": {"changes/add-numbers/plan.md": PLAN}}, GREEN,
                       {"files": {"src/calc.py": CALC_SRC + "\ndef sub(a, b):\n    return a - b\n"}}],
-        "dev_red": [{"files": {"tests/test_add.py": "def test_add():\n    from calc import add\n    assert add(2, 3) == 5\n"}},
-                    {"files": {"tests/test_add.py": add_test}}, {"files": {"tests/test_sub.py": sub_test}}],
+        "dev_red": [{"files": {"tests/test_add.py": add_test}}, {"files": {"tests/test_sub.py": sub_test}}],
         "reviewer": [OK, OK]})
     out = go(repo, run, workflow="build")
     assert out["status"] == "done", out["reason"]
     reds = [c.prompt for c in calls if c.name == "dev_red"]
-    assert "Your piece of work is W1" in reds[0] and "No test is named with AC-1" in reds[1] and "Your piece of work is W2" in reds[2]
+    assert "Your piece of work is W1" in reds[0] and "Your piece of work is W2" in reds[1]
     assert "- plan (dev_green): dev_green did it" in reds[0]
     assert [x["step"] for x in record(out) if "usd" in x][-3:] == ["build/W2/red", "build/W2/green", "build/W2/review"]
 
@@ -507,24 +506,14 @@ def test_pack_comes_from_config(repo, tmp_path, monkeypatch):
         use(f"file://{tmp_path}/missing.git")
 
 
-def test_a_run_without_a_test_command_stops_before_any_agent(repo, workflows):
-    workflows("look", [{"id": "look", "agent": "reviewer"}])
-    run, calls = fake({"reviewer": [OK, OK]})
-    cfg = repo / ".jungle/config.yaml"
-    cfg.write_text("rounds: 2\n")
+def test_only_the_gate_needs_a_test_command(repo, workflows):
+    workflows("look", [{"id": "look", "agent": "reviewer", "check": "true"}])
+    run, _ = fake({"reviewer": [OK]})
+    (repo / ".jungle/config.yaml").write_text("rounds: 2\n")
     pipeline.commit(repo, "no test_cmd", bot=False)
-    with pytest.raises(SystemExit, match="test_cmd.*jungle init"):
-        go(repo, run, "look once", workflow="look")
-    assert not calls and not pipeline.git(repo, "branch", "--list", "jungle/*")  # nothing to clean up once it's set
-    cfg.write_text("pack: .\n")  # the org repo: its workflows' checks name their own command
-    pipeline.commit(repo, "the org repo", bot=False)
     assert go(repo, run, "look once", workflow="look")["status"] == "done"
-    wt = Path(pipeline.WORKTREES, "repo/look-once")  # a change that's under way
-    (wt / ".jungle/config.yaml").write_text("rounds: 2\n")
-    with pytest.raises(SystemExit, match="test_cmd"):
-        go(repo, run, "look-once")
-    ok, report = __import__("jungle").gate(str(wt), ["tests"], "pass")
-    assert not ok and "test_cmd" in report
+    ok, report = __import__("jungle").gate(str(repo), ["tests"], "pass")
+    assert not ok and "test_cmd" in report and "jungle init" in report
 
 
 def test_the_org_repo_is_a_clone_refreshed_at_the_start_of_a_run(repo, workflows, tmp_path, monkeypatch, capsys):

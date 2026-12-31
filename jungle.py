@@ -248,8 +248,8 @@ def check_workflow(path: Path, repo=".") -> tuple[list[str], list[str]]:
 
 def gate(cwd: str, only: list[str] | None, expect: str, test_cmd: str | None = None, exclude: list[str] = ()) -> tuple[bool, str]:
     """A step's check: what changed is all under `only` (None: anywhere) and none of it under `exclude`, and the tests
-    pass or fail as expected. Folder names and the test command come from the repo's config (`paths`, `test_cmd`).
-    Passing, the report is the test run."""
+    pass or fail as expected, by the command's exit code alone. Folder names and the test command come from the repo's
+    config (`paths`, `test_cmd`). Passing, the report is the test run."""
     paths = pipeline.config(cwd, "HEAD")["paths"]
     only, exclude = [paths.get(d, d) for d in only] if only else None, [paths.get(d, d) for d in exclude]
     try:
@@ -257,7 +257,8 @@ def gate(cwd: str, only: list[str] | None, expect: str, test_cmd: str | None = N
     except pipeline.GateError as e:
         return False, str(e)
     if not (cmd := test_cmd or pipeline.config(cwd, "HEAD").get("test_cmd")):
-        return False, pipeline.NO_TEST_CMD.format(cwd)
+        return False, ("no test_cmd, the command that runs the tests, in the repo's committed .jungle/config.yaml or the org's: "
+                       "`jungle init <org repo URL>` finds it, or set it there yourself")
     return tests(cwd, only or ["the repo"], expect, files, cmd)
 
 
@@ -268,11 +269,6 @@ def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: st
     passed = not rc
     if passed != (expect == "pass"):
         return False, ("the tests pass, so they don't test the change" if passed else "the tests fail") + f":\n{out}"
-    # By path, or by the bare name, which for Java is the class, as Maven prints it.
-    # ponytail: assumes the run names what failed; one that names passing files too lets an old failure pass for a new one
-    named = lambda f: f in out or re.search(rf"(?<!\w){re.escape(Path(f).stem)}(?!\w)", out)  # noqa: E731
-    if expect == "fail" and not any(map(named, files)):
-        return False, f"the test run failed, but not in the new tests ({', '.join(files)}); is the test command right?\n{out}"
     return True, out
 
 

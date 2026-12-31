@@ -6,7 +6,7 @@ description: Create or change agents, workflows, templates, check scripts and ev
 
 You add agents, workflows, templates, check scripts and eval cases to one layer: the pack, or a target repo's own `.jungle/`. The request names the folder, and you write only there, in its `agents/`, `workflows/`, `templates/`, `skills/` and `evals/`, and in its config's `skills:`. [reference.md](reference.md) has every file format, the lookup order, how steps pass information, the script contract, and what `jungle check` enforces. Read it before you write anything. [script_template.py](script_template.py) is the start of every script. A `jungle init` request follows [setup.md](setup.md) instead of the procedure below.
 
-The example pack in jungle-code's `jungle_pack/` is a worked example of the pieces together: the `tdd` workflow's folder, with `tdd_red.py`, a check script, and its `diagram.md`; and two agents.
+The example pack in jungle-code's `jungle_pack/` is a worked example of the pieces together: the `tdd` workflow's folder, with its `diagram.md`, and two agents.
 
 ## Procedure
 

@@ -1,5 +1,4 @@
 """`jungle check` on the shipped files and on broken ones, and `jungle gate`."""
-import shlex
 import shutil
 import subprocess
 import sys
@@ -7,7 +6,6 @@ import textwrap
 from pathlib import Path
 
 import pytest
-import yaml
 
 import jungle
 import pipeline
@@ -318,34 +316,6 @@ def test_a_pinned_skill_comes_from_its_repo_at_its_commit(repo, tmp_path, monkey
     assert not (repo / ".claude/skills/plans/.git").exists()
 
 
-def test_tdd_red_check_for_a_pieces_acceptance_criteria(repo):
-    red = 'python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"'
-    home = {"JUNGLE_WORKFLOW_DIR": str(jungle.ROOT / "jungle_pack/workflows/tdd"), "JUNGLE_CHANGE_DIR": "changes/c"}
-    (repo / "changes/c").mkdir(parents=True)
-    (repo / "changes/c/intent.md").write_text("add numbers\n")
-    pipeline.commit(repo, "c: the intent", bot=False)
-    pipeline.exclude(repo, "/.jungle/out/")  # as the runner does in a change's worktree
-    (repo / ".jungle/out").mkdir(parents=True)
-    (repo / ".jungle/out/item.md").write_text("### W1: add\n- AC-1: adds\n- AC-2: adds negatives\n")
-    one = "def test_ac_1_adds():\n    from calc import add\n    assert add(2, 3) == 5\n"
-    (repo / "tests/test_calc.py").write_text(one)
-    rc, report = pipeline.sh(red, repo, home)
-    assert rc and report.startswith("No test is named with AC-2.")
-    (repo / "tests/test_calc.py").write_text(one + "\ndef test_ac_2_negatives():\n    assert -1 + -1 == -2\n")
-    rc, report = pipeline.sh(red, repo, home)
-    assert rc and report.startswith("The tests for AC-2 don't fail.")
-    (repo / "tests/test_calc.py").write_text("from calc import add\n\n" + one.replace("    from calc import add\n", "")
-                                             + "\ndef test_ac_2_negatives():\n    assert add(-1, -1) == -2\n")
-    assert pipeline.sh(red, repo, home) == (0, "ok")  # an import error fails the whole file
-    (repo / "src/calc.py").write_text(CALC_SRC)
-    rc, report = pipeline.sh(red, repo, home)
-    assert rc and "outside" in report  # the gate's own report
-    pipeline.commit(repo, "red, then green")
-    # A finding sends the piece back: its tests pass, and red adds one, elsewhere, that fails for the finding.
-    (repo / "tests/test_big.py").write_text("from calc import add\n\ndef test_ac_2_big():\n    assert add(10**20, 1) == 1\n")
-    assert pipeline.sh(red, repo, home) == (0, "ok")
-
-
 def test_gate_reads_the_repos_paths_and_test_command(repo):
     (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\npaths: {{tests: spec}}\n")
     (repo / "pytest.ini").write_text("[pytest]\npythonpath = src\ntestpaths = spec\n")
@@ -400,29 +370,9 @@ def test_a_waiting_run_ends_with_next_steps_and_the_menu_resumes_it(repo, workfl
     assert jungle.main([]) == 130
 
 
-def test_gate_red_needs_the_new_tests_in_the_failure(repo):
-    (repo / "tests/test_calc.py").write_text(CALC_TEST)
-    ok, report = jungle.gate(str(repo), ["tests"], "fail", f"{sys.executable} -m no_such_runner")
-    assert not ok and "not in the new tests" in report
-
-
-def test_red_takes_a_java_failure_that_names_the_class_or_a_compile_error(repo):
-    f = "tests/ReceiptServiceTest.java"
-    (repo / f).write_text('class ReceiptServiceTest {\n  @DisplayName("AC-1 rounds") @Test void rounds() {}\n}\n')
-    maven = lambda line: f"echo {shlex.quote(line)}; exit 1"  # noqa: E731
-    failure = maven("[ERROR]   ReceiptServiceTest.rounds:42 expected: <1> but was: <2>")
-    assert jungle.gate(str(repo), ["tests"], "fail", failure)[0]
-    other = maven("[ERROR]   OldReceiptServiceTest.rounds:42 expected: <1> but was: <2>")  # another class
-    assert "not in the new tests" in jungle.gate(str(repo), ["tests"], "fail", other)[1]
-    # tdd's AC check: a class that doesn't exist yet fails the whole file, as a Python import error does
-    pipeline.exclude(repo, "/.jungle/out/")
-    (repo / ".jungle/out").mkdir(parents=True)
-    (repo / ".jungle/out/item.md").write_text("### W1: receipts\n- AC-1: rounds\n")
-    home = jungle.ROOT / "jungle_pack/workflows/tdd"
-    for line in (f"[ERROR] /w/{f}:[2,8] cannot find symbol", f"/w/{f}:2: error: cannot find symbol"):  # Maven, Gradle
-        (repo / ".jungle/config.yaml").write_text(yaml.safe_dump({"test_cmd": maven(line)}))
-        pipeline.commit(repo, "config", ".jungle/config.yaml")
-        assert pipeline.sh(f"python3 {home}/tdd_red.py", repo) == (0, "ok"), line
+def test_gate_goes_by_the_exit_code_whatever_the_test_tool_prints(repo):
+    (repo / "tests/ReceiptServiceTest.java").write_text("class ReceiptServiceTest {}\n")
+    assert jungle.gate(str(repo), ["tests"], "fail", "echo BUILD FAILURE; exit 1")[0]
 
 
 def test_cost_from_a_subdirectory_and_a_one_word_task(repo):

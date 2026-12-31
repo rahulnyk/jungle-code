@@ -10,9 +10,9 @@ A run that stops (a check that keeps failing, the budget, or a human step) conti
 
 Checks are run by code, never by trusting the agent, and never prompt. In `tdd`:
 
-- **Red** may change only files under `tests/`, and the new tests must fail (`jungle gate --only tests --expect fail`). For a piece of work, each `AC-n` needs a failing test named with it (`jungle_pack/workflows/tdd/tdd_red.py`).
+- **Red** may change only files under `tests/`, and the test run must then fail (`jungle gate --only tests --expect fail`).
 - **Green** may change anything but the tests, and the whole suite must pass (`jungle gate --except tests --expect pass`). What `.gitignore` names is out of reach anyway.
-- **Review** reports findings. Anything rated `major` or `blocker` sends the change back to green, for at most 3 runs of green.
+- **Review** reports findings, including tests that prove nothing and acceptance criteria that no test covers. Anything rated `major` or `blocker` sends the change back to green, for at most 3 runs of green.
 
 After a stop, what you commit is yours; only an agent's changes are held to a step's scope.
 

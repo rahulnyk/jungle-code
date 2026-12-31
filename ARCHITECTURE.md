@@ -136,7 +136,7 @@ name: tdd
 steps:
   - id: red
     agent: dev_red
-    check: python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"   # jungle gate, then the AC-n check
+    check: jungle gate --only tests --expect fail
   - id: green
     agent: dev_green
     needs: [red]
@@ -265,7 +265,7 @@ tiers:
   claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-5, deep: claude-opus-5-5}
 rounds: 3
 budget_usd: {change: 40}
-test_cmd: mvn -B test             # no default: the org's or the repo's config sets it, or a run stops before any agent
+test_cmd: mvn -B test             # what `jungle gate` runs; no default
 paths: {src: src, tests: tests}
 repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.git]   # in the org config
 ```
@@ -479,7 +479,7 @@ jungle run "add refund limits"
 | | `jungle init`: the org, once, by an architect | `jungle init <org repo URL>`: a repo, once, by anyone on its team |
 |---|---|---|
 | Writes | `<org>/jungle`, from the example pack: the org config, CODEOWNERS, and branch protection requiring code owners' review | the repo's `.jungle/config.yaml`: `pack:`, and the `test_cmd` and `paths` it finds in the repo |
-| Proves | `jungle check` passes | the test command passes on the main branch, its output names the test files or classes (red's check needs that), and `jungle check` passes |
+| Proves | `jungle check` passes | the test command passes on the main branch and fails with a failing test, and `jungle check` passes |
 | Lands as | the repo, pushed to `main`; it proposes the `gh` login as owner and architect, so there's one question | a PR to the repo, which the team merges; and a `wiki-seed` run from the org repo's clone, whose one PR adds the repo to `repos:` with its first pages, for architects to merge |
 | Ends with | the next commands, for the architect's own terminal: a `standards` run, `jungle design`, and the line teams onboard with. Each is its own run, so the session ends cleanly | the install line for the rest of the team |
 
@@ -500,7 +500,7 @@ Each phase is small, and its "done when" tests the substrate on real use.
 - ✅ Tiers, and moving up a tier on a failed check. Dev agents default to `balanced`.
 - ✅ The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
 - ✅ The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
-- ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, drop `after:` from `for_each` items, and drop `skills.lock`.
+- ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script (since removed: the gate goes by the exit code, and the reviewer judges the tests), drop `after:` from `for_each` items, and drop `skills.lock`.
 - ✅ The step contract: every step's record in `.jungle/out/<step path>.json`, the full record in each later step's prompt, the whole script environment, scripts that write records, and a failed `run` step that goes `back_to` or stops.
 - ✅ Run records beside the change: in `.jungle/runs/<id>/` during a run, pushed to `refs/jungle/runs/<id>` at each checkpoint; `jungle cost` reads them there. A passing check's report shrinks to its first line, to keep records small.
 - ✅ **Done when** the designer writes a writer → critic → human workflow into a target repo's `.jungle/`, and it runs end to end on a real intent. Met on 2026-11-30: on a scratch repo, the designer wrote a `spec` workflow (a new `spec_writer`, the core `critic`, a human step) for $0.40, and "add a notes delete <id> command" ran through it for $0.76, the developer's review included. The interactive session isn't costed yet (§7).
@@ -535,7 +535,7 @@ The design is §15. The decisions behind it were made on 2026-12-01: the engine 
 - What the pack's first spec-to-test workflow needed from the engine (2026-12-05):
   - ✅ Workflows are folders, each with a `diagram.md` that `jungle check` generates and holds to its YAML (§4).
   - ✅ Skills pinned to their original repo's commit in config, rather than copied into the pack (§6). The designer may write a layer's `skills/` and its pins, so it no longer asks to.
-  - ✅ `back_to` a `workflow` step: a verifier's finding for one piece of work sends that piece round red → green → review again (§4). The example `tdd_red.py` accepts a rerun that adds one failing test; the org's copy needs the same change.
+  - ✅ `back_to` a `workflow` step: a verifier's finding for one piece of work sends that piece round red → green → review again (§4).
 - **Done when:**
   - on a clean laptop, a developer goes from nothing to a PR in an onboarded repo with the install, a login and `jungle run`, with the minutes reported;
   - in a scratch GitHub org, an architect runs `jungle init`, and a team onboards two repos with `jungle init <url>`, both seeded into the wiki and merged, with time and cost reported;
