@@ -334,6 +334,7 @@ def main(argv: list[str] | None = None) -> int:
         picked = menu({x.dest: x.help for x in sub._choices_actions})
         return picked if isinstance(picked, int) else main(picked)
     a = ap.parse_args(argv)
+    pipeline.leave_venv()
     if a.cmd == "design":
         return design(a.request)
     if a.cmd == "init":

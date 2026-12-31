@@ -1,4 +1,5 @@
 """`jungle check` on the shipped files and on broken ones, and `jungle gate`."""
+import os
 import shutil
 import subprocess
 import sys
@@ -518,3 +519,22 @@ def test_reinstall_names_the_tag_a_git_install_needs():
     url = '{"url": "ssh://git@github.com/o/jungle-code.git", "vcs_info": {"vcs": "git", "requested_revision": "v0.6.0"}}'
     with patch.object(jungle.metadata, "distribution", return_value=type("D", (), {"read_text": lambda s, n: url})()):
         assert jungle.reinstall("0.7.0") == "uv tool install --force git+ssh://git@github.com/o/jungle-code.git@v0.7.0"
+
+
+def test_agents_and_checks_leave_a_virtualenv_activated_in_the_main_checkout(repo, workflows, tmp_path, monkeypatch):
+    python = tmp_path / ".venv/bin/python"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\n")
+    python.chmod(0o755)
+    monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / ".venv"))
+    monkeypatch.setenv("PATH", f"{python.parent}{os.pathsep}{os.environ['PATH']}")
+    workflows("look", [{"id": "look", "agent": "reviewer", "check": f'test "$(command -v python)" != {python} -a -z "$VIRTUAL_ENV"'}])
+    seen = []
+
+    async def run(*a, **kw):  # the harness starts from this process's environment
+        seen.append((shutil.which("python") == str(python), os.environ.get("VIRTUAL_ENV")))
+        return await fake({"reviewer": [OK]})[0](*a, **kw)
+    monkeypatch.setattr(roles, "run_role", run)
+    monkeypatch.chdir(repo)
+    assert jungle.main(["run", "look once", "--workflow", "look"]) == 0
+    assert seen == [(False, None)]

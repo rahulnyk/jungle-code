@@ -43,23 +43,40 @@ The folder you're in becomes the org repo's checkout, and the request names this
 
 The folder you're in is the repo's checkout, and the request names the org repo's URL.
 
-1. **Find the test command and the folders** from the repo: its README, `pyproject.toml`, `package.json`, Makefile or CI config. Ask only if they don't say.
+1. **Find the test command, the folders, and what a fresh clone needs before its tests run,** from the repo: its README, `pyproject.toml`, `package.json`, Makefile or CI config. Ask only if they don't say.
 2. **Branch from origin's main branch:** `git fetch origin`, then `git switch -c jungle-init origin/<main branch>`.
-3. **Write `.jungle/config.yaml`,** three lines, and commit it (`jungle gate` reads the committed config):
+3. **Write `.jungle/config.yaml`** and commit it (jungle reads the committed config):
 
    ```yaml
    pack: <the org repo URL>
    test_cmd: <the command>
    paths: {src: <the source folder>, tests: <the tests folder>}
+   setup_cmd: <the command>   # only if a fresh worktree needs one
    ```
 
-4. **Prove the test command,** with the check that code workflows build on:
-   - `jungle gate --except tests --expect pass`: the suite passes on the main branch. If it doesn't, stop: the team fixes main first.
-   - Write a throwaway failing test in the tests folder, then `jungle gate --only tests --expect fail`: it passes if the test command runs the new test and exits non-zero. Delete the throwaway test.
+   A run works in a new worktree, which has only committed files. Leave `setup_cmd` out if the tests run there as it is: Maven and `uv run` fetch dependencies themselves. If they need one thing, such as `npm ci` or the repo's own `make setup`, `setup_cmd` is that. If they need an ignored `.env` too, it's `sh .jungle/setup.sh`, this script with the repo's own command at the end; leave out the `missing` lines if there's no `.env.example`:
 
-   If a gate fails because of the command, change `test_cmd`, commit, and run both again.
+   ```sh
+   #!/bin/sh
+   # Makes a fresh worktree able to run the tests. Runs at every start and resume: keep it quick and safe to repeat.
+   set -e
+   main="$(git rev-parse --path-format=absolute --git-common-dir)/.."   # the main checkout
+   [ -e .env ] || [ ! -f "$main/.env" ] || ln -s "$main/.env" .env
+   missing=$(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' .env.example | while read -r v; do
+     printenv "$v" >/dev/null || grep -qs "^$v=" .env || echo "$v"
+   done)
+   [ -z "$missing" ] || { echo "In neither .env nor the environment:" $missing; exit 1; }
+   ```
+
+   Never read or print the values in `.env`. Tell the team that agents can read them, so it must hold test-only credentials.
+4. **Prove both commands in a fresh worktree,** as a run will use them: `git worktree add --detach ~/.jungle/worktrees/<repo>/init`, then in that folder:
+   - Run `JUNGLE_CHANGE=init <setup_cmd>` twice: both pass, and `git status --porcelain` prints nothing. A file git doesn't ignore would count as the first agent's change, so ignore it, or use a command that doesn't write it (`npm ci`, not `npm install`).
+   - `jungle gate --except tests --expect pass`: the suite passes on the main branch. If it doesn't, stop: the team fixes main first.
+   - Write a throwaway failing test in the tests folder, then `jungle gate --only tests --expect fail`: it passes if the test command runs the new test and exits non-zero.
+
+   A virtualenv activated in the main checkout isn't used, so a Python `test_cmd` is `uv run pytest -q`, or `.venv/bin/python -m pytest -q` with a `setup_cmd` that makes the `.venv`. If a command is wrong, change it in the checkout, commit, `git checkout --detach jungle-init` in the worktree, and prove both again. Then `git worktree remove --force ~/.jungle/worktrees/<repo>/init`.
 5. **Run `jungle check`** until it's clean.
-6. **Open the PR:** `git push -u origin jungle-init`, then `gh pr create` with a body that gives the three lines and the two gate results. The team merges it.
+6. **Open the PR:** `git push -u origin jungle-init`, then `gh pr create` with a body that gives the config and the results from step 4. The team merges it.
 7. **Seed the wiki:** `jungle sync` prints the org repo's clone first. In that folder, `jungle run --workflow wiki-seed "seed <this repo's git URL>"`. Its one PR adds the repo to the org config's `repos:`, with its first pages, for architects to merge.
 8. **Finish** with the lines for the rest of the team, taking the engine's source from `uv tool list --show-version-specifiers`:
 

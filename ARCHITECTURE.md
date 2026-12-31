@@ -106,6 +106,7 @@ A change is a folder in the target repo, `changes/<id>/`. The runner needs only 
 
 - **IDs and branches.** The ID is the folder name: a ticket key, or a slug of the task for `jungle run "<task>"`. The branch is `jungle/<id>`, pushed after every step, with a draft PR from the first push (§4), so the developer can follow the run on GitHub, and so the change can be continued from there with `jungle run <id>`.
 - **One worktree per change,** in `~/.jungle/worktrees/<repo>/<id>`, or whichever checkout has the branch. At start the run fetches the branch and fast-forwards; if it has diverged from origin's, it stops. A new change's branch starts from origin's default branch when the checkout is only behind it, so nothing already merged is done again; it starts from the checkout's HEAD when that has commits origin lacks, or offline.
+- **A worktree has only committed files,** so a repo whose tests need more, such as `.env` or `node_modules`, sets `setup_cmd`. ✅ The runner runs it in the worktree, outside the agent's sandbox, at every start and resume, before any agent, with `JUNGLE_CHANGE` set; if it fails, the run stops with its output. What it does is the repo's own: jungle has no list of files to copy. `jungle` also leaves any virtualenv it was started in, so agents and checks never use the main checkout's.
 - **Questions don't stop the run.** An agent puts each question in its document's *Open questions*, with a proposed answer, and carries on. The developer answers them together at a human step.
 - **Intents come from anywhere:** a person, a ticket, or an alert. The runner doesn't care who wrote `intent.md`.
 - **The change folder leaves at the end.** ✅ The run's last commit removes `changes/<id>/`, so old specs don't pile up on the main branch, where agents would take them for current. They stay in the commit before, which the PR links to; GitHub keeps a PR's commits after a squash and after its branch is deleted. Running a finished change again brings the folder back first. Two cases keep it: a change that's only documents, such as a spec that a later change builds, because they're what its PR is for; and the org repo, whose weekly run reads its earlier `merged.md` (§10).
@@ -266,6 +267,7 @@ tiers:
 rounds: 3
 budget_usd: {change: 40}
 test_cmd: mvn -B test             # what `jungle gate` runs; no default
+setup_cmd: npm ci                 # what a fresh worktree needs before its tests run; no default
 paths: {src: src, tests: tests}
 repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.git]   # in the org config
 ```
@@ -478,8 +480,8 @@ jungle run "add refund limits"
 
 | | `jungle init`: the org, once, by an architect | `jungle init <org repo URL>`: a repo, once, by anyone on its team |
 |---|---|---|
-| Writes | `<org>/jungle`: the org config, CODEOWNERS, and branch protection requiring code owners' review | the repo's `.jungle/config.yaml`: `pack:`, and the `test_cmd` and `paths` it finds in the repo |
-| Proves | `jungle check` passes | the test command passes on the main branch and fails with a failing test, and `jungle check` passes |
+| Writes | `<org>/jungle`: the org config, CODEOWNERS, and branch protection requiring code owners' review | the repo's `.jungle/config.yaml`: `pack:`, and the `test_cmd`, `paths` and `setup_cmd` it finds in the repo |
+| Proves | `jungle check` passes | in a fresh worktree, the setup command runs twice, and the test command passes on the main branch and fails with a failing test; and `jungle check` passes |
 | Lands as | the repo, pushed to `main`; it proposes the `gh` login as owner and architect, so there's one question | a PR to the repo, which the team merges; and a `wiki-seed` run from the org repo's clone, whose one PR adds the repo to `repos:` with its first pages, for architects to merge |
 | Ends with | the next commands, for the architect's own terminal: a `standards` run, `jungle design`, and the line teams onboard with. Each is its own run, so the session ends cleanly. Designing the org's first workflow comes first: teams need one to run | the install line for the rest of the team |
 

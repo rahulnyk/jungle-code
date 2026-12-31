@@ -8,6 +8,15 @@ A change's intent and documents are in `changes/<id>/` on its branch while it ru
 
 A run that stops (a check that keeps failing, the budget, or a human step) continues with `jungle run <id>`, on this laptop or another.
 
+## What a worktree needs
+
+A run works in its own worktree, which has only committed files: no `.env`, `node_modules` or `.venv`. If your tests need any, set `setup_cmd` in `.jungle/config.yaml`; `jungle init` writes and tries it. It runs at every start and resume, before any agent, and the run stops if it fails.
+
+- **Use test-only credentials.** Agents can read whatever it puts in the worktree or finds in the environment.
+- **On a server,** there's no `.env` to link. Supply the variables through the environment, such as with your vault's CLI.
+- **Changes that run at the same time** and would share a database or a port need their own. The setup script can name them after `$JUNGLE_CHANGE`.
+- **An activated virtualenv isn't used.** It belongs to your main checkout, and could test that code instead.
+
 ## Checks
 
 Checks are run by code, never by trusting the agent, and never prompt. Which ones is up to the org's workflow. In one that writes tests first, for example:

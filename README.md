@@ -64,7 +64,7 @@ More in [docs/org-and-wiki.md](docs/org-and-wiki.md).
 
 ## Try it
 
-In a git repo whose committed `.jungle/config.yaml` sets `test_cmd`, such as `python -m pytest -q` or `mvn -B test`, and `paths` if they aren't `src/` and `tests/` (`jungle init <org repo URL>` writes both). `jungle run` asks which workflow to use, or takes `--workflow`:
+In a git repo whose committed `.jungle/config.yaml` sets `test_cmd`, such as `uv run pytest -q` or `mvn -B test`, `paths` if they aren't `src/` and `tests/`, and `setup_cmd` if a fresh worktree needs more than its committed files (`jungle init <org repo URL>` writes all three). `jungle run` asks which workflow to use, or takes `--workflow`:
 
 ```bash
 jungle run "add a slugify(text) function that lowercases, trims and joins words with hyphens"
