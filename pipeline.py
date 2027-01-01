@@ -1,6 +1,6 @@
 """Akela, the pack leader: runs a workflow (workflows/*.yaml) on a change, one step at a time.
 
-    jungle run <id | "task"> [--workflow w] [--chat] [--model agent=model]
+    jungle run <id | "task"> [--workflow w] [--chat] [--model [agent=]model]
 
 The run record, .jungle/runs/<id>/*.jsonl, is the state: every start rebuilds from it what's done. It stays out of the
 change; at each checkpoint it's pushed to the side ref refs/jungle/runs/<id>, so a run can stop for a day and continue
@@ -514,7 +514,7 @@ class Runner:
         self.wt, self.change, self.branch = wt, change, f"jungle/{change}"
         self.rec = Record(wt, change, workflow)
         self.wf, self.home = load_workflow(self.rec.workflow, wt)
-        self.chat, self.models = chat, models
+        self.chat, self.models = chat, models  # --model, by agent; "*" is every agent
 
     async def go(self) -> dict:
         self.tidy()
@@ -534,6 +534,12 @@ class Runner:
                 await (self.human if action[0] == "human" else self.attempt)(*action[1:])
             except Stop as e:
                 return self.stop(e)
+
+    def model(self, agent: str, s: dict, up: int = 0) -> str:
+        """The model ID `agent` runs on at step `s`, first match wins: --model for it, --model for the run, the config's
+        `model`, the step's, the agent's own. `auto` leaves it to the last two."""
+        m = self.models.get(agent) or self.models.get("*") or self.cfg["model"]
+        return model(self.cfg, m if m != "auto" else s.get("model") or roles.load_agent(agent, self.wt).model, up)
 
     # What to do next, worked out from the record alone.
 
@@ -664,7 +670,7 @@ class Runner:
             role = roles.load_agent(a, self.wt)
             # Each failed round since the step last started afresh moves a tier up one.
             up = 0 if cause in FRESH else sum(not ok(x) for x in self.rec.counted(path, a))
-            used = model(self.cfg, self.models.get(a) or s.get("model") or role.model, up)
+            used = self.model(a, s, up)
             out = mine(a)
             out.unlink(missing_ok=True)
             prompt = self.prompt(s, path, scope, a, rnd, cause, out, report)
@@ -736,8 +742,7 @@ class Runner:
         if self.chat:
             progress(f"{paint('●', '1')} {paint(path, '1')} · you, in a session")
             self.checkpoint()  # a human step is a checkpoint: the session may last a day
-            m = model(self.cfg, self.models.get(bagent) or b.get("model") or roles.load_agent(bagent, self.wt).model)
-            rc = roles.interactive(bagent, self.human_prompt(s, shown), self.wt, m, self.rec.session(bpath, bagent),
+            rc = roles.interactive(bagent, self.human_prompt(s, shown), self.wt, self.model(bagent, b), self.rec.session(bpath, bagent),
                                   ending="approves this step, and the run carries on")
             commit(self.wt, f"{path}: the developer's review", bot=False)
         else:

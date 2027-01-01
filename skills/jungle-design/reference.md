@@ -43,7 +43,7 @@ You are a code reviewer. ...
 |---|---|---|
 | `name` | yes | the file name without `.md`; snake_case, functional (`test_writer`, not `mowgli`) |
 | `description` | yes | one line: what it writes or returns, from what |
-| `model` | yes | a tier, `fast` · `balanced` · `deep`, or an exact model ID. A step's `model` overrides it, and `--model name=…` overrides both. A tier moves up one for each failed round of the step, and the run record has the model actually used; an exact ID never moves. |
+| `model` | yes | a tier, `fast` · `balanced` · `deep`, or an exact model ID. A step's `model` overrides it, the config's `model` overrides both unless it's `auto`, and `--model` overrides all three. A tier moves up one for each failed round of the step, and the run record has the model actually used; an exact ID never moves. |
 | `tools` | yes | `read` (Read, Grep, Glob, plus writing its own step output and running `git diff`, `log` and `show`) or `write` (Read, Grep, Glob, Edit, Write, Bash) |
 | `effort` | no | the harness's reasoning effort: `low` · `medium` · `high` · `xhigh` · `max` |
 | `budget_usd` | no, 1 | when one attempt stops: at the end of the turn that passes it, so it can cost more |
@@ -226,6 +226,7 @@ Three layers, each over the one before: `jungle.yaml` in jungle-code, the engine
 |---|---|---|
 | `harness` | `claude` | the adapter that runs agents |
 | `tiers` | `{claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-6, deep: claude-opus-5-6}}` | the model ID for each tier, per harness. Opus 5.6 needs 30-day data retention, so an org with zero data retention sets `deep` to `claude-opus-5-5` in its org config, unless Anthropic has authorised it; it lists all three tiers, because its `claude` map replaces this one whole. |
+| `model` | `auto` | the model for every agent in `jungle run`: a tier or an exact model ID, over the step's and the agent's own. `auto` leaves each agent its own. `--model MODEL` overrides it for a run, and `--model auto` undoes it. `jungle design` ignores it. |
 | `rounds` | 3 | how often a step runs before the developer steps in |
 | `budget_usd` | `{change: 40}` | a change's run stops once its record has spent this |
 | `test_cmd` | none | what `jungle gate` runs without `--test-cmd`. With neither, the gate fails and says so. |

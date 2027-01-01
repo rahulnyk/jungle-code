@@ -77,7 +77,7 @@ A timeline shows each step's time, cost, model and findings. At a human step, an
 
 | Command | Does |
 |---|---|
-| `jungle run <id \| "task"> [--workflow w] [--chat] [--model AGENT=MODEL]` | start or continue a change |
+| `jungle run <id \| "task"> [--workflow w] [--chat] [--model [AGENT=]MODEL]` | start or continue a change |
 | `jungle cost [<id>] [--by change\|agent\|model\|step\|workflow]` | what changes cost |
 | `jungle discard <id>` | close the PR, delete branch and worktree; keep the record |
 | `jungle design "<request>"` | the designer writes an agent, workflow or template |

@@ -282,11 +282,12 @@ def test_a_human_session_resumes_the_writer_and_loops_once(repo, workflows):
     def chat(name, prompt, cwd, model=None, resume=None, ending=""):
         sessions.append((name, resume, prompt))
         assert ending.startswith("approves this step")  # what the developer is told, in colour, before it opens
+        assert model == "claude-opus-5-6"  # the run's, as for a headless attempt
         Path(cwd, "changes/add-numbers/prd.md").write_text("# PRD\n\nInts only, as the developer said.\n")
         return 0
 
     with patch.object(roles, "interactive", chat):
-        out = go(repo, run, workflow="spec", chat=True)
+        out = go(repo, run, workflow="spec", chat=True, models={"*": "deep"})
     assert out["status"] == "done"
     assert [(n, r) for n, r, _ in sessions] == [("dev_green", "s-dev_green")] and "Q1: ints only?" in sessions[0][2]
     assert [c.name for c in calls] == ["dev_green", "reviewer", "dev_green", "reviewer"]
@@ -568,6 +569,23 @@ def test_model_tiers():
     cfg = pipeline.config(".")
     assert pipeline.model(cfg, "balanced") == "claude-sonnet-5-6" and pipeline.model(cfg, "balanced", 5) == "claude-opus-5-6"
     assert pipeline.model(cfg, "claude-haiku-5-5", 1) == "claude-haiku-5-5"  # an exact ID stays as it is
+
+
+def test_one_model_for_a_whole_run(repo, workflows):
+    workflows("look", [{"id": "a", "agent": "reviewer", "model": "fast"}, {"id": "b", "agent": "critic", "needs": ["a"]}])
+
+    def used(task, **models):
+        run, calls = fake({"reviewer": [OK], "critic": [OK]})
+        assert go(repo, run, task, workflow="look", models=models)["status"] == "done"
+        return [c.model for c in calls]
+
+    assert used("look one") == ["claude-haiku-5-5", "claude-sonnet-5-6"]  # auto: the step's, then the agent's own
+    with (repo / ".jungle/config.yaml").open("a") as f:
+        f.write("model: deep\n")
+    pipeline.commit(repo, "one model for every agent", bot=False)
+    assert used("look two") == ["claude-opus-5-6"] * 2
+    assert used("look three", **{"*": "auto"}) == ["claude-haiku-5-5", "claude-sonnet-5-6"]  # --model beats the config
+    assert used("look four", **{"*": "claude-x", "critic": "fast"}) == ["claude-x", "claude-haiku-5-5"]
 
 
 def test_in_scope():
