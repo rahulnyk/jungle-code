@@ -518,6 +518,19 @@ def test_pack_comes_from_config(repo, tmp_path, monkeypatch):
         use(f"file://{tmp_path}/missing.git")
 
 
+def test_setup_cmd_runs_at_every_start_and_resume_before_any_agent(repo, tmp_path):
+    ready, ran = tmp_path / "ready", tmp_path / "ran"
+    (repo / ".jungle/config.yaml").write_text(f"test_cmd: {TEST_CMD}\nsetup_cmd: cat {ready} && echo $JUNGLE_CHANGE >> {ran}\n")
+    pipeline.commit(repo, "setup_cmd", bot=False)
+    run, calls = fake({"dev_red": [{"output": {"status": "needs_input", "summary": "no access"}}, RED], "dev_green": [GREEN], "reviewer": [OK]})
+    out = go(repo, run)
+    assert out["status"] == "stopped" and not calls and "setup_cmd failed" in out["reason"] and "No such file" in out["reason"]
+    ready.touch()
+    assert go(repo, run, "add-numbers")["status"] == "stopped" and len(calls) == 1  # the change kept its workflow
+    assert go(repo, run, "add-numbers")["status"] == "done"
+    assert ran.read_text() == "add-numbers\n" * 2
+
+
 def test_only_the_gate_needs_a_test_command(repo, workflows):
     workflows("look", [{"id": "look", "agent": "reviewer", "check": "true"}])
     run, _ = fake({"reviewer": [OK]})

@@ -269,13 +269,18 @@ def doc_errors(doc: Path, template: Path) -> list[str]:
     return errs
 
 
-def sh(cmd: str, cwd, env: dict | None = None) -> tuple[int, str]:
-    """Runs a command in the target repo's environment rather than jungle's virtualenv: a `run` step, a `check`, tests.
-    The runner's `env` has the JUNGLE_* variables of the script contract (jungle-design's reference.md, *Scripts*)."""
-    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"} | (env or {})
+def leave_venv() -> None:
+    """Takes this process, and so every agent and command it starts, out of any virtualenv: jungle's own, and one
+    activated in the main checkout, whose Python could run that checkout's code instead of the worktree's."""
     mine = str(Path(sys.executable).parent)  # still on PATH, last, so `jungle gate` is found
-    env["PATH"] = os.pathsep.join([p for p in env.get("PATH", "").split(os.pathsep) if p != mine] + [mine])
-    p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, env=env)
+    out = {mine, str(Path(os.environ.pop("VIRTUAL_ENV", mine), "bin"))}
+    os.environ["PATH"] = os.pathsep.join([p for p in os.environ.get("PATH", "").split(os.pathsep) if p not in out] + [mine])
+
+
+def sh(cmd: str, cwd, env: dict | None = None) -> tuple[int, str]:
+    """Runs one of the target repo's commands: `setup_cmd`, a `run` step, a `check`, tests. The runner's `env` has the
+    JUNGLE_* variables of the script contract (jungle-design's reference.md, *Scripts*)."""
+    p = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True, env=os.environ | (env or {}))
     return p.returncode, (p.stdout + p.stderr)[-4000:].strip()
 
 
@@ -508,6 +513,11 @@ class Runner:
         self.tidy()
         self.cfg = config(self.wt, "HEAD")  # the committed settings: an uncommitted change isn't the run's
         self.rounds, self.budget = self.cfg["rounds"], self.cfg["budget_usd"]["change"]
+        if cmd := self.cfg.get("setup_cmd"):  # what a worktree lacks: git put only committed files in it
+            progress(f"{paint('●', '1')} {paint('setup', '1')} · {cmd}")
+            rc, tail = sh(cmd, self.wt, {"JUNGLE_CHANGE": self.change})
+            if rc:
+                return self.stop(Stop(f"setup_cmd failed, so no agent ran: `{cmd}`\n{tail}"))
         while True:
             self.passed = {}  # {path: step}: the steps before the next one, in every workflow, as walk() passes them
             try:
