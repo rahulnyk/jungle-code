@@ -46,7 +46,7 @@ You are a code reviewer. ...
 | `model` | yes | a tier, `fast` · `balanced` · `deep`, or an exact model ID. A step's `model` overrides it, and `--model name=…` overrides both. A tier moves up one for each failed round of the step, and the run record has the model actually used; an exact ID never moves. |
 | `tools` | yes | `read` (Read, Grep, Glob, plus writing its own step output and running `git diff`, `log` and `show`) or `write` (Read, Grep, Glob, Edit, Write, Bash) |
 | `effort` | no | the harness's reasoning effort: `low` · `medium` · `high` · `xhigh` · `max` |
-| `budget_usd` | no, 1 | the most one attempt may spend |
+| `budget_usd` | no, 1 | when one attempt stops: at the end of the turn that passes it, so it can cost more |
 | `max_turns` | no, 30 | the most turns one attempt may take |
 | `skills` | no, [] | skill names; each must be in a layer's `skills/`, or pinned in config's `skills:` |
 
@@ -167,7 +167,9 @@ jungle-code ships none, because how code is tested and reviewed is the org's own
 
 - **One workflow serves every repo.** Never name a test tool in the YAML. `jungle gate` takes the command and the folders from each repo's `test_cmd` and `paths`.
 - **Tests and code are separate steps, by separate agents,** each held to its scope, so the agent that writes the code can't weaken the tests.
-- **Be as strict as the org's tools allow.** The gate knows only what changed and the exit code: `--expect fail` passes on any failure, a broken build included. What else the org wants held, such as that the new tests are the ones that failed, or that each acceptance criterion has a test, goes in a check script beside the workflow, which runs `jungle gate` first. Read the report the tool writes (JUnit XML, from Maven, Gradle or pytest) rather than what it prints. Before you finish, run the script on a real pass, a real failure and a test that doesn't compile.
+- **Be as strict as the org's tools allow.** The gate knows only what changed and the exit code: `--expect fail` passes on any failure, a broken build included. What else the org wants held, such as that the new tests are the ones that failed, or that each acceptance criterion has a test, goes in a check script beside the workflow, which runs `jungle gate` first. Read the report the tool writes (JUnit XML, from Maven, Gradle or pytest) rather than what it prints, and delete the old reports before the gate runs: a build that doesn't compile leaves the last run's behind.
+- **In a compiled language, a good new test often doesn't compile,** because it calls code nobody has written yet, and then there's no report. Accept compile errors that are all in files the step changed and about something missing, such as Java's `cannot find symbol`; reject any other, such as a syntax error.
+- **Try the script before you finish,** on a test that passes, one that fails, one that calls a method that doesn't exist, and one with a syntax error.
 - **Send each failure to a step that can fix it.** A step has one `back_to`, so review the tests and the code in separate steps:
 
 | What fails | Where it goes |

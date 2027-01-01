@@ -17,7 +17,7 @@ import sys
 import textwrap
 import time
 from collections import namedtuple
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from graphlib import TopologicalSorter
 from importlib import metadata
 from pathlib import Path
@@ -272,9 +272,16 @@ def doc_errors(doc: Path, template: Path) -> list[str]:
 def leave_venv() -> None:
     """Takes this process, and so every agent and command it starts, out of any virtualenv: jungle's own, and one
     activated in the main checkout, whose Python could run that checkout's code instead of the worktree's."""
-    mine = str(Path(sys.executable).parent)  # still on PATH, last, so `jungle gate` is found
-    out = {mine, str(Path(os.environ.pop("VIRTUAL_ENV", mine), "bin"))}
-    os.environ["PATH"] = os.pathsep.join([p for p in os.environ.get("PATH", "").split(os.pathsep) if p not in out] + [mine])
+    mine = Path(sys.executable).parent  # still on PATH, last, so `jungle gate` is found
+    out = {str(mine), str(Path(os.environ.pop("VIRTUAL_ENV", mine), "bin"))}
+    os.environ["PATH"] = os.pathsep.join([p for p in os.environ.get("PATH", "").split(os.pathsep) if p not in out] + [str(mine)])
+    found, ours = shutil.which("jungle"), mine / "jungle"
+    if found and ours.exists() and Path(found).resolve() != ours.resolve():  # another install comes first, as from a checkout
+        link = Path(sys.prefix, "jungle-only", "jungle")  # a folder without our Python
+        link.parent.mkdir(exist_ok=True)
+        with suppress(FileExistsError):
+            link.symlink_to(ours)
+        os.environ["PATH"] = f"{link.parent}{os.pathsep}{os.environ['PATH']}"
 
 
 def sh(cmd: str, cwd, env: dict | None = None) -> tuple[int, str]:

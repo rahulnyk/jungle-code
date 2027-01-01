@@ -268,7 +268,7 @@ def tests(cwd: str, only: list[str], expect: str, files: list[str], test_cmd: st
     rc, out = pipeline.sh(test_cmd, cwd)
     passed = not rc
     if passed != (expect == "pass"):
-        return False, ("the tests pass, so they don't test the change" if passed else "the tests fail") + f":\n{out}"
+        return False, ("the tests pass, so they don't test the change" if passed else "the tests fail") + f":\n{out[-3000:]}"  # the runner keeps a report's last 4,000 characters
     return True, out
 
 
