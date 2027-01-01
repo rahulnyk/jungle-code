@@ -244,7 +244,7 @@ def test_design_opens_the_designer_in_the_repo_with_its_skill(repo, monkeypatch)
     seen = []
     monkeypatch.setattr(roles, "interactive", lambda name, prompt, cwd, m: seen.append((name, prompt, cwd, m, skill.is_file())) or 0)
     assert jungle.main(["design", "an agent that triages intents"]) == 0
-    assert seen == [("designer", f"an agent that triages intents\n\n{jungle.where(repo)}", str(repo), "claude-opus-5-5", True)]
+    assert seen == [("designer", f"an agent that triages intents\n\n{jungle.where(repo)}", str(repo), "claude-opus-5-6", True)]
     assert "this repo's own layer: put every file under .jungle/" in jungle.where(repo)
     (repo / ".jungle/config.yaml").write_text("pack: .\n")
     pipeline.commit(repo, "the repo is the pack", bot=False)

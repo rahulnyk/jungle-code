@@ -263,7 +263,7 @@ A template makes one agent serve many documents: a writer agent can fill a PRD, 
 # jungle.yaml: the engine's defaults; the org config overrides any key, and a repo's .jungle/config.yaml overrides that
 harness: claude
 tiers:
-  claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-5, deep: claude-opus-5-5}
+  claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-6, deep: claude-opus-5-6}
 rounds: 3
 budget_usd: {change: 40}
 test_cmd: mvn -B test             # what `jungle gate` runs; no default

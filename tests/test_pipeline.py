@@ -163,7 +163,7 @@ def test_red_tests_must_fail_and_a_rerun_can_fix_it(repo):
                        "dev_green": [GREEN], "reviewer": [OK]})
     out = go(repo, run)
     assert out["status"] == "done" and "the tests pass, so they don't test the change" in calls[1].prompt
-    used = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-5"]  # balanced, then up a tier
+    used = ["claude-sonnet-5-6", "claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-6"]  # balanced, then up a tier
     assert [c.model for c in calls] == used and [x["model"] for x in record(out) if "usd" in x] == used
 
 
@@ -566,7 +566,7 @@ def test_the_org_repo_is_a_clone_refreshed_at_the_start_of_a_run(repo, workflows
 
 def test_model_tiers():
     cfg = pipeline.config(".")
-    assert pipeline.model(cfg, "balanced") == "claude-sonnet-5-5" and pipeline.model(cfg, "balanced", 5) == "claude-opus-5-5"
+    assert pipeline.model(cfg, "balanced") == "claude-sonnet-5-6" and pipeline.model(cfg, "balanced", 5) == "claude-opus-5-6"
     assert pipeline.model(cfg, "claude-haiku-5-5", 1) == "claude-haiku-5-5"  # an exact ID stays as it is
 
 

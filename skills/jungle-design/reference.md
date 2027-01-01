@@ -30,7 +30,7 @@ One Markdown file per agent, in the shape of a Claude Code subagent. The frontma
 ---
 name: reviewer
 description: Reviews a change for bugs and reports findings by severity. Read-only.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 tools: read
 budget_usd: 1
@@ -225,7 +225,7 @@ Three layers, each over the one before: `jungle.yaml` in jungle-code, the engine
 | Key | Default | Meaning |
 |---|---|---|
 | `harness` | `claude` | the adapter that runs agents |
-| `tiers` | `{claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-5, deep: claude-opus-5-5}}` | the model ID for each tier, per harness |
+| `tiers` | `{claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-6, deep: claude-opus-5-6}}` | the model ID for each tier, per harness. Opus 5.6 needs 30-day data retention, so an org with zero data retention sets `deep` to `claude-opus-5-5` in its org config, unless Anthropic has authorised it; it lists all three tiers, because its `claude` map replaces this one whole. |
 | `rounds` | 3 | how often a step runs before the developer steps in |
 | `budget_usd` | `{change: 40}` | a change's run stops once its record has spent this |
 | `test_cmd` | none | what `jungle gate` runs without `--test-cmd`. With neither, the gate fails and says so. |
