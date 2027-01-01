@@ -7,6 +7,7 @@ Jungle Code is a substrate. Read ARCHITECTURE.md before changing anything; it's 
   - It also includes five core agents: designer, critic, reviewer, librarian, coach.
   - It includes the wiki's structure too.
   - Every other agent and workflow is built by the designer, on request, in a pack. Ideas go in IDEAS.md, not in code.
+  - jungle-code ships no example workflow for building code. How an org tests and reviews is the designer's to work out with it, from the skill's *Workflows that write code*.
 - **Over-engineering** means any of three things:
   - code that's complex or specific to one workflow;
   - deciding things for the user up front and baking them into code or the architecture;
@@ -88,5 +89,5 @@ Jungle Code is a substrate. Read ARCHITECTURE.md before changing anything; it's 
   - Offline, with the fake adapter: one small test per behaviour, not a suite.
   - `uv run pytest -q` runs the tests in `tests/` in parallel (pytest-xdist), in under a minute.
   - Run `uv run jungle check` after editing an agent, workflow or template.
-- **Names:** in code, agents have functional names (`dev_red`, `reviewer`). The Jungle Book names are for the docs.
+- **Names:** in code, agents have functional names (`critic`, `reviewer`). The Jungle Book names are for the docs.
 - **Diagrams:** draw Mermaid square or portrait (`flowchart TD`), never as a long left-to-right chain.

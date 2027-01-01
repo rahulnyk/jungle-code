@@ -15,9 +15,9 @@ Both open the designer in Claude Code, which asks before every `gh` call.
 
 Agents, workflows, templates and skills are looked up by name in the target repo's `.jungle/`, then the pack, then jungle-code. Config has the same layers: `jungle.yaml` (engine defaults), the org config, then the repo's `.jungle/config.yaml`.
 
-The pack is named by `pack:` in a repo's `.jungle/config.yaml`: a path, or a git URL cloned into `~/.jungle/cache/` and fast-forwarded at the start of every run. Without it, the example pack in `jungle_pack/` is used. `$JUNGLE_PACK` overrides either, to try a local pack. The org repo has `pack: .` in its own config.
+The pack is named by `pack:` in a repo's `.jungle/config.yaml`: a path, or a git URL cloned into `~/.jungle/cache/` and fast-forwarded at the start of every run. `$JUNGLE_PACK` overrides it, to try a local pack. The org repo has `pack: .` in its own config.
 
-`jungle design "<what you want>"` writes into the pack when run in jungle-code or in the pack's checkout, and into the repo's `.jungle/` anywhere else. Commit files before `jungle run` uses them. Skills from someone else's repo are pinned under `skills:` in config by repo, folder, commit and licence.
+`jungle design "<what you want>"` writes into the pack when run in the pack's checkout, and into the repo's `.jungle/` anywhere else. Commit files before `jungle run` uses them. Skills from someone else's repo are pinned under `skills:` in config by repo, folder, commit and licence.
 
 ## The wiki
 

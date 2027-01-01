@@ -48,15 +48,15 @@ def read_agent(path: Path) -> Role:
     return Role(**yaml.safe_load(head), prompt=body.strip())  # TypeError names an unknown or missing field
 
 
-def pack(repo, fresh: bool = False) -> Path:
+def pack(repo, fresh: bool = False) -> Path | None:
     """The org repo, which holds the pack and the wiki: $JUNGLE_PACK, to try one; else `pack:` in the repo's own
     committed .jungle/config.yaml, a path from the repo's root (`.` in the org repo) or a git URL, cloned into CACHE;
-    else the example pack in jungle-code. `fresh` fast-forwards the clone, as at a run's start; offline, the clone
+    else None, as before an org has one. `fresh` fast-forwards the clone, as at a run's start; offline, the clone
     stays as it was."""
     import pipeline  # here, because pipeline imports this module
     v = os.environ.get("JUNGLE_PACK") or pipeline.own(repo, "HEAD").get("pack")
     if not v:
-        return ENGINE / "jungle_pack"
+        return None
     p = where(v, repo, CACHE)
     if URL.match(v) and (fresh or not p.exists()) and (err := refresh(v, repo, CACHE)):
         if not p.exists():
@@ -92,7 +92,7 @@ def refresh(v: str, repo, cache: Path) -> str | None:
 def layers(repo) -> list[Path]:
     """Where agents, workflows, templates and skills come from, first match wins: the repo's .jungle/, the pack, then
     jungle-code."""
-    return [Path(repo, ".jungle"), pack(repo), ENGINE]
+    return [d for d in (Path(repo, ".jungle"), pack(repo), ENGINE) if d]
 
 
 def find(repo, kind: str, name: str) -> Path | None:

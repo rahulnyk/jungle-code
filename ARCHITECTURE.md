@@ -27,7 +27,7 @@ Three layers, first match wins:
 | Layer | Where | Holds |
 |---|---|---|
 | **Repo** | the target repo's `.jungle/` | `config.yaml`, and rare overrides of agents, workflows and templates |
-| **Pack** | the org repo (§15), named by `pack:` in the repo's own config: a path, or a git URL cloned into `~/.jungle/cache/` and fast-forwarded at every run's start. `$JUNGLE_PACK` overrides it, to try a pack; neither, the example pack in jungle-code's `jungle_pack/` | the org config, and the org's agents, workflows, templates, skills and evals; beside them, the wiki |
+| **Pack** | the org repo (§15), named by `pack:` in the repo's own config: a path, or a git URL cloned into `~/.jungle/cache/` and fast-forwarded at every run's start. `$JUNGLE_PACK` overrides it, to try a pack | the org config, and the org's agents, workflows, templates, skills and evals; beside them, the wiki |
 | **Engine** | jungle-code | the runner, the CLI, the adapters, the core agents and their workflows, and the defaults in `jungle.yaml` |
 
 Agents, workflows, templates and skills are looked up by name through the three layers, and `jungle check` uses the same lookup. Config has the same three layers: `jungle.yaml`, the org config, then the repo's.
@@ -131,12 +131,12 @@ A workflow is a list of steps in YAML. The runner works out what's ready from th
 An agent step can also take `template`, `skills` and `model`. Rounds, budgets and tiers live in config, not in steps.
 
 ```yaml
-# jungle_pack/workflows/tdd/workflow.yaml: one piece of work
+# an org's workflows/tdd/workflow.yaml, as the designer might write it: one piece of work
 name: tdd
 steps:
   - id: red
     agent: dev_red
-    check: python3 "$JUNGLE_WORKFLOW_DIR/tdd_red.py"   # jungle gate, then the AC-n check
+    check: jungle gate --only tests --expect fail
   - id: green
     agent: dev_green
     needs: [red]
@@ -152,7 +152,7 @@ steps:
 - Findings still open after the last round leave the step done. They travel to the next human step, or into the PR description. Once a human step has shown one, it's settled: no later step shows it again or sends it back.
 - A check or output that still fails after the last round stops the run for the developer.
 
-**Back to a workflow step** ✅. A finding sent back to a `workflow` step lands on the first steps of the workflow it runs, those that need nothing. With `for_each`, each finding names its piece of work by ID as `item`, such as `"item": "W2"`, and only that piece runs again; the runner tells the sending agent so. A finding with no `item` isn't sent back: it travels forward to the developer. In `tdd`, the piece's red adds a test that fails for the finding, and its check holds a rerun only to the ACs whose tests it added; green, review, and then the step that sent it, run again as for any loop. Pieces don't need each other, and green's full test run keeps the others passing, so they don't run again. Adding a piece for a finding would need the planner, and steps made at run time, so it isn't built.
+**Back to a workflow step** ✅. A finding sent back to a `workflow` step lands on the first steps of the workflow it runs, those that need nothing. With `for_each`, each finding names its piece of work by ID as `item`, such as `"item": "W2"`, and only that piece runs again; the runner tells the sending agent so. A finding with no `item` isn't sent back: it travels forward to the developer. In a tests-first workflow, the piece's tests step adds a test that fails for the finding, then the steps after it and the step that sent it run again, as for any loop. Pieces don't need each other, and a full test run keeps the others passing, so they don't run again. Adding a piece for a finding would need the planner, and steps made at run time, so it isn't built.
 
 **Human steps** ✅ wait for the developer in the documents, not the terminal, so a run in CI or the cloud waits the same way. The run stops at the human step, and posts the step's text, the open questions and the blocking findings of every step before it, whichever workflow each is in, less what an earlier human step showed, as a comment on the change's PR, which GitHub notifies the developer of. ✅ Questions are quoted from the *Open questions* of the document that asks them (the file its step's `template` names), as written there, and the terminal shows the same text, so the developer reads the same words wherever they answer. A writer with no template has its step output's questions listed, and its *Next steps* say to answer on the PR. ✅ `jungle check` fails a writer's template that has no *Open questions* heading, and notes each human step whose writer has no template. The developer answers by editing the documents on the branch, on GitHub or in their checkout, or by replying on the PR, then runs `jungle run <id>`. ✅ Replies count as edits: when the step resumes, the runner copies what people other than itself and bots wrote on the PR since the developer last went through a human step (conversation comments, review summaries, and comments on a document's lines with the line quoted) to `changes/<id>/answers.md`, and commits it as the developer's. Every human step in every workflow does this, so no workflow needs a step for it. Without a PR or `gh`, only the documents count. ✅ The terminal and the comment both end with the same *Next steps* bullets, from one function, and so does every other stop, after what's still open; the stop line in the record carries its `kind` (`waiting` or `stopped`). Running again is the approval:
 - **Files changed:** they're committed as the developer's, and the `back_to` writer runs once more, headless, to fold them in. It's told which questions and findings came from other steps, and to update the document that asked as well as its own; the step that asked doesn't run again. The steps that need it run again, and the run comes back to the human step only if something new is open.
@@ -236,7 +236,7 @@ You are a critic. ...
 | `librarian` | Baloo | Seeds the wiki, turns what merged across the repos into pages each week, and drafts standards when an architect asks (§10) | ✅ |
 | `coach` | Kotick | Learns from run records; proposes changes to agents, skills, workflows, tiers and `AGENTS.md`, with eval tables (§11) | Phase 3 |
 
-`dev_red` and `dev_green` (Mowgli) and the `tdd` workflow are the example pack, in jungle-code's `jungle_pack/` until it grows enough to be a repo of its own. An org names its own pack with `pack:` in each repo's config instead. The runner (Akela) is code, not an agent.
+✅ There's no example pack. jungle-code ships no agent or workflow that builds code: how an org writes, tests and reviews code is its own, so the designer works it out with the org, following *Workflows that write code* in its skill's `reference.md`. `jungle run` has no default workflow either: in a terminal it asks which, and without one it needs `--workflow`. The runner (Akela) is code, not an agent.
 
 A template makes one agent serve many documents: a writer agent can fill a PRD, an OpenSpec delta or a wiki page, depending on its step. So the designer mostly writes templates and workflows, and rarely agents.
 
@@ -265,7 +265,7 @@ tiers:
   claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-5, deep: claude-opus-5-5}
 rounds: 3
 budget_usd: {change: 40}
-test_cmd: python -m pytest -q
+test_cmd: mvn -B test             # what `jungle gate` runs; no default
 paths: {src: src, tests: tests}
 repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.git]   # in the org config
 ```
@@ -403,7 +403,7 @@ checks:
 | What | Where |
 |---|---|
 | The engine: runner, CLI, adapters, core agents and workflows, templates, `jungle.yaml` | jungle-code |
-| The org config, and an org's agents, workflows, templates, skills and evals | the org repo, the pack, named by `pack:` in a repo's config; or the example pack in `jungle_pack/` |
+| The org config, and an org's agents, workflows, templates, skills and evals | the org repo, the pack, named by `pack:` in a repo's config |
 | A repo's conventions for agents | the repo's `AGENTS.md` |
 | A repo's settings and overrides | the repo's `.jungle/` |
 | A change: `intent.md` and its documents | `changes/<id>/` on `jungle/<id>`, merged with the PR |
@@ -472,18 +472,18 @@ jungle run "add refund limits"
 - ✅ **The `wiki:` key goes.** The wiki is the pack's clone, and every step's prompt names it when the pack has pages. That's one key, one clone and one refresh where there were two.
 - ✅ **Config has three layers,** as agents and workflows do: jungle-code's `jungle.yaml`, then the org repo's `.jungle/config.yaml`, then the repo's. `pack:` is read only from the repo you're in, or `$JUNGLE_PACK`. In the org repo the last two layers are the same file.
 - **The gates keep the halves apart.** The wiki workflows' gates name only page folders, so a weekly run can't change an agent; a design is an ordinary PR to `agents/` or `workflows/`.
-- ✅ `~/.jungle/packs/` folds into `~/.jungle/cache/`. jungle-code's example pack stays: it's what a repo with no `pack:` runs, and what `jungle init` copies.
+- ✅ `~/.jungle/packs/` folds into `~/.jungle/cache/`.
 
 ✅ **`jungle init`** is the designer, following a setup procedure in its skill (`skills/jungle-design/setup.md`). Org mode runs in an empty folder, which becomes the org repo's checkout. It runs interactively in Claude Code, which asks before each shell command, so the developer or architect approves every `gh` call (making a repo, setting branch protection) as it happens. It has two modes:
 
 | | `jungle init`: the org, once, by an architect | `jungle init <org repo URL>`: a repo, once, by anyone on its team |
 |---|---|---|
-| Writes | `<org>/jungle`, from the example pack: the org config, CODEOWNERS, and branch protection requiring code owners' review | the repo's `.jungle/config.yaml`: `pack:`, and the `test_cmd` and `paths` it finds in the repo |
-| Proves | `jungle check` passes | the test command passes on the main branch, its output names the test files (red's check needs that), and `jungle check` passes |
+| Writes | `<org>/jungle`: the org config, CODEOWNERS, and branch protection requiring code owners' review | the repo's `.jungle/config.yaml`: `pack:`, and the `test_cmd` and `paths` it finds in the repo |
+| Proves | `jungle check` passes | the test command passes on the main branch and fails with a failing test, and `jungle check` passes |
 | Lands as | the repo, pushed to `main`; it proposes the `gh` login as owner and architect, so there's one question | a PR to the repo, which the team merges; and a `wiki-seed` run from the org repo's clone, whose one PR adds the repo to `repos:` with its first pages, for architects to merge |
-| Ends with | the next commands, for the architect's own terminal: a `standards` run, `jungle design`, and the line teams onboard with. Each is its own run, so the session ends cleanly | the install line for the rest of the team |
+| Ends with | the next commands, for the architect's own terminal: a `standards` run, `jungle design`, and the line teams onboard with. Each is its own run, so the session ends cleanly. Designing the org's first workflow comes first: teams need one to run | the install line for the rest of the team |
 
-**Workflows and agents** aren't part of setup. The example `tdd`, copied into the org repo, is the org's to change, and it's enough to start. Anything else is designed when a team needs it: an architect runs `jungle design "<what>"` in their checkout of the org repo, and the PR reaches every developer's next run, with nothing for them to do. A team can design in its own repo's `.jungle/`, and architects move what's useful to others into the org repo.
+**Workflows and agents** aren't part of setup, but the first workflow is the next thing an architect does, because jungle-code has none for building code. An architect runs `jungle design "<what>"` in their checkout of the org repo, and the PR reaches every developer's next run, with nothing for them to do. A team can design in its own repo's `.jungle/`, and architects move what's useful to others into the org repo.
 
 **Updates.** Merged changes to the org repo reach a developer at their next run, and the run's header records the org repo's SHA, as it does the pack's today. A change continued after the org repo moved runs its remaining steps with the new one. The engine updates by reinstalling from the new tag, with the command the `engine:` warning names; a tagged install is pinned, so `uv tool upgrade` keeps it where it is.
 
@@ -495,12 +495,12 @@ Each phase is small, and its "done when" tests the substrate on real use.
 
 ### Phase 1: finish the substrate
 - ✅ The lookup order: repo `.jungle/` → the pack → engine, for agents, workflows, templates and skills.
-- ✅ The example pack: `tdd`, `dev_red` and `dev_green` move to `jungle_pack/`, the pack when none is named. `jungle design` tells the designer which layer it writes to. `JUNGLE_WORKFLOW_DIR` replaces `JUNGLE_ENGINE`.
+- ✅ The example pack (since removed): `tdd`, `dev_red` and `dev_green` move to `jungle_pack/`, the pack when none is named. `jungle design` tells the designer which layer it writes to. `JUNGLE_WORKFLOW_DIR` replaces `JUNGLE_ENGINE`.
 - ✅ `pack:` in a repo's config: a path, `.` for a pack's own checkout, or a git URL cloned once into `~/.jungle/packs/`. The run header records the pack's SHA.
 - ✅ Tiers, and moving up a tier on a failed check. Dev agents default to `balanced`.
 - ✅ The `critic` agent, and `jungle check <doc> --template`: sections and word caps.
 - ✅ The `wiki:` and `repos:` config keys, and the wiki path in every prompt.
-- ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script, drop `after:` from `for_each` items, and drop `skills.lock`.
+- ✅ Move the AC-n red check out of `jungle gate` into the `tdd` example's own check script (since removed, with the example), drop `after:` from `for_each` items, and drop `skills.lock`.
 - ✅ The step contract: every step's record in `.jungle/out/<step path>.json`, the full record in each later step's prompt, the whole script environment, scripts that write records, and a failed `run` step that goes `back_to` or stops.
 - ✅ Run records beside the change: in `.jungle/runs/<id>/` during a run, pushed to `refs/jungle/runs/<id>` at each checkpoint; `jungle cost` reads them there. A passing check's report shrinks to its first line, to keep records small.
 - ✅ **Done when** the designer writes a writer → critic → human workflow into a target repo's `.jungle/`, and it runs end to end on a real intent. Met on 2026-11-30: on a scratch repo, the designer wrote a `spec` workflow (a new `spec_writer`, the core `critic`, a human step) for $0.40, and "add a notes delete <id> command" ran through it for $0.76, the developer's review included. The interactive session isn't costed yet (§7).
@@ -523,7 +523,7 @@ Each phase is small, and its "done when" tests the substrate on real use.
 
 ### Phase 2.5: adoption
 The design is §15. The decisions behind it were made on 2026-12-01: the engine is hosted in its private repo for now, the pack and the wiki share one org repo, each team onboards its own repo, and the command is `jungle init`.
-- ✅ The engine installs as a tool. Its agents, workflows, templates, skills, example pack and `jungle.yaml` ship in the package, and releases are tags. Credentials come from the harness's login or the environment, so the engine's `.env` goes.
+- ✅ The engine installs as a tool. Its agents, workflows, templates, skills and `jungle.yaml` ship in the package, and releases are tags. Credentials come from the harness's login or the environment, so the engine's `.env` goes.
 - ✅ The org repo:
   - config's three layers;
   - `wiki:` dropped, because the wiki is the pack's clone;
@@ -535,7 +535,7 @@ The design is §15. The decisions behind it were made on 2026-12-01: the engine 
 - What the pack's first spec-to-test workflow needed from the engine (2026-12-05):
   - ✅ Workflows are folders, each with a `diagram.md` that `jungle check` generates and holds to its YAML (§4).
   - ✅ Skills pinned to their original repo's commit in config, rather than copied into the pack (§6). The designer may write a layer's `skills/` and its pins, so it no longer asks to.
-  - ✅ `back_to` a `workflow` step: a verifier's finding for one piece of work sends that piece round red → green → review again (§4). The example `tdd_red.py` accepts a rerun that adds one failing test; the org's copy needs the same change.
+  - ✅ `back_to` a `workflow` step: a verifier's finding for one piece of work sends that piece round red → green → review again (§4).
 - **Done when:**
   - on a clean laptop, a developer goes from nothing to a PR in an onboarded repo with the install, a login and `jungle run`, with the minutes reported;
   - in a scratch GitHub org, an architect runs `jungle init`, and a team onboards two repos with `jungle init <url>`, both seeded into the wiki and merged, with time and cost reported;
@@ -580,5 +580,6 @@ After Phase 4 there are no more phases. Workflows such as spec writing, triage a
 - **Forking the engine per org** (2026-12-01). Everything org-specific lives in the org repo (§15).
 - **A wiki repo separate from the pack** (2026-12-01). The two have the same readers and the same owners. One repo needs one key, one clone and one refresh.
 - **Architects onboarding repos in bulk** (2026-12-01). A team onboards its own repo with `jungle init <url>`, and architects merge its wiki PR.
-- **Designing an org's workflows during setup** (2026-12-01). The example `tdd` is enough to start; anything else is designed when a team asks for it.
+- **Designing an org's workflows during setup** (2026-12-01). It's its own session, `jungle design`, right after.
+- **An example pack with a `tdd` workflow** (Phase 1, removed 2026-12-31). As the default workflow, it drew one process's rules, such as `AC-n` test names and one tool's output format, into the engine.
 - **The Agent Client Protocol for adapters:** worth another look past four adapters.

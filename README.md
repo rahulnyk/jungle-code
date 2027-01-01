@@ -30,13 +30,10 @@ flowchart TD
     K -.->|read by every step| W
 ```
 
-The example pack's `tdd` workflow, which `jungle run "<task>"` uses by default:
+jungle-code has no workflow of its own for building code. An org's first step is to describe how it works, such as "tests first, then the code, with a review of each", and the designer writes the workflow, with checks for the org's own test tools:
 
-```mermaid
-flowchart TD
-    red["red · dev_red<br>new tests must fail"] --> green["green · dev_green<br>whole suite must pass"]
-    green --> review["review · reviewer"]
-    review -.->|"blocker or major finding<br>(at most 3 runs of green)"| green
+```bash
+jungle design "how we take a task to a pull request: …"
 ```
 
 Core agents (`agents/`): `designer` (writes agents, workflows and templates), `critic` (checks documents against a rubric and the wiki, citing its pages; the designer puts one in every workflow unless told otherwise), `reviewer` (hunts bugs in a change), `librarian` (keeps the wiki). The `coach`, which improves agents from run records, isn't built yet (Phase 3). More ideas, not commitments, are in [IDEAS.md](IDEAS.md).
@@ -67,7 +64,7 @@ More in [docs/org-and-wiki.md](docs/org-and-wiki.md).
 
 ## Try it
 
-In a git repo with a test command (set `test_cmd` and `paths` in its `.jungle/config.yaml` if it isn't pytest on `tests/`):
+In a git repo whose committed `.jungle/config.yaml` sets `test_cmd`, such as `python -m pytest -q` or `mvn -B test`, and `paths` if they aren't `src/` and `tests/` (`jungle init <org repo URL>` writes both). `jungle run` asks which workflow to use, or takes `--workflow`:
 
 ```bash
 jungle run "add a slugify(text) function that lowercases, trims and joins words with hyphens"
