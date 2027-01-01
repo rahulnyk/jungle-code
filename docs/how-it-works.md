@@ -4,6 +4,8 @@
 
 `jungle run "<task>"` starts a change named after the task and runs a workflow on it: the one `--workflow` names, or the one you pick when it asks. Agents only edit files and write their step output. The runner does the rest: it makes the worktree (under `~/.jungle/worktrees/`) and branch, commits and pushes each step, opens the PR as a draft at the first push, and marks it ready at the end.
 
+A change's intent and documents are in `changes/<id>/` on its branch while it runs. The last commit removes the folder, so it doesn't reach your main branch, and the PR links to it as it was. A change that's only documents, such as a spec, keeps them.
+
 A run that stops (a check that keeps failing, the budget, or a human step) continues with `jungle run <id>`, on this laptop or another.
 
 ## Checks

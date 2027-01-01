@@ -122,7 +122,7 @@ Agents don't stop to ask questions. They put each one in their document's *Open 
 
 Steps share two things, and nothing else:
 
-1. **Files in git.** The main channel. A writer leaves `changes/<id>/spec.md`, and the steps after it read it. Code is files too.
+1. **Files in git.** The main channel. A writer leaves `changes/<id>/spec.md`, and the steps after it read it. Code is files too. The change folder doesn't reach the main branch: the run's last commit removes it, unless documents are all the change made. So a document that must outlive a change with code in it, such as an API contract, goes in the repo's own folders, such as `docs/`.
 2. **The step output.** The runner uses `findings` (blocker and major ones go `back_to`) and `questions` (shown at the next human step), and tells each later agent the whole record of each step it needs.
 
 `data` is a loose map with no schema. Whoever writes it documents its keys in its own file: an agent in its prompt, a script in its header. Later agents get it in their prompt, and scripts in `$JUNGLE_IN`.

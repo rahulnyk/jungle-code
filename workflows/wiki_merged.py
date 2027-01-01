@@ -5,7 +5,8 @@
     run: python3 "$JUNGLE_WORKFLOW_DIR/../wiki_merged.py" --seed   # wiki-seed: where the seed read the repo it names
 
 Each run writes $JUNGLE_CHANGE_DIR/merged.md: a `## <repo> @ <commit>` heading per repo, the commit it read up to,
-and under it a line per commit merged since the last run (a merged PR, on the main branch's first-parent line).
+and under it a line per commit merged since the last run (a merged PR, on the main branch's first-parent line), then
+where to read the documents of the changes among them.
 merged.md merges into the wiki with the run's PR, so the next run starts from the newest commit any merged.md names
 for the repo: no state file. A repo no run or seed has named yet is skipped, until wiki-seed takes it in. With nothing
 merged anywhere it exits 1, and the run stops. Standard library only; `jungle sync` refreshes the clones.
@@ -44,6 +45,21 @@ def git(clone, *args) -> str:
     return subprocess.run(["git", *args], cwd=clone, capture_output=True, text=True).stdout.strip()
 
 
+def documents(clone, since: str, head: str, merged: list[str]) -> list[str]:
+    """How to read the documents of each change in `merged`. Its run's last commit removed them, so they're in the commit
+    before: in main's history after a merge commit, or behind the PR's own ref on GitHub after a squash, `<title> (#12)`."""
+    refs = [f"refs/pull/{m.group(1)}/head" for line in merged if (m := re.search(r"\(#(\d+)\)$", line))]
+    tips = [head] + [r for r in refs if subprocess.run(["git", "fetch", "-q", "origin", f"+{r}:{r}"], cwd=clone, capture_output=True).returncode == 0]
+    log = git(clone, "log", "--full-history", "--diff-filter=D", "--no-renames", "--name-only", "--format=@%P", *tips, f"^{since}",
+              "--", "changes/*/intent.md")
+    found = {}  # a change's folder -> the commit that last had it, newest first
+    for block in log.split("@")[1:]:
+        commit, *paths = block.split()
+        for p in paths:
+            found.setdefault(os.path.dirname(p), commit)
+    return [f"- `git show {commit[:12]}:{folder}/`" for folder, commit in found.items()]
+
+
 def main() -> int:
     seed = "--seed" in sys.argv
     intent = Path(os.environ["JUNGLE_CHANGE_DIR"], "intent.md").read_text()
@@ -69,6 +85,8 @@ def main() -> int:
         merged = git(clone, "log", "--first-parent", "--format=- %h %s", f"{since}..{head}").splitlines()
         found += len(merged)
         doc += [f"## {name} @ {head}", *merged, ""]
+        if docs := documents(clone, since, head, merged):
+            doc += ["Their documents, each folder at the commit that last had it:", *docs, ""]
         report.append(f"{clone}: {len(merged)} merged since {since[:12]}")
     if seed and len(doc) == 2:
         print(f"The intent names none of these repos, from repos: in .jungle/config.yaml: {', '.join(c.name for c in clones)}")
