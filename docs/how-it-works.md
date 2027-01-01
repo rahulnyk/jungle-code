@@ -44,7 +44,7 @@ jungle cost --by agent      # or change, model, step, workflow
 ## Models
 
 ```bash
-jungle run "..." --model coder=claude-sonnet-5-5 --model reviewer=deep
+jungle run "..." --model coder=claude-sonnet-5-6 --model reviewer=deep
 ```
 
 An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. `tiers` in `jungle.yaml` maps tiers to models per harness. Each failed round of a step moves up one tier. Only the adapter (`roles.py`) knows the harness; another harness is another adapter.
