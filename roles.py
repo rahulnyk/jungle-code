@@ -245,6 +245,7 @@ async def _run(name, prompt, cwd, model, resume) -> RoleResult:
         permission_mode="dontAsk",  # anything not pre-approved is denied, never prompts
         cwd=cwd,
         setting_sources=["project"],  # target repo's CLAUDE.md and .claude/skills
+        strict_mcp_config=True,  # not the connectors on the developer's account: 100,000 tokens an agent can't use
         max_turns=r.max_turns,
         max_budget_usd=r.budget_usd,
         hooks=path_guard(cwd, [OUT]) if read else None,
@@ -264,8 +265,8 @@ async def _run(name, prompt, cwd, model, resume) -> RoleResult:
         raise _NoResult(f"{name} ended without a result")
     error = None
     if res.is_error or res.subtype != "success":
-        error = (f"{name} failed: subtype={res.subtype} stop={res.stop_reason} api_status={res.api_error_status} "
-                 f"errors={res.errors} result={res.result!r}")
+        error = (f"{name} failed: {res.result or '; '.join(res.errors or []) or res.subtype} "
+                 f"(subtype={res.subtype} stop={res.stop_reason} api_status={res.api_error_status})")
     u = res.usage or {}
     tokens = {"in": u.get("input_tokens", 0), "out": u.get("output_tokens", 0), "cached": u.get("cache_read_input_tokens", 0)}
     return RoleResult(res.result or "", res.total_cost_usd or 0.0, res.session_id, tokens, error)

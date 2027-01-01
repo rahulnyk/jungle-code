@@ -1,4 +1,5 @@
 """`jungle check` on the shipped files and on broken ones, and `jungle gate`."""
+import asyncio
 import os
 import shutil
 import subprocess
@@ -7,6 +8,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
+from claude_agent_sdk import ResultMessage
 
 import jungle
 import pipeline
@@ -538,3 +540,25 @@ def test_agents_and_checks_leave_a_virtualenv_activated_in_the_main_checkout(rep
     monkeypatch.chdir(repo)
     assert jungle.main(["run", "look once", "--workflow", "look"]) == 0
     assert seen == [(False, None)]
+
+
+def test_checks_run_this_jungle_and_lead_with_why_they_failed(repo, tmp_path, monkeypatch):
+    other = tmp_path / "jungle"  # another install, first on PATH
+    other.write_text("#!/bin/sh\necho another jungle\n")
+    other.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    pipeline.leave_venv()
+    (repo / "tests/test_new.py").write_text("")
+    rc, report = pipeline.sh("jungle gate --only tests --expect fail --test-cmd 'yes noise | head -c 9000'", repo)
+    assert rc and report.startswith("the tests pass, so they don't test the change")  # a build tool's output is long
+    assert "jungle" not in pipeline.sh("ls $(dirname $(command -v jungle)) | grep -v jungle", repo)[1]  # not our python too
+
+
+def test_an_agent_that_fails_says_why_first(repo, monkeypatch):
+    async def query(prompt, options):
+        assert options.strict_mcp_config  # none of the connectors on the developer's own account
+        yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=True, num_turns=1, session_id="s",
+                            result="Failed to authenticate: run `claude auth login`")
+    monkeypatch.setattr(roles, "query", query)
+    r = asyncio.run(roles.run_role("reviewer", "look", str(repo)))
+    assert r.error.startswith("reviewer failed: Failed to authenticate: run `claude auth login`")

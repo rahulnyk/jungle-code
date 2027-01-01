@@ -248,7 +248,7 @@ A template makes one agent serve many documents: a writer agent can fill a PRD, 
 - Before a step, the runner copies the agent's skills into the harness's skills folder in the worktree, kept out of git, and removes them after. The repo's own committed skills win.
 - Adapters start the harness without the developer's personal skills and settings, so a run behaves the same on every laptop.
 
-**MCP servers** follow the standard practice of each harness (Phase 4).
+**MCP servers** follow the standard practice of each harness (Phase 4). ✅ Until an agent can declare one, it gets none: the Claude adapter leaves out the connectors on the developer's own account, which cost 100,000 tokens an agent in one trial and which no agent could use.
 - **Declared once** in config, in the `mcpServers` shape that `.mcp.json` uses. Secrets appear only as `${VAR}` references, never as values. An agent's `mcp: [names]` is its allowlist.
 - **Logins belong to the harness.** Remote servers use the MCP authorization flow (OAuth 2.1 with PKCE), through the harness's own login: `/mcp` in Claude Code, `codex mcp login` in Codex, `/mcp auth` in Gemini CLI. The harness stores and refreshes the tokens. Servers that take a token read it from the environment: the developer's shell or secret manager, or org secrets in CI.
 - **Preflight:** before a run, the runner connects to each server the workflow's agents name. For any that fails, it prints the harness's login command and stops.
@@ -276,7 +276,7 @@ repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.
 
 **The ledger.** Each attempt's result line carries `harness`, `model`, `config` (the jungle-code SHA), `tokens`, `usd` and `secs`, including attempts that hit their cap. A run's header line has `jungle` and `pack`, the short SHAs of jungle-code and of the pack's checkout, each with `-dirty` if it has uncommitted changes (an engine installed as a tool records its release instead); `pack` is `null` when the pack isn't a git checkout.
 - `jungle cost [<id>] [--by change|agent|model|step|workflow]` reads the run records in `refs/jungle/runs/*`, fetched first, and any run in progress here. The PR gets one cost line.
-- **Budgets:** `budget_usd` per attempt in each agent file, and a total per change in config. Reaching it stops the run; the developer commits a higher budget to go on.
+- **Budgets:** `budget_usd` per attempt in each agent file, and a total per change in config. Both are signals, not hard limits: an attempt stops at the end of the turn that passes its own, and the change's is checked between attempts. Reaching it stops the run; the developer commits a higher budget to go on.
 - Codex and Gemini report tokens, which their adapters price from a pinned price table (Phase 4). Interactive sessions aren't costed yet.
 
 ## 8. Harness adapters
