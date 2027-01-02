@@ -6,7 +6,7 @@
 
 A change's intent and documents are in `changes/<id>/` on its branch while it runs. The last commit removes the folder, so it doesn't reach your main branch, and the PR links to it as it was. A change that's only documents, such as a spec, keeps them.
 
-A run that stops (a check that keeps failing, the budget, or a human step) continues with `jungle run <id>`, on this laptop or another.
+A run that stops (a check that keeps failing, the budget, or a human step) continues with `jungle run <id>`, on this laptop or another. A run also stops if origin rejects its branch, because someone else may be running the same change: merge what they pushed, then run again.
 
 ## What a worktree needs
 

@@ -65,8 +65,9 @@ class GateError(Exception):
 
 class Stop(Exception):
     """The run can't go on without the developer. `path` is the step it stopped at, which then starts afresh. `kind` is
-    `waiting` at a human step, else `stopped`: it picks the next steps the developer is shown. A waiting step also
-    carries what it asks (`asked`), as on the PR, and the document its questions are in (`doc`), if they're in one."""
+    `waiting` at a human step, `rejected` when origin rejected the branch, else `stopped`: it picks the next steps the
+    developer is shown. A waiting step also carries what it asks (`asked`), as on the PR, and the document its questions
+    are in (`doc`), if they're in one."""
 
     def __init__(self, reason: str, path: str | None = None, kind: str = "stopped", asked: str = "", doc: str | None = None):
         super().__init__(reason)
@@ -81,7 +82,10 @@ def next_steps(kind: str, change: str, doc: str | None = None) -> list[str]:
                 else "Answer the open questions in replies on the PR, or change the files in the worktree or on the PR's branch",
                 f"Run `jungle run {change}` to approve and carry on",
                 f"Run `jungle run {change} --chat` to go through them with the writer"]
-    return ["Fix it in the worktree, or change the budget or workflow", f"Run `jungle run {change}` to carry on"]
+    fix = "Fix it in the worktree, or change the budget or workflow"
+    if kind == "rejected":
+        fix = f"Unless someone else is running this change, merge what they pushed: `git pull --no-rebase origin jungle/{change}` in the worktree"
+    return [fix, f"Run `jungle run {change}` to carry on"]
 
 
 def section(text: str, title: str = "Open questions") -> str:
@@ -730,9 +734,9 @@ class Runner:
                              output=output("done", "nothing new to ask the developer"))
                 progress(f"{paint('●', '1')} {paint(path, '1')} · you\n│ {paint('✓', '32')} nothing new to ask you", "")
                 return
+            self.push()  # before the step is marked as waiting: if origin rejects the branch, the next run still asks
             started = self.rec.add(started=path, agent="human", head=git(self.wt, "rev-parse", "HEAD"), shown=shown, at=utc())
             if not self.chat:  # the developer answers in the documents, and runs again
-                self.checkpoint()
                 asked, doc = self.asked(shown)
                 if url := self.pr():
                     host.comment(self.wt, url, self.ask(s, path, asked, doc, bagent))
@@ -956,7 +960,11 @@ class Runner:
             commit(self.wt, f"{e.path or 'run'}: the last attempt, as the run stopped")
             head = git(self.wt, "rev-parse", "HEAD")
         self.rec.add(stop=e.path, kind=e.kind, reason=str(e), base=base, head=head)
-        self.checkpoint()
+        try:
+            self.checkpoint()
+        except Stop as r:
+            if r.kind != e.kind:  # else it's the rejection the run is stopping for
+                print(r)
         return self.result("stopped", str(e), next=next_steps(e.kind, self.change, e.doc), **({"asked": e.asked} if e.asked else {}))
 
     def stopped(self) -> dict | None:
@@ -988,16 +996,20 @@ class Runner:
 
     def push(self, record: bool = False) -> None:
         """Pushes the branch after every step, so the developer can follow the run on GitHub, and opens its PR as a
-        draft at the first push. The record goes to its side ref only at checkpoints."""
+        draft at the first push. The record goes to its side ref only at checkpoints, and only after the branch, so
+        origin never has it without the commits it's about. Origin rejecting the branch stops the run, since someone
+        else may be running the change too; any other failure, such as being offline, is a warning."""
         if "origin" not in git(self.wt, "remote").split():
             return
         ref = RUNS_REF + self.change
-        p = subprocess.run(["git", "push", "-q", "-u", "origin", self.branch, *([f"{ref}:{ref}"] if record and git_ok(self.wt, "rev-parse", "-q", "--verify", ref) else [])],
-                           cwd=self.wt, capture_output=True, text=True)
-        if p.returncode:
-            print(f"couldn't push {self.branch}{' and its run record' if record else ''}: {p.stderr.strip()}")
-        else:
-            self.pr()
+        for r in [self.branch, *([f"{ref}:{ref}"] if record and git_ok(self.wt, "rev-parse", "-q", "--verify", ref) else [])]:
+            p = subprocess.run(["git", "push", "--porcelain", "-u", "origin", r], cwd=self.wt, capture_output=True, text=True)
+            if r == self.branch and re.search("^!", p.stdout, re.M):  # git's mark for a ref that origin rejected
+                raise Stop(f"origin rejected {r}: someone else may have pushed to it, or be running this change too\n{p.stderr.strip()}",
+                           kind="rejected")
+            if p.returncode:
+                return print(f"couldn't push {r}: {p.stderr.strip()}")
+        self.pr()
 
     def pr(self, ready: bool = False) -> str | None:
         """The change's open PR: opened as a draft if there's none, and at the end given its final description and
