@@ -264,6 +264,7 @@ A template makes one agent serve many documents: a writer agent can fill a PRD, 
 harness: claude
 tiers:
   claude: {fast: claude-haiku-5-5, balanced: claude-sonnet-5-6, deep: claude-opus-5-6}
+model: auto                       # each agent's own; a tier or a model ID puts every agent on it
 rounds: 3
 budget_usd: {change: 40}
 test_cmd: mvn -B test             # what `jungle gate` runs; no default
@@ -272,7 +273,7 @@ paths: {src: src, tests: tests}
 repos: [git@github.com:<org>/product.git, git@github.com:<org>/payments-service.git]   # in the org config
 ```
 
-**Routing**, first match wins: a `--model agent=…` flag, the step's `model`, the agent's `model`. A step whose check fails moves up one tier for its next round. That's all the routing; it adapts to task complexity without a classifier. Agents default to the cheapest tier that does the job, and the coach proposes tier changes from evals.
+**Routing**, first match wins: `--model AGENT=MODEL`, `--model MODEL` for the whole run, the config's `model` unless it's `auto` (the default), the step's `model`, the agent's `model`. ✅ The config's `model` puts every agent of `jungle run` on one tier or model ID, and `--model auto` undoes it for a run; neither flag is remembered when the run is resumed, and `jungle design` keeps the designer's own model. A step whose check fails moves up one tier for its next round; an exact model ID never moves. That's all the routing; it adapts to task complexity without a classifier. Agents default to the cheapest tier that does the job, and the coach proposes tier changes from evals.
 
 **The ledger.** Each attempt's result line carries `harness`, `model`, `config` (the jungle-code SHA), `tokens`, `usd` and `secs`, including attempts that hit their cap. A run's header line has `jungle` and `pack`, the short SHAs of jungle-code and of the pack's checkout, each with `-dirty` if it has uncommitted changes (an engine installed as a tool records its release instead); `pack` is `null` when the pack isn't a git checkout.
 - `jungle cost [<id>] [--by change|agent|model|step|workflow]` reads the run records in `refs/jungle/runs/*`, fetched first, and any run in progress here. The PR gets one cost line.

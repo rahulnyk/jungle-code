@@ -44,8 +44,11 @@ jungle cost --by agent      # or change, model, step, workflow
 ## Models
 
 ```bash
-jungle run "..." --model coder=claude-sonnet-5-6 --model reviewer=deep
+jungle run "..." --model coder=claude-sonnet-5-6 --model reviewer=deep   # one agent each
+jungle run "..." --model deep                                            # every agent, for this run
 ```
+
+To choose for every run, set `model` in the org's or the repo's config to a tier or a model ID. Its default, `auto`, leaves each agent the model its step or its own file names, and `--model auto` goes back to that for one run. A flag isn't remembered when you resume: give it again.
 
 An agent's `model` is a tier (`fast`, `balanced`, `deep`) or an exact model ID. `tiers` in `jungle.yaml` maps tiers to models per harness. Each failed round of a step moves up one tier. Only the adapter (`roles.py`) knows the harness; another harness is another adapter.
 

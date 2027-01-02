@@ -319,7 +319,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--workflow", help="the workflow for a new change; in a terminal, it's asked for")
     r.add_argument("--chat", action="store_true", help="at a human step, go through it with the writer in your terminal, "
                    "instead of answering in the documents")
-    r.add_argument("--model", action="append", default=[], metavar="AGENT=MODEL", help="override an agent's model")
+    r.add_argument("--model", action="append", default=[], metavar="MODEL",
+                   help="a tier or model ID for the whole run, or AGENT=MODEL for one agent; `auto`: each agent's own")
     x = sub.add_parser("discard", help="close a change's PR and delete its branch and worktree, keeping its run record")
     x.add_argument("change", help="the change ID")
     k = sub.add_parser("cost", help="what changes cost, from the run records in the repo you're in")
@@ -527,9 +528,10 @@ def run(a) -> int:
     if older(pipeline.VERSION, need := str(pipeline.config(repo).get("engine") or 0)):
         print(f"The org repo needs jungle-code {need} or later, and this is {pipeline.VERSION}: run `{reinstall(need)}`. "
               "Carrying on.", file=sys.stderr)
-    models = dict(m.split("=", 1) for m in a.model if "=" in m)
-    if bad := [m for m in a.model if "=" not in m] + sorted(set(models) - {Path(n).stem for n in roles.every(repo, "agents", "*.md")}):
-        print(f"--model takes AGENT=MODEL for an agent this repo can use: {bad}")
+    agents = {Path(n).stem for n in roles.every(repo, "agents", "*.md")}
+    models = dict(m.split("=", 1) if "=" in m else ("*", m) for m in a.model)  # "*": every agent
+    if bad := [m for m in a.model if m in agents] + sorted(set(models) - agents - {"*"}):
+        print(f"--model takes AGENT=MODEL for an agent this repo can use, or a tier or model ID for the whole run: {bad}")
         return 1
     if errs := [f"{shown(p)}: {e}" for p in roles.workflows(repo).values() for e in check_workflow(p, repo)[0]]:
         print(*errs, "Fix these with `jungle check` first.", sep="\n")

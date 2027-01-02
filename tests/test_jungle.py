@@ -335,11 +335,13 @@ def test_run_and_cost_commands(repo, monkeypatch, capsys):
     run, _ = test_pipeline.fake({"dev_red": [test_pipeline.RED], "dev_green": [test_pipeline.GREEN], "reviewer": [{}]})
     monkeypatch.setattr(roles, "run_role", run)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
-    assert jungle.main(["run", "add numbers", "--workflow", "tdd", "--model", "dev_green=claude-sonnet-5-5"]) == 0
+    assert jungle.main(["run", "add numbers", "--workflow", "tdd", "--model", "deep", "--model", "dev_green=claude-sonnet-5-5"]) == 0
     assert "done: jungle/add-numbers" in capsys.readouterr().out
     assert jungle.main(["cost", "--by", "model"]) == 0
-    assert "claude-sonnet-5-5" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "claude-sonnet-5-5" in out and "claude-opus-5-6" in out and "claude-sonnet-5-6" not in out
     assert jungle.main(["run", "x y", "--model", "ghost=m"]) == 1
+    assert jungle.main(["run", "x y", "--model", "reviewer"]) == 1  # an agent, not a model ID
 
 
 def test_a_new_change_needs_a_workflow(repo, monkeypatch):
