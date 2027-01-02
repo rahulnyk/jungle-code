@@ -768,6 +768,73 @@ def test_every_step_is_pushed_and_the_pr_is_a_draft_until_the_end(repo, tmp_path
     assert [c[0] for c in calls[-2:]] == [("pr", "edit"), ("pr", "ready")]
 
 
+def theirs(origin):
+    """Someone else pushes a commit to the change's branch."""
+    ref = "refs/heads/jungle/add-numbers"
+    base = ref if pipeline.git_ok(origin, "rev-parse", "-q", "--verify", ref) else "main"
+    c = pipeline.git(origin, "-c", "user.name=o", "-c", "user.email=o@x", "commit-tree", f"{base}^{{tree}}", "-p", base, "-m", "theirs")
+    pipeline.git(origin, "update-ref", ref, c)
+
+
+def refuse(origin, when):
+    """The origin refuses a ref when this shell test passes; $1 is the ref, and $3 its new commit."""
+    (origin / "hooks/update").write_text(f"#!/bin/sh\nif {when}; then exit 1; fi\n")
+    (origin / "hooks/update").chmod(0o755)
+
+
+def test_a_rejected_branch_stops_the_run_before_the_next_step(repo, tmp_path, monkeypatch):
+    github(repo, tmp_path, monkeypatch)
+    origin = tmp_path / "origin.git"
+    run, calls = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+
+    async def raced(name, *a, **kw):  # two people run the change, and the other pushes first
+        theirs(origin)
+        return await run(name, *a, **kw)
+    out = go(repo, raced)
+    assert out["status"] == "stopped" and [c.name for c in calls] == ["dev_red"]
+    assert "someone else may have pushed to it" in out["reason"] and out["next"] == pipeline.next_steps("rejected", "add-numbers")
+    assert not pipeline.git_ok(origin, "rev-parse", "-q", "--verify", "refs/jungle/runs/add-numbers")  # not without its commits
+    with pytest.raises(SystemExit, match="diverged"):
+        go(repo, run, "add-numbers")
+    pipeline.git(out["worktree"], "pull", "-q", "--no-rebase", "--no-edit", "origin", "jungle/add-numbers")
+    assert go(repo, run, "add-numbers")["status"] == "done" and [c.name for c in calls] == ["dev_red", "dev_green", "reviewer"]
+
+
+@pytest.mark.parametrize("commit, red, reason", [
+    ("remove the change folder", RED, "origin rejected jungle/add-numbers"),  # at the end
+    ("the last attempt", {**RED, "output": {"status": "needs_input", "summary": "no access"}}, "no access"),  # while stopping
+])
+def test_a_branch_rejected_at_the_end_or_while_stopping_is_one_ordinary_stop(repo, tmp_path, monkeypatch, capsys, commit, red, reason):
+    calls = github(repo, tmp_path, monkeypatch)
+    refuse(tmp_path / "origin.git", f'[ "$1" = refs/heads/jungle/add-numbers ] && git log -1 --format=%s "$3" | grep -q "{commit}"')
+    run, _ = fake({"dev_red": [red], "dev_green": [GREEN], "reviewer": [OK]})
+    out = go(repo, run)
+    assert out["status"] == "stopped" and reason in out["reason"] and ("pr", "ready") not in [c[0] for c in calls]
+    assert (out["reason"] + capsys.readouterr().out).count("origin rejected jungle/add-numbers") == 1  # said, and only once
+
+
+def test_a_branch_rejected_at_a_human_step_isnt_taken_for_approval(repo, workflows, tmp_path, monkeypatch):
+    workflows("spec", SPEC)
+    github(repo, tmp_path, monkeypatch)
+    run, _ = fake({"dev_green": [PRD], "reviewer": [OK]})
+    shown = pipeline.Runner.shown
+    with patch.object(pipeline.Runner, "shown", lambda self: theirs(tmp_path / "origin.git") or shown(self)):
+        assert "origin rejected" in go(repo, run, workflow="spec")["reason"]
+    assert go(repo, run, "add-numbers")["reason"].endswith("is waiting for the developer")  # brought up to date, it asks
+
+
+@pytest.mark.parametrize("offline", [True, False])
+def test_offline_or_a_host_that_refuses_run_records_is_only_a_warning(repo, tmp_path, monkeypatch, capsys, offline):
+    github(repo, tmp_path, monkeypatch)
+    monkeypatch.setattr(host, "usable", lambda: False)
+    if offline:
+        shutil.rmtree(tmp_path / "origin.git")
+    else:
+        refuse(tmp_path / "origin.git", 'case "$1" in refs/jungle/*) true;; *) false;; esac')
+    run, _ = fake({"dev_red": [RED], "dev_green": [GREEN], "reviewer": [OK]})
+    assert go(repo, run)["status"] == "done" and "couldn't push" in capsys.readouterr().out
+
+
 def test_the_last_commit_removes_the_change_folder_and_the_pr_links_to_the_one_before(repo, workflows, tmp_path, monkeypatch):
     calls = github(repo, tmp_path, monkeypatch)
     write = {"id": "write", "agent": "dev_green"}
