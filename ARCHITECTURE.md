@@ -302,6 +302,8 @@ Four rules keep adapters small:
 
 `AGENTS.md` is each repo's one instructions file, and `CLAUDE.md` imports it. `jungle check` rejects harness-specific fields in agents and workflows.
 
+✅ Agents run with what the target repo commits for Claude Code: its `CLAUDE.md`, `.claude/rules/` and the hooks in `.claude/settings.json`. This is specific to Claude Code, and by rule 3 the runner never relies on it.
+
 ## 9. Checks and the human in the loop
 
 **Automatic checks** are few, cheap and deterministic:

@@ -50,7 +50,7 @@ You are a code reviewer. ...
 | `max_turns` | no, 30 | the most turns one attempt may take |
 | `skills` | no, [] | skill names; each must be in a layer's `skills/`, or pinned in config's `skills:` |
 
-Unknown fields are errors, so a typo can't silently do nothing. Keep the prompt short and specific: what the agent is, what it may touch, and what it finishes with. The target repo's `AGENTS.md` (or `CLAUDE.md`) supplies the repo's conventions, and the runner adds the rest to every prompt (see *What every step is told* below), so don't repeat either here.
+Unknown fields are errors, so a typo can't silently do nothing. Keep the prompt short and specific: what the agent is, what it may touch, and what it finishes with. The target repo's `AGENTS.md` (or `CLAUDE.md`) supplies the repo's conventions, and the runner adds the rest to every prompt (see *What every step is told* below), so don't repeat either here. On Claude Code, agents also run with the repo's committed `.claude/rules/` and the hooks in `.claude/settings.json`; that's specific to Claude Code and the runner never relies on it, so no workflow should either.
 
 ## Workflows: `workflows/<name>/`
 
